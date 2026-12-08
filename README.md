@@ -105,7 +105,7 @@ pnpm build
 
 | Command                           | What it does                                      |
 | --------------------------------- | ------------------------------------------------- |
-| `pnpm dev`                        | Runs the API (:3000), worker and web app (:5173). |
+| `pnpm dev`                        | Runs the API (:3000), worker and web app (:8080). |
 | `pnpm test`                       | Unit tests in every app and package (Vitest).     |
 | `pnpm lint`                       | ESLint across the repo.                           |
 | `pnpm typecheck`                  | Strict TypeScript check of every app and package. |
