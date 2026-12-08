@@ -3,6 +3,7 @@
 A web app for Salesforce dev teams (SFDX + Git) that stops production deployments from failing or breaking prod. It checks a release before it ships, explains errors in plain language, warns before overwriting prod changes that are not in Git, and backs up prod before every deploy.
 
 Full design docs (claude.ai):
+
 - PRD: https://claude.ai/artifact/Kg3ar4LUCXXFzuGVMcdyYo
 - Technical Architecture: https://claude.ai/artifact/H2xg1QW2vh6ywf1NYoUDcK
 - MVP Delivery Plan: https://claude.ai/artifact/RfadVy44PixAn2e7j3bSBh
@@ -12,11 +13,13 @@ Full design docs (claude.ai):
 ## Product in one screen
 
 Two ways to ship, one shared checks engine:
+
 - **Mode A, self-deploy:** the app runs checks, a release manager (not the release creator) approves, the app backs up prod and quick-deploys the validated package.
 - **Mode B, CI gate:** CI calls the REST API or `sfdh` CLI; failed checks fail the job; the CI tool runs the deploy and reports it back.
 
 MVP checks:
-1. **Drift detection** — retrieve prod versions of release components, normalise XML, compare with the *last deployed commit* (not the release head); report who changed what in prod and when.
+
+1. **Drift detection** — retrieve prod versions of release components, normalise XML, compare with the _last deployed commit_ (not the release head); report who changed what in prod and when.
 2. **Validation with readable errors** — check-only deploy (`checkOnly: true`) with RunLocalTests or RunSpecifiedTests; every error grouped and explained by a rules-based error explainer; validation ID stored for quick deploy (valid 10 days).
 3. **Pre-flight org checks** — scheduled/running Apex on release classes, deploy already running, flow activation setting, managed package versions, size (10,000 files / ~39 MB), API version.
 4. **Pre-deploy backup** — deployable package of current prod versions, write-once in S3 with SHA-256.
@@ -39,16 +42,16 @@ Blockers stop Mode A and fail Mode B unless a release manager overrides with a r
 
 ## Salesforce API usage
 
-| Need | API |
-| --- | --- |
-| Retrieve prod metadata | Metadata API `retrieve` + `checkRetrieveStatus` |
-| Who changed a component | Metadata API `listMetadata` (`lastModifiedBy`, `lastModifiedDate`) |
-| Validate | Metadata API `deploy` with `checkOnly: true`, poll `checkDeployStatus` with `includeDetails: true` |
-| Quick deploy | `deployRecentValidation` with stored validation ID |
-| Scheduled/running jobs | SOQL on `CronTrigger`, `AsyncApexJob` |
-| Flow activation setting | `readMetadata` on `FlowSettings` |
-| Installed packages | Tooling API `InstalledSubscriberPackage` |
-| Org limits | REST `/limits` |
+| Need                    | API                                                                                                |
+| ----------------------- | -------------------------------------------------------------------------------------------------- |
+| Retrieve prod metadata  | Metadata API `retrieve` + `checkRetrieveStatus`                                                    |
+| Who changed a component | Metadata API `listMetadata` (`lastModifiedBy`, `lastModifiedDate`)                                 |
+| Validate                | Metadata API `deploy` with `checkOnly: true`, poll `checkDeployStatus` with `includeDetails: true` |
+| Quick deploy            | `deployRecentValidation` with stored validation ID                                                 |
+| Scheduled/running jobs  | SOQL on `CronTrigger`, `AsyncApexJob`                                                              |
+| Flow activation setting | `readMetadata` on `FlowSettings`                                                                   |
+| Installed packages      | Tooling API `InstalledSubscriberPackage`                                                           |
+| Org limits              | REST `/limits`                                                                                     |
 
 OAuth 2.0 web server flow with PKCE, scopes `api` and `refresh_token` only. Recommend a dedicated integration user.
 

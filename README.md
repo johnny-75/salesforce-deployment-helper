@@ -9,22 +9,22 @@ Before a release ships, it:
 - warns before overwriting production changes that are not in Git,
 - backs up production before every deploy.
 
-> **Status:** Early development. The repository holds the design and backlog; the code is being built ticket by ticket, starting with Sprint 0 (Foundations). See [Roadmap](#roadmap).
+> **Status:** Early development. The monorepo skeleton (SFDH-101) is in place; features are being built ticket by ticket. See [Roadmap](#roadmap).
 
 ## How it works
 
 There are two ways to ship. Both use the same checks engine.
 
-| Mode | Who deploys | Flow |
-| --- | --- | --- |
-| **A: Self-deploy** | The app | The app runs checks. A release manager who did not create the release approves it. The app backs up prod, re-checks drift, then quick-deploys the validated package. |
-| **B: CI gate** | Your CI tool | CI calls the REST API or the `sfdh` CLI. Failed checks fail the job. CI runs the deploy and reports it back to the app. |
+| Mode               | Who deploys  | Flow                                                                                                                                                                 |
+| ------------------ | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **A: Self-deploy** | The app      | The app runs checks. A release manager who did not create the release approves it. The app backs up prod, re-checks drift, then quick-deploys the validated package. |
+| **B: CI gate**     | Your CI tool | CI calls the REST API or the `sfdh` CLI. Failed checks fail the job. CI runs the deploy and reports it back to the app.                                              |
 
 A **blocker** stops Mode A and fails Mode B. Only a release manager can override a blocker, and they must give a reason.
 
 ## Checks
 
-1. **Drift detection.** Retrieves the prod versions of the release's components, normalises the XML and compares them with the *last deployed commit*. Reports who changed what in prod and when.
+1. **Drift detection.** Retrieves the prod versions of the release's components, normalises the XML and compares them with the _last deployed commit_. Reports who changed what in prod and when.
 2. **Validation with readable errors.** Runs a check-only deploy with `RunLocalTests` or `RunSpecifiedTests`. Errors are grouped and explained by a rules-based error explainer. The validation ID is stored for quick deploy (valid for 10 days).
 3. **Pre-flight org checks.** Scheduled or running Apex on release classes, a deploy already in progress, the flow activation setting, managed package versions, package size (10,000 files / ~39 MB) and API version.
 4. **Pre-deploy backup.** A deployable package of the current prod versions, stored write-once in S3 with a SHA-256 checksum.
@@ -57,16 +57,16 @@ backlog/          MVP backlog, one file per epic (E1-E8).
 
 ### Salesforce APIs used
 
-| Need | API |
-| --- | --- |
-| Retrieve prod metadata | Metadata API `retrieve` + `checkRetrieveStatus` |
-| Who changed a component | Metadata API `listMetadata` |
-| Validate | Metadata API `deploy` with `checkOnly: true`, `checkDeployStatus` |
-| Quick deploy | `deployRecentValidation` |
-| Scheduled and running jobs | SOQL on `CronTrigger`, `AsyncApexJob` |
-| Flow activation setting | `readMetadata` on `FlowSettings` |
-| Installed packages | Tooling API `InstalledSubscriberPackage` |
-| Org limits | REST `/limits` |
+| Need                       | API                                                               |
+| -------------------------- | ----------------------------------------------------------------- |
+| Retrieve prod metadata     | Metadata API `retrieve` + `checkRetrieveStatus`                   |
+| Who changed a component    | Metadata API `listMetadata`                                       |
+| Validate                   | Metadata API `deploy` with `checkOnly: true`, `checkDeployStatus` |
+| Quick deploy               | `deployRecentValidation`                                          |
+| Scheduled and running jobs | SOQL on `CronTrigger`, `AsyncApexJob`                             |
+| Flow activation setting    | `readMetadata` on `FlowSettings`                                  |
+| Installed packages         | Tooling API `InstalledSubscriberPackage`                          |
+| Org limits                 | REST `/limits`                                                    |
 
 Salesforce orgs connect with OAuth 2.0 web server flow + PKCE, using only the `api` and `refresh_token` scopes. We recommend a dedicated integration user.
 
@@ -84,40 +84,49 @@ Salesforce orgs connect with OAuth 2.0 web server flow + PKCE, using only the `a
 
 ## Mode B API
 
-| Endpoint | Purpose |
-| --- | --- |
-| `POST /v1/projects/{id}/check-runs` | Start a check run for a commit SHA. |
-| `GET /v1/check-runs/{id}` | Status, findings summary, `result: pass \| fail` and report URL. |
-| `POST /v1/check-runs/{id}/deployments` | CI reports the deploy it ran. |
+| Endpoint                               | Purpose                                                          |
+| -------------------------------------- | ---------------------------------------------------------------- |
+| `POST /v1/projects/{id}/check-runs`    | Start a check run for a commit SHA.                              |
+| `GET /v1/check-runs/{id}`              | Status, findings summary, `result: pass \| fail` and report URL. |
+| `POST /v1/check-runs/{id}/deployments` | CI reports the deploy it ran.                                    |
 
 Authenticate with a project-scoped API token or a GitHub Actions OIDC token exchange. All `POST` requests accept an `Idempotency-Key` header.
 
 ## Getting started
 
-> The commands below take effect once SFDH-101 (monorepo) and SFDH-102 (local Docker Compose) are done.
-
-Prerequisites: Node 22 LTS, pnpm, Docker.
+Prerequisites: Node 22 LTS, pnpm 10 (`npm install -g pnpm@10`), Docker Desktop.
 
 ```bash
 pnpm install
+cp .env.example .env
 docker compose up -d   # Postgres, Redis, MinIO
 pnpm build
-pnpm test
 ```
+
+| Command                           | What it does                                      |
+| --------------------------------- | ------------------------------------------------- |
+| `pnpm dev`                        | Runs the API (:3000), worker and web app (:5173). |
+| `pnpm test`                       | Unit tests in every app and package (Vitest).     |
+| `pnpm lint`                       | ESLint across the repo.                           |
+| `pnpm typecheck`                  | Strict TypeScript check of every app and package. |
+| `pnpm format`                     | Formats the repo with Prettier.                   |
+| `node apps/cli/bin/run.js --help` | Runs the `sfdh` CLI from source after a build.    |
+
+The worker needs Redis, so start Docker Compose before `pnpm dev`.
 
 ## Roadmap
 
 Seven two-week sprints. Tickets are numbered `SFDH-<epic><nn>` and are listed in [`backlog/`](backlog/).
 
-| Sprint | Focus | Epics |
-| --- | --- | --- |
-| S0 | Foundations | [E1](backlog/E1.md) |
-| S1 | Connections (Salesforce, GitHub, token vault) | [E2](backlog/E2.md) |
-| S2 | Drift detection | [E3](backlog/E3.md) |
-| S3 | Validation + error explainer, org deploy lock | [E4](backlog/E4.md), SFDH-704 |
-| S4 | Pre-flight checks + backup | [E5](backlog/E5.md), [E6](backlog/E6.md) |
-| S5 | Mode A self-deploy + Mode B CI gate | [E7](backlog/E7.md), [E8](backlog/E8.md) |
-| S6 | Hardening and launch | |
+| Sprint | Focus                                         | Epics                                    |
+| ------ | --------------------------------------------- | ---------------------------------------- |
+| S0     | Foundations                                   | [E1](backlog/E1.md)                      |
+| S1     | Connections (Salesforce, GitHub, token vault) | [E2](backlog/E2.md)                      |
+| S2     | Drift detection                               | [E3](backlog/E3.md)                      |
+| S3     | Validation + error explainer, org deploy lock | [E4](backlog/E4.md), SFDH-704            |
+| S4     | Pre-flight checks + backup                    | [E5](backlog/E5.md), [E6](backlog/E6.md) |
+| S5     | Mode A self-deploy + Mode B CI gate           | [E7](backlog/E7.md), [E8](backlog/E8.md) |
+| S6     | Hardening and launch                          |                                          |
 
 ## Contributing
 
