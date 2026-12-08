@@ -1,8 +1,12 @@
 # Web app API contract (assumed)
 
-The PRD and architecture define the Mode B endpoints (`/v1/...`) but not the endpoints the web app reads. The web app currently expects the two below. They are an assumption made while building the UI: change this file and `src/lib/releases-api.ts` together when the real API differs.
+The PRD and architecture define the Mode B endpoints (`/v1/...`) but not the endpoints the web app reads. The web app currently expects the endpoints below. They are an assumption made while building the UI: change this file and `src/lib/releases-api.ts` together when the real API differs.
 
 All fields are camelCase JSON. Fields marked optional may be missing or `null`.
+
+## `GET /api/health`
+
+Returns `{ "status": string }`. Served by the team's API, not by the web app; the home page shows the value or "unreachable".
 
 ## `GET /api/releases`
 

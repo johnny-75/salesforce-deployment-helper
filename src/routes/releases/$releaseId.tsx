@@ -13,10 +13,9 @@ import {
   isOverridden,
   releaseSteps,
   unresolvedBlockers,
-  type ReportFinding,
-} from '@/domain/sfdh/report';
-import type { ReleaseState } from '@/domain/sfdh/types';
-import { releaseQuery, type CheckRun, type ReleaseDetail } from '@/lib/releases-api';
+} from '@/lib/release-report';
+import type { CheckRun, Finding, ReleaseDetail, ReleaseState } from '@/lib/types';
+import { releaseQuery } from '@/lib/releases-api';
 import { cn } from '@/lib/utils';
 
 export const Route = createFileRoute('/releases/$releaseId')({
@@ -213,7 +212,7 @@ function CheckReport({ run, live }: { run: CheckRun; live: boolean }) {
   );
 }
 
-function FindingRow({ finding }: { finding: ReportFinding }) {
+function FindingRow({ finding }: { finding: Finding }) {
   const overridden = isOverridden(finding);
   return (
     <li className="px-4 py-4" data-testid="finding">

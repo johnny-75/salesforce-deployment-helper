@@ -6,7 +6,8 @@ import { SeverityBadge, StateBadge } from '@/components/releases/badges';
 import { formatDateTime, shortSha } from '@/components/releases/labels';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { releasesQuery, type ReleaseSummary } from '@/lib/releases-api';
+import { releasesQuery } from '@/lib/releases-api';
+import type { Release } from '@/lib/types';
 
 export const Route = createFileRoute('/releases/')({
   head: () => ({
@@ -53,7 +54,7 @@ function ReleasesPage() {
   );
 }
 
-function ReleaseTable({ releases }: { releases: ReleaseSummary[] }) {
+function ReleaseTable({ releases }: { releases: Release[] }) {
   return (
     <div className="rounded-lg border">
       <Table>

@@ -10,25 +10,12 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as HealthRouteImport } from './routes/health'
-import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as ReleasesIndexRouteImport } from './routes/releases/index'
 import { Route as ReleasesReleaseIdRouteImport } from './routes/releases/$releaseId'
-import { Route as ApiPublicHealthRouteImport } from './routes/api/public/health'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const HealthRoute = HealthRouteImport.update({
-  id: '/health',
-  path: '/health',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiHealthRoute = ApiHealthRouteImport.update({
-  id: '/api/health',
-  path: '/api/health',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ReleasesIndexRoute = ReleasesIndexRouteImport.update({
@@ -41,71 +28,35 @@ const ReleasesReleaseIdRoute = ReleasesReleaseIdRouteImport.update({
   path: '/releases/$releaseId',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiPublicHealthRoute = ApiPublicHealthRouteImport.update({
-  id: '/api/public/health',
-  path: '/api/public/health',
-  getParentRoute: () => rootRouteImport,
-} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/health': typeof HealthRoute
-  '/api/health': typeof ApiHealthRoute
   '/releases/$releaseId': typeof ReleasesReleaseIdRoute
   '/releases/': typeof ReleasesIndexRoute
-  '/api/public/health': typeof ApiPublicHealthRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/health': typeof HealthRoute
-  '/api/health': typeof ApiHealthRoute
   '/releases/$releaseId': typeof ReleasesReleaseIdRoute
   '/releases': typeof ReleasesIndexRoute
-  '/api/public/health': typeof ApiPublicHealthRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/health': typeof HealthRoute
-  '/api/health': typeof ApiHealthRoute
   '/releases/$releaseId': typeof ReleasesReleaseIdRoute
   '/releases/': typeof ReleasesIndexRoute
-  '/api/public/health': typeof ApiPublicHealthRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths:
-    | '/'
-    | '/health'
-    | '/api/health'
-    | '/releases/$releaseId'
-    | '/releases/'
-    | '/api/public/health'
+  fullPaths: '/' | '/releases/$releaseId' | '/releases/'
   fileRoutesByTo: FileRoutesByTo
-  to:
-    | '/'
-    | '/health'
-    | '/api/health'
-    | '/releases/$releaseId'
-    | '/releases'
-    | '/api/public/health'
-  id:
-    | '__root__'
-    | '/'
-    | '/health'
-    | '/api/health'
-    | '/releases/$releaseId'
-    | '/releases/'
-    | '/api/public/health'
+  to: '/' | '/releases/$releaseId' | '/releases'
+  id: '__root__' | '/' | '/releases/$releaseId' | '/releases/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  HealthRoute: typeof HealthRoute
-  ApiHealthRoute: typeof ApiHealthRoute
   ReleasesReleaseIdRoute: typeof ReleasesReleaseIdRoute
   ReleasesIndexRoute: typeof ReleasesIndexRoute
-  ApiPublicHealthRoute: typeof ApiPublicHealthRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -115,20 +66,6 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/health': {
-      id: '/health'
-      path: '/health'
-      fullPath: '/health'
-      preLoaderRoute: typeof HealthRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/health': {
-      id: '/api/health'
-      path: '/api/health'
-      fullPath: '/api/health'
-      preLoaderRoute: typeof ApiHealthRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/releases/': {
@@ -145,34 +82,14 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ReleasesReleaseIdRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/public/health': {
-      id: '/api/public/health'
-      path: '/api/public/health'
-      fullPath: '/api/public/health'
-      preLoaderRoute: typeof ApiPublicHealthRouteImport
-      parentRoute: typeof rootRouteImport
-    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  HealthRoute: HealthRoute,
-  ApiHealthRoute: ApiHealthRoute,
   ReleasesReleaseIdRoute: ReleasesReleaseIdRoute,
   ReleasesIndexRoute: ReleasesIndexRoute,
-  ApiPublicHealthRoute: ApiPublicHealthRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

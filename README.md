@@ -14,11 +14,13 @@ Continue developing this project in the [Lovable editor](https://lovable.dev/pro
 
 ## Development
 
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+A plain client-side React + Vite single-page app. All data comes from the NestJS API under `/api/*`; this app has no server code.
 
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
 npm i
-npm run dev
+npm run dev      # http://localhost:8080, proxies /api/* to http://localhost:3000 with the /api prefix stripped
+npm run build    # static files in dist/
+npm test
 ```
+
+Serving `dist/` (for example with nginx) needs two rules: unknown paths fall back to `index.html` (`try_files $uri /index.html`), and `/api/` is proxied to the API service with the prefix stripped. The endpoints the UI expects are in `docs/web-api-contract.md`.

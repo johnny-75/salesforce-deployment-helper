@@ -1,8 +1,0 @@
-**/node_modules
-**/dist
-**/.turbo
-**/coverage
-.git
-.env
-.env.*
-backlog

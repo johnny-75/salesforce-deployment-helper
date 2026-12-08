@@ -6,10 +6,10 @@ import {
   releaseSteps,
   reportResult,
   unresolvedBlockers,
-  type ReportFinding,
-} from './report';
+} from './release-report';
+import type { Finding } from './types';
 
-const finding = (over: Partial<ReportFinding>): ReportFinding => ({
+const finding = (over: Partial<Finding>): Finding => ({
   id: 'f1',
   check: 'drift',
   severity: 'pass',
