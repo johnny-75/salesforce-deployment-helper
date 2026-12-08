@@ -1,0 +1,32 @@
+{
+  "name": "@sfdh/cli",
+  "version": "0.0.0",
+  "private": true,
+  "description": "sfdh: run Salesforce Prod Deployment Helper checks from CI",
+  "type": "module",
+  "bin": {
+    "sfdh": "./bin/run.js"
+  },
+  "files": [
+    "bin",
+    "dist"
+  ],
+  "oclif": {
+    "bin": "sfdh",
+    "dirname": "sfdh",
+    "commands": "./dist/commands",
+    "topicSeparator": " "
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@oclif/core": "^5.1.17",
+    "@sfdh/types": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7"
+  }
+}
