@@ -1,7 +1,7 @@
 import { queryOptions } from '@tanstack/react-query';
 import { z } from 'zod';
-import { CHECK_IDS, RELEASE_STATES, SEVERITIES } from '@/domain/sfdh/types';
-import { isInProgress } from '@/domain/sfdh/report';
+import { CHECK_IDS, RELEASE_STATES, SEVERITIES, type Release, type ReleaseDetail } from '@/lib/types';
+import { isInProgress } from '@/lib/release-report';
 import { apiGet } from './api-client';
 
 // The contract these schemas expect is written down in docs/web-api-contract.md.
@@ -43,22 +43,22 @@ const releaseDetailSchema = releaseSummarySchema.extend({
   latestCheckRun: checkRunSchema.nullish(),
 });
 
-export type ReleaseSummary = z.infer<typeof releaseSummarySchema>;
-export type ReleaseDetail = z.infer<typeof releaseDetailSchema>;
-export type CheckRun = z.infer<typeof checkRunSchema>;
+// The schemas must produce exactly the shapes in src/lib/types.ts.
+const releasesSchema: z.ZodType<Release[]> = z.array(releaseSummarySchema);
+const releaseSchema: z.ZodType<ReleaseDetail> = releaseDetailSchema;
 
 const POLL_MS = 5_000;
 
 export const releasesQuery = queryOptions({
   queryKey: ['releases'],
-  queryFn: ({ signal }) => apiGet('/api/releases', z.array(releaseSummarySchema), signal),
+  queryFn: ({ signal }) => apiGet('/api/releases', releasesSchema, signal),
   retry: false,
 });
 
 export const releaseQuery = (releaseId: string) =>
   queryOptions({
     queryKey: ['releases', releaseId],
-    queryFn: ({ signal }) => apiGet(`/api/releases/${encodeURIComponent(releaseId)}`, releaseDetailSchema, signal),
+    queryFn: ({ signal }) => apiGet(`/api/releases/${encodeURIComponent(releaseId)}`, releaseSchema, signal),
     retry: false,
     // Jobs run in workers; keep the page current while one is in flight.
     refetchInterval: (query) => (query.state.data && isInProgress(query.state.data.state) ? POLL_MS : false),

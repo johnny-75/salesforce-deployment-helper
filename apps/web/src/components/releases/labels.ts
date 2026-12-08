@@ -1,4 +1,4 @@
-import type { CheckId, ReleaseState, Severity } from '@/domain/sfdh/types';
+import type { CheckId, ReleaseState, Severity } from '@/lib/types';
 
 export const STATE_LABELS: Record<ReleaseState, string> = {
   draft: 'Draft',

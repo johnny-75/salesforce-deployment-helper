@@ -37,6 +37,10 @@ export async function apiGet<T>(path: string, schema: z.ZodType<T>, signal?: Abo
   if (response.status === 404 || response.status === 406) {
     throw new ApiError(`Nothing answered at ${path}.`, 'Check that the API service is deployed behind /api and that this item still exists.', response.status);
   }
+  // A proxy (Vite in dev, nginx in production) answers 502-504 when the API service behind /api is down.
+  if (response.status >= 502 && response.status <= 504) {
+    throw new ApiError(`The API behind ${path} is not responding (${response.status}).`, 'Check that the API service is running and that /api is routed to it, then try again.', response.status);
+  }
   if (!response.ok) {
     throw new ApiError(`The API returned an error (${response.status}) for ${path}.`, 'Try again in a moment. If it keeps failing, check the API logs.', response.status);
   }

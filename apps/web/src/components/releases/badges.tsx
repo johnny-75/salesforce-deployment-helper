@@ -1,6 +1,6 @@
 import { CircleAlert, CircleCheck, TriangleAlert } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import type { ReleaseState, Severity } from '@/domain/sfdh/types';
+import type { ReleaseState, Severity } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { SEVERITY_LABELS, STATE_LABELS } from './labels';
 

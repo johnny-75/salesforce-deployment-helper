@@ -29,12 +29,12 @@ use the editor.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
 
-- Run the active web application on the existing TanStack Start scaffold; imported framework versions must not replace its pinned packages.
-- Keep shared deployment types and pure checks in `src/domain/sfdh` so they remain independent of hosting and user interfaces.
-- Preserve the original monorepo under `source-repository` as non-executed reference; its Node daemons and CLI require separate hosting or installation.
-- Health endpoints report only this application's availability; never imply that a healthy response verifies external services.
+- This is a plain client-side React + Vite single-page app (TanStack Router file routing via `@tanstack/router-plugin`, mounted in `src/main.tsx`); never reintroduce TanStack Start, SSR, nitro or `@lovable.dev/vite-tanstack-config`, because it ships as static files in the team's monorepo.
+- `npm run build` must emit static files to `dist/`; the dev server proxies `/api` to `http://localhost:3000` with the prefix stripped, and the static host must do the equivalent plus an `index.html` fallback.
+- UI types live in `src/lib/types.ts` (temporary stand-in for the monorepo's shared packages) and pure report logic in `src/lib/release-report.ts`; the check engine, API, worker and CLI live only in the team's repository, never here.
+- Add no server routes or server functions (no files under `src/routes/api`, no `*.functions.ts`): every `/api/...` path belongs to the team's API, and a route here would shadow it.
 - Never add Supabase, Lovable Cloud or any database/backend; the UI reads and writes only through the team's HTTP API under `/api/...` with TanStack Query, because only their workers may reach Salesforce, Git and S3.
-- Product and architecture references live in `docs/PRD.md` and `docs/technical-architecture.md`; follow them and `source-repository/backlog` for scope.
-- Fetch `/api/...` only in the browser through `apiGet` in `src/lib/api-client.ts` with a zod schema, called from `useQuery` (never a loader or server function): relative URLs do not resolve during SSR and a server function would be an added backend.
+- Product and architecture references live in `docs/PRD.md` and `docs/technical-architecture.md`; follow them and the `backlog/` folder of the team's repository (johnny-75/salesforce-deployment-helper) for scope.
+- Fetch `/api/...` only in the browser through `apiGet` in `src/lib/api-client.ts` with a zod schema, called from `useQuery` (never a server function): a server function would be an added backend.
 - Every failure shown to a user is an `ApiError` with a cause and a next step, rendered by `ApiErrorPanel`.
 - The endpoints the UI assumes are documented in `docs/web-api-contract.md`; change it together with the schemas in `src/lib/*-api.ts`.
