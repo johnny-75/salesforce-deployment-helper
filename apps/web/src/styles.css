@@ -161,25 +161,84 @@
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
-    font-family: 'Arial', 'Helvetica', sans-serif;
+    font-family: "Arial", "Helvetica", sans-serif;
     letter-spacing: 0;
   }
 }
 
-.deployment-shell { min-height: 100vh; }
-.deployment-header { display: flex; align-items: center; gap: 12px; padding: 24px 6%; border-bottom: 1px solid var(--border); }
-.deployment-mark { color: var(--primary); display: flex; }
-.deployment-wordmark { font-size: 20px; font-weight: 700; }
-.deployment-environment { margin-left: auto; font-size: 11px; color: var(--muted-foreground); }
-.deployment-content { max-width: 960px; margin: 0 auto; padding: 88px 32px; }
-.deployment-content h1 { font-size: 48px; line-height: 1.15; font-weight: 600; margin: 0; }
-.deployment-health { display: flex; align-items: center; gap: 12px; margin-top: 40px; padding-top: 24px; border-top: 1px solid var(--border); max-width: 440px; }
-.deployment-health p { color: var(--muted-foreground); font-size: 15px; flex: 1; }
-.deployment-health strong { color: var(--foreground); font-weight: 500; }
-.health-indicator { width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: var(--primary); }
-@media (max-width: 640px) {
-  .deployment-header { padding: 20px 24px; }
-  .deployment-content { padding: 60px 24px; }
-  .deployment-content h1 { font-size: 34px; overflow-wrap: anywhere; }
+.deployment-shell {
+  min-height: 100vh;
 }
-@media (prefers-reduced-motion: reduce) { .animate-spin { animation: none; } }
+.deployment-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 24px 6%;
+  border-bottom: 1px solid var(--border);
+}
+.deployment-mark {
+  color: var(--primary);
+  display: flex;
+}
+.deployment-wordmark {
+  font-size: 20px;
+  font-weight: 700;
+}
+.deployment-environment {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.deployment-content {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 88px 32px;
+}
+.deployment-content h1 {
+  font-size: 48px;
+  line-height: 1.15;
+  font-weight: 600;
+  margin: 0;
+}
+.deployment-health {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 40px;
+  padding-top: 24px;
+  border-top: 1px solid var(--border);
+  max-width: 440px;
+}
+.deployment-health p {
+  color: var(--muted-foreground);
+  font-size: 15px;
+  flex: 1;
+}
+.deployment-health strong {
+  color: var(--foreground);
+  font-weight: 500;
+}
+.health-indicator {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--primary);
+}
+@media (max-width: 640px) {
+  .deployment-header {
+    padding: 20px 24px;
+  }
+  .deployment-content {
+    padding: 60px 24px;
+  }
+  .deployment-content h1 {
+    font-size: 34px;
+    overflow-wrap: anywhere;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-spin {
+    animation: none;
+  }
+}

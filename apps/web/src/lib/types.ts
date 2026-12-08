@@ -1,25 +1,25 @@
 /** Shapes the team's API uses for releases and check findings (see docs/web-api-contract.md). */
 
-export const SEVERITIES = ['pass', 'warning', 'blocker'] as const;
+export const SEVERITIES = ["pass", "warning", "blocker"] as const;
 export type Severity = (typeof SEVERITIES)[number];
 
-export const CHECK_IDS = ['drift', 'validation', 'preflight', 'backup'] as const;
+export const CHECK_IDS = ["drift", "validation", "preflight", "backup"] as const;
 export type CheckId = (typeof CHECK_IDS)[number];
 
 /** Mode A release lifecycle. Any blocker returns the release to `draft`. */
 export const RELEASE_STATES = [
-  'draft',
-  'checking',
-  'ready',
-  'approved',
-  'backing_up',
-  'deploying',
-  'deployed',
-  'failed',
+  "draft",
+  "checking",
+  "ready",
+  "approved",
+  "backing_up",
+  "deploying",
+  "deployed",
+  "failed",
 ] as const;
 export type ReleaseState = (typeof RELEASE_STATES)[number];
 
-export type CheckRunResult = 'pass' | 'fail';
+export type CheckRunResult = "pass" | "fail";
 
 /** One result of a check, as shown in a report. A blocker with an override reason no longer stops the release. */
 export interface Finding {
@@ -35,7 +35,7 @@ export interface Finding {
 
 export interface CheckRun {
   id: string;
-  trigger?: 'ui' | 'api' | null | undefined;
+  trigger?: "ui" | "api" | null | undefined;
   status: string;
   result?: CheckRunResult | null | undefined;
   startedAt?: string | null | undefined;

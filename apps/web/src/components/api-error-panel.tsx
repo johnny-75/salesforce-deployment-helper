@@ -1,8 +1,16 @@
-import { CircleAlert } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { toApiError } from '@/lib/api-client';
+import { CircleAlert } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { toApiError } from "@/lib/api-client";
 
-export function ApiErrorPanel({ error, onRetry, retrying }: { error: unknown; onRetry: () => void; retrying: boolean }) {
+export function ApiErrorPanel({
+  error,
+  onRetry,
+  retrying,
+}: {
+  error: unknown;
+  onRetry: () => void;
+  retrying: boolean;
+}) {
   const apiError = toApiError(error);
   return (
     <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-5">
@@ -18,7 +26,7 @@ export function ApiErrorPanel({ error, onRetry, retrying }: { error: unknown; on
             {apiError.nextStep}
           </p>
           <Button variant="outline" size="sm" onClick={onRetry} disabled={retrying}>
-            {retrying ? 'Trying again…' : 'Try again'}
+            {retrying ? "Trying again…" : "Try again"}
           </Button>
         </div>
       </div>
