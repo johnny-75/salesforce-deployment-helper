@@ -1,5 +1,5 @@
-import { Link } from '@tanstack/react-router';
-import { ShieldCheck } from 'lucide-react';
+import { Link } from "@tanstack/react-router";
+import { ShieldCheck } from "lucide-react";
 
 export function AppHeader() {
   return (
@@ -13,7 +13,9 @@ export function AppHeader() {
           <Link
             to="/releases"
             className="rounded-md px-3 py-2 text-muted-foreground hover:bg-accent hover:text-foreground"
-            activeProps={{ className: 'rounded-md px-3 py-2 font-medium text-foreground bg-accent' }}
+            activeProps={{
+              className: "rounded-md px-3 py-2 font-medium text-foreground bg-accent",
+            }}
           >
             Releases
           </Link>

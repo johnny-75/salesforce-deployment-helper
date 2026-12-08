@@ -49,13 +49,13 @@ native rollback, so a bad deploy is expensive to undo.
 The primary buyer is the release owner of a Salesforce dev team; the
 daily users are the developers who prepare releases.
 
-| Persona | What they do | What they need from the app |
-|----|----|----|
-| Salesforce developer | Builds features in SFDX, opens pull requests | Fast feedback on whether a branch will deploy, and why not |
-| Release manager | Plans and runs prod releases, owns go/no-go | One view of release readiness, approvals, a backup and an audit trail |
-| Tech lead / architect | Owns code quality and the pipeline | Test risk, coverage trends, CI integration and policy settings |
-| Salesforce admin | Makes declarative changes, sometimes directly in prod | Visibility when their prod changes are about to be overwritten |
-| DevOps engineer | Maintains CI/CD | An API and CLI step that gates the pipeline with clear pass/fail results |
+| Persona               | What they do                                          | What they need from the app                                              |
+| --------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------ |
+| Salesforce developer  | Builds features in SFDX, opens pull requests          | Fast feedback on whether a branch will deploy, and why not               |
+| Release manager       | Plans and runs prod releases, owns go/no-go           | One view of release readiness, approvals, a backup and an audit trail    |
+| Tech lead / architect | Owns code quality and the pipeline                    | Test risk, coverage trends, CI integration and policy settings           |
+| Salesforce admin      | Makes declarative changes, sometimes directly in prod | Visibility when their prod changes are about to be overwritten           |
+| DevOps engineer       | Maintains CI/CD                                       | An API and CLI step that gates the pipeline with clear pass/fail results |
 
 ## Problems we solve
 
@@ -64,20 +64,20 @@ hit nearly every release and a web app can solve them well. Each
 capability is scored 1–5 on frequency, pain and feasibility, for a score
 out of 15.
 
-| \# | Capability | Problems it addresses | Freq | Pain | Feas | Score | Phase |
-|----|----|----|----|----|----|----|----|
-| 1 | Prod drift detection | Hotfixes in prod, stale sandboxes, teams overwriting each other | 5 | 5 | 4 | 14 | MVP |
-| 2 | Validation with readable errors | Cryptic errors, fix-and-retry loops | 5 | 4 | 5 | 14 | MVP |
-| 3 | Test and coverage risk scan | Tests that pass in sandbox but fail in prod, coverage under 75% | 5 | 5 | 3 | 13 | Phase 2 |
-| 4 | Pre-flight org checks | Jobs locking classes, flows deploying inactive, package mismatches | 3 | 4 | 5 | 12 | MVP |
-| 5 | Pre-deploy backup and rollback package | No native rollback | 3 | 5 | 4 | 12 | MVP |
-| 6 | Dependency and completeness analysis | Missing fields, labels, record types, broken references | 4 | 4 | 4 | 12 | Phase 2 |
-| 7 | Release runbook and audit trail | Skipped manual steps, no go/no-go, no record of who deployed what | 4 | 3 | 5 | 12 | Phase 2 |
-| 8 | Org-specific config scan | Hardcoded IDs and URLs, endpoints, Named Credentials | 4 | 4 | 3 | 11 | Phase 2 |
-| 9 | Profile and permission diff | Missing field-level security, overwritten profiles | 4 | 4 | 3 | 11 | Phase 3 |
-| 10 | Destructive changes builder | Wrong pre/post order, deleting referenced components | 3 | 4 | 3 | 10 | Phase 3 |
-| 11 | Post-deploy smoke checks | No check that the deploy actually worked | 3 | 3 | 3 | 9 | Phase 3 |
-| 12 | Long-running change warnings | Sharing recalculation, field changes on large objects | 2 | 4 | 3 | 9 | Phase 3 |
+| \#  | Capability                             | Problems it addresses                                              | Freq | Pain | Feas | Score | Phase   |
+| --- | -------------------------------------- | ------------------------------------------------------------------ | ---- | ---- | ---- | ----- | ------- |
+| 1   | Prod drift detection                   | Hotfixes in prod, stale sandboxes, teams overwriting each other    | 5    | 5    | 4    | 14    | MVP     |
+| 2   | Validation with readable errors        | Cryptic errors, fix-and-retry loops                                | 5    | 4    | 5    | 14    | MVP     |
+| 3   | Test and coverage risk scan            | Tests that pass in sandbox but fail in prod, coverage under 75%    | 5    | 5    | 3    | 13    | Phase 2 |
+| 4   | Pre-flight org checks                  | Jobs locking classes, flows deploying inactive, package mismatches | 3    | 4    | 5    | 12    | MVP     |
+| 5   | Pre-deploy backup and rollback package | No native rollback                                                 | 3    | 5    | 4    | 12    | MVP     |
+| 6   | Dependency and completeness analysis   | Missing fields, labels, record types, broken references            | 4    | 4    | 4    | 12    | Phase 2 |
+| 7   | Release runbook and audit trail        | Skipped manual steps, no go/no-go, no record of who deployed what  | 4    | 3    | 5    | 12    | Phase 2 |
+| 8   | Org-specific config scan               | Hardcoded IDs and URLs, endpoints, Named Credentials               | 4    | 4    | 3    | 11    | Phase 2 |
+| 9   | Profile and permission diff            | Missing field-level security, overwritten profiles                 | 4    | 4    | 3    | 11    | Phase 3 |
+| 10  | Destructive changes builder            | Wrong pre/post order, deleting referenced components               | 3    | 4    | 3    | 10    | Phase 3 |
+| 11  | Post-deploy smoke checks               | No check that the deploy actually worked                           | 3    | 3    | 3    | 9     | Phase 3 |
+| 12  | Long-running change warnings           | Sharing recalculation, field changes on large objects              | 2    | 4    | 3    | 9     | Phase 3 |
 
 Scores are the team's working estimates and should be validated in
 customer interviews.
@@ -92,14 +92,14 @@ alt="deployment modes · one checks engine, two ways to ship" />
 
 deployment modes · one checks engine, two ways to ship
 
-|  | Mode A: self-deploy | Mode B: CI gate |
-|----|----|----|
-| Who runs the deploy | The app | The team's CI tool (GitHub Actions first) |
-| How checks run | In the app, per release | API or CLI step in the pipeline |
-| Approval | Release manager approves in the app | The pipeline's own approval step |
-| Backup | Automatic, before every deploy | Triggered by the CI step before its deploy |
-| Best for | Teams without a mature pipeline | Teams with an existing pipeline |
-| Watch out | The app holds prod deploy credentials | One integration to build per CI tool |
+|                     | Mode A: self-deploy                   | Mode B: CI gate                            |
+| ------------------- | ------------------------------------- | ------------------------------------------ |
+| Who runs the deploy | The app                               | The team's CI tool (GitHub Actions first)  |
+| How checks run      | In the app, per release               | API or CLI step in the pipeline            |
+| Approval            | Release manager approves in the app   | The pipeline's own approval step           |
+| Backup              | Automatic, before every deploy        | Triggered by the CI step before its deploy |
+| Best for            | Teams without a mature pipeline       | Teams with an existing pipeline            |
+| Watch out           | The app holds prod deploy credentials | One integration to build per CI tool       |
 
 ## Functional requirements (MVP)
 
@@ -191,29 +191,29 @@ backup package deploys back to prod as is.
 Phase 2 adds the static scanner and release process; Phase 3 adds
 permissions, deletions and recovery.
 
-| Phase | Capability | Scope |
-|----|----|----|
-| 2 | \#3 Test and coverage risk scan | Flag hardcoded IDs, SeeAllData=true, callouts without mocks; predict coverage per class and trigger from the last validation; track flaky tests across runs |
-| 2 | \#8 Org-specific config scan | Flag hardcoded URLs, org IDs, record type IDs, endpoints; check Named Credentials and Remote Site Settings exist in prod |
-| 2 | \#6 Dependency analysis | Parse XML and Apex to find referenced components missing from the release; suggest additions |
-| 2 | \#7 Release runbook and audit trail | Manual pre- and post-deploy steps per release, owners, tick-off, go/no-go checklist, exportable audit log |
-| 3 | \#9 Profile and permission diff | Field-level security for new fields, permission set and layout assignments, profile overwrite preview |
-| 3 | \#10 Destructive changes builder | Build pre and post destructive manifests; check for remaining references before a delete |
-| 3 | \#11 Post-deploy smoke checks | Verify components, flow activation and access after the deploy |
-| 3 | \#12 Long-running change warnings | Warn on sharing model changes and field type changes on large objects |
-| 3 | One-click rollback | Redeploy the pre-deploy backup from the release record, with its own validation |
+| Phase | Capability                          | Scope                                                                                                                                                       |
+| ----- | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2     | \#3 Test and coverage risk scan     | Flag hardcoded IDs, SeeAllData=true, callouts without mocks; predict coverage per class and trigger from the last validation; track flaky tests across runs |
+| 2     | \#8 Org-specific config scan        | Flag hardcoded URLs, org IDs, record type IDs, endpoints; check Named Credentials and Remote Site Settings exist in prod                                    |
+| 2     | \#6 Dependency analysis             | Parse XML and Apex to find referenced components missing from the release; suggest additions                                                                |
+| 2     | \#7 Release runbook and audit trail | Manual pre- and post-deploy steps per release, owners, tick-off, go/no-go checklist, exportable audit log                                                   |
+| 3     | \#9 Profile and permission diff     | Field-level security for new fields, permission set and layout assignments, profile overwrite preview                                                       |
+| 3     | \#10 Destructive changes builder    | Build pre and post destructive manifests; check for remaining references before a delete                                                                    |
+| 3     | \#11 Post-deploy smoke checks       | Verify components, flow activation and access after the deploy                                                                                              |
+| 3     | \#12 Long-running change warnings   | Warn on sharing model changes and field type changes on large objects                                                                                       |
+| 3     | One-click rollback                  | Redeploy the pre-deploy backup from the release record, with its own validation                                                                             |
 
 ## Non-functional requirements
 
-| Area | Requirement |
-|----|----|
-| Security | OAuth only; tokens encrypted at rest with a per-tenant key; least-privilege scopes; full audit log of every prod action (see the Security & Compliance Design) |
-| Reliability | Long deploys and test runs run as background jobs that survive app restarts; a failed job never leaves a deploy half-tracked |
-| Performance | Drift check of a 500-component release in under 2 minutes; pre-flight checks in under 30 seconds; results stream to the UI as they arrive |
-| Salesforce limits | Respect API call limits per org; back off on REQUEST_LIMIT_EXCEEDED; never run two deploys against one org |
-| Availability | 99.5% monthly for the web app and API in the MVP |
-| Data retention | Backups and reports kept 12 months by default, configurable per tenant |
-| Usability | Every blocker and error shows a cause and a next step in plain language |
+| Area              | Requirement                                                                                                                                                    |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Security          | OAuth only; tokens encrypted at rest with a per-tenant key; least-privilege scopes; full audit log of every prod action (see the Security & Compliance Design) |
+| Reliability       | Long deploys and test runs run as background jobs that survive app restarts; a failed job never leaves a deploy half-tracked                                   |
+| Performance       | Drift check of a 500-component release in under 2 minutes; pre-flight checks in under 30 seconds; results stream to the UI as they arrive                      |
+| Salesforce limits | Respect API call limits per org; back off on REQUEST_LIMIT_EXCEEDED; never run two deploys against one org                                                     |
+| Availability      | 99.5% monthly for the web app and API in the MVP                                                                                                               |
+| Data retention    | Backups and reports kept 12 months by default, configurable per tenant                                                                                         |
+| Usability         | Every blocker and error shows a cause and a next step in plain language                                                                                        |
 
 The numbers above are MVP targets to confirm during the design phase.
 
@@ -222,26 +222,26 @@ The numbers above are MVP targets to confirm during the design phase.
 The headline metric is the prod deployment failure rate for teams using
 the app, measured against their baseline from the first month.
 
-| Metric | Target 6 months after launch |
-|----|----|
-| Prod deploy failure rate (deploys that fail or are rolled back) | Down 50% from each team's baseline |
-| Problems caught before the prod deploy starts | 80% of all failures found by pre-flight or validation |
-| Unintended prod overwrites | Zero overwrites of unacknowledged drift |
-| Time from “release ready” to “deployed” | Down 30% |
-| Weekly active teams | 25 teams running at least one release a week |
-| Releases with a backup | 100% in Mode A, 90% in Mode B |
+| Metric                                                          | Target 6 months after launch                          |
+| --------------------------------------------------------------- | ----------------------------------------------------- |
+| Prod deploy failure rate (deploys that fail or are rolled back) | Down 50% from each team's baseline                    |
+| Problems caught before the prod deploy starts                   | 80% of all failures found by pre-flight or validation |
+| Unintended prod overwrites                                      | Zero overwrites of unacknowledged drift               |
+| Time from “release ready” to “deployed”                         | Down 30%                                              |
+| Weekly active teams                                             | 25 teams running at least one release a week          |
+| Releases with a backup                                          | 100% in Mode A, 90% in Mode B                         |
 
 ## Risks, assumptions and open questions
 
 **Risks**
 
-| Risk | Impact | Mitigation |
-|----|----|----|
-| Customers hesitate to give a third-party app prod access | Slow adoption of Mode A | Offer Mode B first-class; least-privilege integration user; self-hosted option later |
-| Salesforce dependency API (MetadataComponentDependency) has gaps and row limits | Missed dependencies in Phase 2 | Own XML and Apex parsing, with the API as a second source |
-| Drift diffs are noisy (XML ordering, system fields) | Users ignore warnings | Normalise XML before comparing; ignore known noise fields |
-| Metadata API behaviour changes each Salesforce release (3 a year) | Broken checks | Pin API versions; regression suite against a sandbox per release |
-| Long-running deploys hit platform timeouts | Unclear deploy status | Poll deploy status asynchronously; resumable jobs |
+| Risk                                                                            | Impact                         | Mitigation                                                                           |
+| ------------------------------------------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------ |
+| Customers hesitate to give a third-party app prod access                        | Slow adoption of Mode A        | Offer Mode B first-class; least-privilege integration user; self-hosted option later |
+| Salesforce dependency API (MetadataComponentDependency) has gaps and row limits | Missed dependencies in Phase 2 | Own XML and Apex parsing, with the API as a second source                            |
+| Drift diffs are noisy (XML ordering, system fields)                             | Users ignore warnings          | Normalise XML before comparing; ignore known noise fields                            |
+| Metadata API behaviour changes each Salesforce release (3 a year)               | Broken checks                  | Pin API versions; regression suite against a sandbox per release                     |
+| Long-running deploys hit platform timeouts                                      | Unclear deploy status          | Poll deploy status asynchronously; resumable jobs                                    |
 
 **Assumptions**
 
@@ -259,9 +259,9 @@ the app, measured against their baseline from the first month.
 - [ ] Which CI tools after GitHub Actions?
 
 - [ ] Who can approve a prod deploy in Mode A: a role in the app, or
-  named users per project?
+      named users per project?
 
 - [ ] Hosted SaaS only at launch, or a self-hosted option from the
-  start?
+      start?
 
 - [ ] Pricing model: per org, per user or per release?

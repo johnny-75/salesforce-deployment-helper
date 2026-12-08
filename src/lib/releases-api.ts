@@ -1,8 +1,14 @@
-import { queryOptions } from '@tanstack/react-query';
-import { z } from 'zod';
-import { CHECK_IDS, RELEASE_STATES, SEVERITIES, type Release, type ReleaseDetail } from '@/lib/types';
-import { isInProgress } from '@/lib/release-report';
-import { apiGet } from './api-client';
+import { queryOptions } from "@tanstack/react-query";
+import { z } from "zod";
+import {
+  CHECK_IDS,
+  RELEASE_STATES,
+  SEVERITIES,
+  type Release,
+  type ReleaseDetail,
+} from "@/lib/types";
+import { isInProgress } from "@/lib/release-report";
+import { apiGet } from "./api-client";
 
 // The contract these schemas expect is written down in docs/web-api-contract.md.
 
@@ -18,9 +24,9 @@ const findingSchema = z.object({
 
 const checkRunSchema = z.object({
   id: z.string(),
-  trigger: z.enum(['ui', 'api']).nullish(),
+  trigger: z.enum(["ui", "api"]).nullish(),
   status: z.string(),
-  result: z.enum(['pass', 'fail']).nullish(),
+  result: z.enum(["pass", "fail"]).nullish(),
   startedAt: z.string().nullish(),
   finishedAt: z.string().nullish(),
   findings: z.array(findingSchema),
@@ -50,16 +56,18 @@ const releaseSchema: z.ZodType<ReleaseDetail> = releaseDetailSchema;
 const POLL_MS = 5_000;
 
 export const releasesQuery = queryOptions({
-  queryKey: ['releases'],
-  queryFn: ({ signal }) => apiGet('/api/releases', releasesSchema, signal),
+  queryKey: ["releases"],
+  queryFn: ({ signal }) => apiGet("/api/releases", releasesSchema, signal),
   retry: false,
 });
 
 export const releaseQuery = (releaseId: string) =>
   queryOptions({
-    queryKey: ['releases', releaseId],
-    queryFn: ({ signal }) => apiGet(`/api/releases/${encodeURIComponent(releaseId)}`, releaseSchema, signal),
+    queryKey: ["releases", releaseId],
+    queryFn: ({ signal }) =>
+      apiGet(`/api/releases/${encodeURIComponent(releaseId)}`, releaseSchema, signal),
     retry: false,
     // Jobs run in workers; keep the page current while one is in flight.
-    refetchInterval: (query) => (query.state.data && isInProgress(query.state.data.state) ? POLL_MS : false),
+    refetchInterval: (query) =>
+      query.state.data && isInProgress(query.state.data.state) ? POLL_MS : false,
   });

@@ -76,7 +76,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   head: () => ({
     meta: [
       { title: "Salesforce Prod Deployment Helper" },
-      { name: "description", content: "Checks a Salesforce release before it ships to production." },
+      {
+        name: "description",
+        content: "Checks a Salesforce release before it ships to production.",
+      },
     ],
   }),
   component: RootComponent,
