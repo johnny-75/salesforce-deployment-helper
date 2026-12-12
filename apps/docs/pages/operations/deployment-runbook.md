@@ -41,6 +41,27 @@ With tenant isolation, the api and worker connect to Postgres as `sfdh_api` inst
    dc run --rm migrate node node_modules/@sfdh/db/dist/cli.js seed
    ```
 
+## One-time step: sign-in encryption key
+
+Sign-in encrypts TOTP secrets and OIDC client secrets with `AUTH_ENCRYPTION_KEY`. The api refuses to start without it. Do these steps once, before the first deploy that includes sign-in.
+
+1. **Generate the key.** On your machine: `openssl rand -base64 32`.
+2. **Add it to the server.**
+   ```bash
+   cd /opt/sfdh
+   nano .env        # add: AUTH_ENCRYPTION_KEY=<value from step 1>
+   chmod 600 .env
+   ```
+3. **Check it's set.** `grep -c '^AUTH_ENCRYPTION_KEY=.' .env` must print `1`. Otherwise the deploy fails with `set AUTH_ENCRYPTION_KEY in .env`.
+4. **Save it in your password manager.** If it's lost or changed, every user must re-enrol MFA (an admin resets each one) and admins must re-enter OIDC client secrets.
+5. **Merge.** The deploy's `migrate` step adds the sign-in tables.
+6. **Staging only: demo passwords.** So you can sign in to staging, give the demo users a password (only users without one get it):
+   ```bash
+   dc run --rm -e SEED_USER_PASSWORD='<at least 12 characters>' migrate \
+     node node_modules/@sfdh/db/dist/cli.js seed
+   ```
+   Then sign in as `admin@acme.test` with that password and enrol an authenticator app. Never seed production.
+
 ## Deploy
 
 ### Automatic, on merge to `main`

@@ -3,7 +3,8 @@
  * Database operations, runnable from the api image in staging and production:
  *   sfdh-db migrate          apply pending migrations (as the schema owner)
  *   sfdh-db ensure-app-role  create/update the app's login role from DATABASE_URL
- *   sfdh-db seed             load demo tenants and users (local and staging only)
+ *   sfdh-db seed             load demo tenants and users (local and staging only); demo users
+ *                            get SEED_USER_PASSWORD as their password when it is set
  *   sfdh-db setup            all three of the above, in order (seed only with --seed)
  */
 import { spawnSync } from 'node:child_process';
@@ -41,8 +42,16 @@ async function appRole(): Promise<void> {
 }
 
 async function runSeed(): Promise<void> {
-  await seed(requireEnv('MIGRATE_DATABASE_URL'));
-  console.log('Seed data loaded.');
+  const password = process.env.SEED_USER_PASSWORD;
+  if (password !== undefined && password.length < 12) {
+    throw new Error('SEED_USER_PASSWORD must be at least 12 characters.');
+  }
+  await seed(requireEnv('MIGRATE_DATABASE_URL'), password || undefined);
+  console.log(
+    password
+      ? 'Seed data loaded. Demo users without a password now have SEED_USER_PASSWORD.'
+      : 'Seed data loaded. Set SEED_USER_PASSWORD to give demo users a password for email sign-in.',
+  );
 }
 
 async function main(): Promise<void> {

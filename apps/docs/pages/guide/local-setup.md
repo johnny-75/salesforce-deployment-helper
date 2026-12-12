@@ -48,7 +48,9 @@ Install pnpm with `npm install -g pnpm@10` if you don't have it.
 
 ## Try the API
 
-Until SSO sign-in is added, local requests sign in with the `x-sfdh-user-id` header. Use a user ID from the demo data:
+Demo users sign in with email, the password from `SEED_USER_PASSWORD` (`local-demo-password` in `.env.example`) and an authenticator app; see [Sign-in, MFA and SSO](/modules/sign-in#local). If your `.env` predates sign-in, add `SEED_USER_PASSWORD` and run `pnpm db:seed` again.
+
+For quick `curl` calls, local requests can also sign in with the `x-sfdh-user-id` header. Use a user ID from the demo data:
 
 | User              | Tenant    | Role            | ID                                     |
 | ----------------- | --------- | --------------- | -------------------------------------- |

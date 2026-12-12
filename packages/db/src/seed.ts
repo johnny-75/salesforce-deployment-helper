@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { hashPassword } from './password.js';
 
 /**
  * Demo data for local development and staging: two tenants with one user per role, so tenant
@@ -45,8 +46,13 @@ export const SEED = {
   ],
 } as const;
 
-/** Runs as the schema owner (tenants can only be created on a privileged path). */
-export async function seed(ownerUrl: string): Promise<void> {
+/**
+ * Runs as the schema owner (tenants can only be created on a privileged path).
+ * With `userPassword`, demo users who have no password yet get it, so email sign-in works
+ * (each user enrols an authenticator app on first sign-in). Existing passwords are kept.
+ */
+export async function seed(ownerUrl: string, userPassword?: string): Promise<void> {
+  const passwordHash = userPassword ? await hashPassword(userPassword) : null;
   const client = new pg.Client({ connectionString: ownerUrl });
   await client.connect();
   try {
@@ -61,11 +67,13 @@ export async function seed(ownerUrl: string): Promise<void> {
     for (const [id, slug, email, name, role] of SEED.users) {
       const tenant = SEED.tenants.find((t) => t.slug === slug);
       await client.query(
-        `INSERT INTO users (id, tenant_id, email, name, role, status, updated_at)
-         VALUES ($1, $2, $3, $4, $5, 'active', now())
+        `INSERT INTO users (id, tenant_id, email, name, role, status, password_hash, updated_at)
+         VALUES ($1, $2, $3, $4, $5, 'active', $6, now())
          ON CONFLICT (id) DO UPDATE
-           SET name = EXCLUDED.name, role = EXCLUDED.role, status = 'active', updated_at = now()`,
-        [id, tenant?.id, email, name, role],
+           SET name = EXCLUDED.name, role = EXCLUDED.role, status = 'active',
+               password_hash = COALESCE(users.password_hash, EXCLUDED.password_hash),
+               updated_at = now()`,
+        [id, tenant?.id, email, name, role, passwordHash],
       );
     }
     await client.query('COMMIT');

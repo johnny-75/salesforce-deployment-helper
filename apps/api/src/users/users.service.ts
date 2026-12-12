@@ -3,6 +3,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { Database, type TenantTx, type User } from '@sfdh/db';
 import { ROLE_PERMISSIONS, type Permission, type Role } from '@sfdh/types';
 import type { Principal } from '../auth/principal.js';
+import { SessionService } from '../auth/session.service.js';
 import { AppError } from '../errors/app-error.js';
 import type { InviteUserInput, UpdateUserInput } from './users.schemas.js';
 
@@ -18,6 +19,10 @@ export interface UserDto {
   invitedAt: string | null;
   inviteExpiresAt: string | null;
   lastLoginAt: string | null;
+  /** Can sign in with email and password (SSO-only users cannot). */
+  hasPassword: boolean;
+  /** Has finished authenticator-app enrolment. */
+  mfaEnabled: boolean;
   createdAt: string;
 }
 
@@ -44,13 +49,18 @@ export function toUserDto(user: User): UserDto {
     invitedAt: user.status === 'invited' ? user.updatedAt.toISOString() : null,
     inviteExpiresAt: user.inviteExpiresAt?.toISOString() ?? null,
     lastLoginAt: user.lastLoginAt?.toISOString() ?? null,
+    hasPassword: user.passwordHash !== null,
+    mfaEnabled: user.mfaEnabledAt !== null,
     createdAt: user.createdAt.toISOString(),
   };
 }
 
 @Injectable()
 export class UsersService {
-  constructor(@Inject(Database) private readonly db: Database) {}
+  constructor(
+    @Inject(Database) private readonly db: Database,
+    @Inject(SessionService) private readonly sessions: SessionService,
+  ) {}
 
   async me(principal: Principal): Promise<MeDto> {
     return this.db.withTenant(principal.tenantId, async (tx) => {
@@ -122,6 +132,38 @@ export class UsersService {
       return tx.user.update({ where: { id: target.id }, data: { role: input.role } });
     });
     return toUserDto(user);
+  }
+
+  /** Forced sign-out: every session of the user ends, and their next request is rejected. */
+  async signOut(principal: Principal, userId: string): Promise<{ revokedSessions: number }> {
+    return this.db.withTenant(principal.tenantId, async (tx) => {
+      const target = await tx.user.findUnique({ where: { id: userId } });
+      if (!target) throw AppError.notFound('The user');
+      return { revokedSessions: await this.sessions.revokeAllForUser(tx, target.id) };
+    });
+  }
+
+  /**
+   * For a lost phone: clears the authenticator enrolment and signs the user out everywhere.
+   * Their next email sign-in shows a new QR code.
+   */
+  async resetMfa(principal: Principal, userId: string): Promise<UserDto> {
+    return this.db.withTenant(principal.tenantId, async (tx) => {
+      const target = await tx.user.findUnique({ where: { id: userId } });
+      if (!target) throw AppError.notFound('The user');
+      const user = await tx.user.update({
+        where: { id: target.id },
+        data: {
+          mfaSecret: null,
+          mfaEnabledAt: null,
+          mfaLastStep: null,
+          failedLogins: 0,
+          lockedUntil: null,
+        },
+      });
+      await this.sessions.revokeAllForUser(tx, target.id);
+      return toUserDto(user);
+    });
   }
 
   /** Locks the tenant's active admins so two concurrent demotions cannot remove the last one. */

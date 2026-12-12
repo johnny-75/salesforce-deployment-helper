@@ -1,6 +1,6 @@
 # Users endpoints
 
-List the people in a workspace, invite new people, and change roles. **Module:** [Users](/modules/users)
+List the people in a workspace, invite new people, change roles, sign people out and reset their MFA. **Module:** [Users](/modules/users)
 
 ## User object
 
@@ -16,6 +16,8 @@ Every endpoint on this page returns users in this shape. The invitation token an
   "invitedAt": "2026-12-12T07:33:30.329Z",
   "inviteExpiresAt": "2026-12-19T07:33:30.311Z",
   "lastLoginAt": null,
+  "hasPassword": false,
+  "mfaEnabled": false,
   "createdAt": "2026-12-12T07:33:30.329Z"
 }
 ```
@@ -29,7 +31,9 @@ Every endpoint on this page returns users in this shape. The invitation token an
 | `status`          | string                     | `invited` (hasn't accepted yet), `active`, or `disabled`.                                                                               |
 | `invitedAt`       | string (date-time) \| null | For invited users: when the user record last changed, which is normally when the latest invitation was sent. `null` for other statuses. |
 | `inviteExpiresAt` | string (date-time) \| null | When the latest invitation link expires. Only meaningful while `status` is `invited`.                                                   |
-| `lastLoginAt`     | string (date-time) \| null | Last successful sign-in. Always `null` until SSO sign-in is added.                                                                      |
+| `lastLoginAt`     | string (date-time) \| null | Last successful sign-in (SSO, or email after the MFA code).                                                                             |
+| `hasPassword`     | boolean                    | Whether the user can sign in with email and password. `false` for SSO-only users.                                                       |
+| `mfaEnabled`      | boolean                    | Whether the user has finished authenticator-app enrolment.                                                                              |
 | `createdAt`       | string (date-time)         | When the user was first added to the workspace.                                                                                         |
 
 ## List users
@@ -61,6 +65,8 @@ No parameters and no body.
       "invitedAt": null,
       "inviteExpiresAt": null,
       "lastLoginAt": null,
+      "hasPassword": true,
+      "mfaEnabled": true,
       "createdAt": "2026-12-12T06:35:58.906Z"
     },
     {
@@ -72,6 +78,8 @@ No parameters and no body.
       "invitedAt": null,
       "inviteExpiresAt": null,
       "lastLoginAt": null,
+      "hasPassword": true,
+      "mfaEnabled": true,
       "createdAt": "2026-12-12T06:35:58.906Z"
     }
   ]
@@ -125,6 +133,8 @@ x-sfdh-user-id: 01970000-0000-7000-8000-00000000a001
     "invitedAt": "2026-12-12T07:33:30.329Z",
     "inviteExpiresAt": "2026-12-19T07:33:30.311Z",
     "lastLoginAt": null,
+    "hasPassword": false,
+    "mfaEnabled": false,
     "createdAt": "2026-12-12T07:33:30.329Z"
   },
   "inviteUrl": "http://localhost:8080/invite/6fpzDGbEoD_o9Ngdhq7tuKf08PZk7wjbe0x1hfe2bg4",
@@ -191,6 +201,8 @@ The updated [user](#user-object).
   "invitedAt": null,
   "inviteExpiresAt": null,
   "lastLoginAt": null,
+  "hasPassword": false,
+  "mfaEnabled": false,
   "createdAt": "2026-12-12T06:35:58.906Z"
 }
 ```
@@ -210,3 +222,100 @@ The updated [user](#user-object).
 | 403    | `forbidden`       | The caller isn't an admin                  | `Your role (viewer) cannot invite users or change roles.`                      |
 | 404    | `not_found`       | No such user in the caller's workspace     | `The user was not found.`                                                      |
 | 409    | `conflict`        | Demoting the workspace's only active admin | `This is the only active admin in the workspace, so their role cannot change.` |
+
+## Sign a user out everywhere
+
+`POST /v1/users/{id}/sign-out` ends every session of the user, in every browser. Their next request gets `401`, and they must sign in again.
+
+**Permission:** `users.manage` (admins only)
+
+### Request
+
+```http
+POST /v1/users/01970000-0000-7000-8000-00000000a003/sign-out
+Cookie: sfdh_session=…
+```
+
+| Parameter | In   | Type          | Required | Description                                              |
+| --------- | ---- | ------------- | -------- | -------------------------------------------------------- |
+| `id`      | path | string (UUID) | Yes      | The user to sign out. Must be in the caller's workspace. |
+
+No body.
+
+### Response: 200 OK
+
+```json
+{ "revokedSessions": 1 }
+```
+
+| Field             | Type    | Description                                                       |
+| ----------------- | ------- | ----------------------------------------------------------------- |
+| `revokedSessions` | integer | How many live sessions were ended. `0` if they weren't signed in. |
+
+The signed-out user's next request returns:
+
+```json
+{
+  "error": {
+    "code": "unauthenticated",
+    "cause": "You were signed out, either by you or by an admin in your workspace.",
+    "fix": "Sign in and try again.",
+    "requestId": "req-s"
+  }
+}
+```
+
+Admins can sign themselves out this way too. To stop someone signing back in, they must also be disabled (not built yet) or removed from the IdP.
+
+### Errors
+
+| Status | `code`        | When                                   |
+| ------ | ------------- | -------------------------------------- |
+| 400    | `bad_request` | `id` isn't a UUID                      |
+| 403    | `forbidden`   | The caller isn't an admin              |
+| 404    | `not_found`   | No such user in the caller's workspace |
+
+## Reset a user's MFA
+
+`POST /v1/users/{id}/mfa/reset` is for a lost or replaced phone. It removes the user's authenticator enrolment, unlocks the account and signs them out everywhere. Their next email sign-in shows a new QR code.
+
+**Permission:** `users.manage` (admins only)
+
+### Request
+
+```http
+POST /v1/users/01970000-0000-7000-8000-00000000a003/mfa/reset
+Cookie: sfdh_session=…
+```
+
+No body.
+
+### Response: 200 OK
+
+The updated [user](#user-object), with `mfaEnabled: false`.
+
+```json
+{
+  "id": "01970000-0000-7000-8000-00000000a003",
+  "email": "dev@acme.test",
+  "name": "Dev Developer",
+  "role": "developer",
+  "status": "active",
+  "invitedAt": null,
+  "inviteExpiresAt": null,
+  "lastLoginAt": "2026-12-12T09:11:38.057Z",
+  "hasPassword": true,
+  "mfaEnabled": false,
+  "createdAt": "2026-12-12T06:35:58.906Z"
+}
+```
+
+Anyone who knows the user's password can enrol a new authenticator until the user does, so tell the user to sign in straight away.
+
+### Errors
+
+| Status | `code`        | When                                   |
+| ------ | ------------- | -------------------------------------- |
+| 400    | `bad_request` | `id` isn't a UUID                      |
+| 403    | `forbidden`   | The caller isn't an admin              |
+| 404    | `not_found`   | No such user in the caller's workspace |

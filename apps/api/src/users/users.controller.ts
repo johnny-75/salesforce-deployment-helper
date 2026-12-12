@@ -42,4 +42,23 @@ export class UsersController {
   ): Promise<UserDto> {
     return this.users.update(principal, parse(userIdSchema, id), parse(updateUserSchema, body));
   }
+
+  /** Signs the user out of every browser; their next request is rejected. */
+  @Post(':id/sign-out')
+  @HttpCode(200)
+  @RequirePermission('users.manage')
+  signOut(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id') id: string,
+  ): Promise<{ revokedSessions: number }> {
+    return this.users.signOut(principal, parse(userIdSchema, id));
+  }
+
+  /** Clears the user's authenticator enrolment (lost phone) and signs them out everywhere. */
+  @Post(':id/mfa/reset')
+  @HttpCode(200)
+  @RequirePermission('users.manage')
+  resetMfa(@CurrentPrincipal() principal: Principal, @Param('id') id: string): Promise<UserDto> {
+    return this.users.resetMfa(principal, parse(userIdSchema, id));
+  }
 }

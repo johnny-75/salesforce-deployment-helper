@@ -1,10 +1,21 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { type AuthUser, Database } from '@sfdh/db';
+import { parseCookies, SESSION_COOKIE } from './cookies.js';
 import type { AuthRequest } from './principal.js';
+import { SessionService } from './session.service.js';
 
-/** Resolves the user behind a request. SSO and session cookies (SFDH-104) plug in here. */
+export interface Authentication {
+  user: AuthUser;
+  sessionId: string | null;
+  mfaPending: boolean;
+}
+
+/** Why a request carrying credentials was not authenticated, so the user can be told. */
+export type AuthFailure = 'none' | 'revoked' | 'expired' | 'idle' | 'unknown';
+
+/** Resolves the user behind a request. */
 export abstract class Authenticator {
-  abstract authenticate(request: AuthRequest): Promise<AuthUser | null>;
+  abstract authenticate(request: AuthRequest): Promise<Authentication | { failure: AuthFailure }>;
 }
 
 export const DEV_USER_HEADER = 'x-sfdh-user-id';
@@ -15,27 +26,49 @@ export function devHeaderAuthEnabled(env: NodeJS.ProcessEnv = process.env): bool
 }
 
 /**
- * Local development until SFDH-104: trusts the `x-sfdh-user-id` header as the signed-in user.
- * Never active in production; with it off, every protected request is rejected.
+ * Browser sessions: the `sfdh_session` cookie, checked for revocation, expiry and the idle
+ * timeout on every request. Outside production, the `x-sfdh-user-id` header can also be
+ * switched on (AUTH_DEV_HEADER=true) for local development and tests.
  */
 @Injectable()
-export class DevHeaderAuthenticator extends Authenticator {
-  readonly #enabled: boolean;
+export class SessionAuthenticator extends Authenticator {
+  readonly #devHeader: boolean;
 
-  constructor(@Inject(Database) private readonly db: Database) {
+  constructor(
+    @Inject(Database) private readonly db: Database,
+    @Inject(SessionService) private readonly sessions: SessionService,
+  ) {
     super();
-    this.#enabled = devHeaderAuthEnabled();
-    if (this.#enabled) {
+    this.#devHeader = devHeaderAuthEnabled();
+    if (this.#devHeader && process.env.NODE_ENV !== 'test') {
       new Logger('Auth').warn(
         `Development sign-in is on: the ${DEV_USER_HEADER} header is trusted.`,
       );
     }
   }
 
-  async authenticate(request: AuthRequest): Promise<AuthUser | null> {
-    if (!this.#enabled) return null;
-    const userId = request.headers[DEV_USER_HEADER];
-    if (typeof userId !== 'string' || !userId) return null;
-    return this.db.findAuthUserById(userId);
+  async authenticate(request: AuthRequest): Promise<Authentication | { failure: AuthFailure }> {
+    const token = parseCookies(request.headers.cookie)[SESSION_COOKIE];
+    if (token) {
+      const result = await this.sessions.check(token);
+      if (result.ok) {
+        return {
+          user: result.session.user,
+          sessionId: result.session.sessionId,
+          mfaPending: result.session.mfaPending,
+        };
+      }
+      return { failure: result.reason };
+    }
+
+    if (this.#devHeader) {
+      const userId = request.headers[DEV_USER_HEADER];
+      if (typeof userId === 'string' && userId) {
+        const user = await this.db.findAuthUserById(userId);
+        if (user) return { user, sessionId: null, mfaPending: false };
+        return { failure: 'unknown' };
+      }
+    }
+    return { failure: 'none' };
   }
 }

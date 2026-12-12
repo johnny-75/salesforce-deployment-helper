@@ -41,12 +41,18 @@ The raw Prisma client is a private field of `Database`, so app code can't skip t
 
 ### Cross-tenant lookups for sign-in
 
-Sign-in has to find a user before it knows their tenant. Two narrow `SECURITY DEFINER` functions are the only cross-tenant reads the app role can make:
+Sign-in has to find a user before it knows their tenant. Narrow `SECURITY DEFINER` functions are the only cross-tenant reads the app role can make. Most return only a tenant ID; everything else is then read inside `withTenant` under RLS:
 
-| Function                         | Returns                                  | Used by                                           |
-| -------------------------------- | ---------------------------------------- | ------------------------------------------------- |
-| `auth_find_user_by_id(uuid)`     | `id, tenant_id, email, role, status`     | `Database.findAuthUserById`                       |
-| `auth_find_users_by_email(text)` | Same, one row per tenant the email is in | `Database.findAuthUsersByEmail` (for SSO sign-in) |
+| Function                                | Returns                                                           | Used by                                                                 |
+| --------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `auth_find_user_by_id(uuid)`            | `id, tenant_id, email, role, status`                              | `Database.findAuthUserById`                                             |
+| `auth_find_users_by_email(text)`        | Same, one row per tenant the email is in                          | `Database.findAuthUsersByEmail` (for email sign-in)                     |
+| `auth_find_session(text)`               | The session with this token hash, with its user's status and role | `Database.findSessionByTokenHash` (every request with a session cookie) |
+| `auth_find_tenant_by_slug(text)`        | Tenant ID for a workspace slug                                    | `Database.findTenantIdBySlug`                                           |
+| `auth_find_sso_domain(text)`            | Tenant and connection IDs for an email domain                     | `Database.findSsoDomain`                                                |
+| `auth_find_sso_connection_tenant(uuid)` | Tenant ID of an SSO connection                                    | `Database.findSsoConnectionTenantId` (SAML metadata)                    |
+| `auth_find_auth_flow_tenant(uuid)`      | Tenant ID of an SSO sign-in in progress                           | `Database.findAuthFlowTenantId` (SSO callbacks)                         |
+| `auth_find_invitation_tenant(text)`     | Tenant ID for an invitation token hash                            | `Database.findInvitationTenantId`                                       |
 
 ### Tables
 
@@ -79,22 +85,34 @@ One row per person per tenant. The same email can exist in several tenants, for 
 | `invited_by_id`     | uuid, nullable         | The admin who sent the latest invitation                          |
 | `invite_token_hash` | text, unique, nullable | SHA-256 of the invitation token. The token itself is never stored |
 | `invite_expires_at` | timestamptz, nullable  | When the invitation link stops working (7 days after sending)     |
-| `last_login_at`     | timestamptz, nullable  | Last successful sign-in (filled in once SSO sign-in is added)     |
+| `last_login_at`     | timestamptz, nullable  | Last successful sign-in                                           |
+| `password_hash`     | text, nullable         | scrypt hash for email sign-in; `null` for SSO-only users          |
+| `mfa_secret`        | text, nullable         | TOTP secret, AES-256-GCM encrypted by the API                     |
+| `mfa_enabled_at`    | timestamptz, nullable  | When authenticator enrolment was confirmed                        |
+| `mfa_last_step`     | bigint, nullable       | Last accepted TOTP time step (stops code reuse)                   |
+| `failed_logins`     | integer                | Failed password/code attempts since the last success              |
+| `locked_until`      | timestamptz, nullable  | Sign-in refused until then (after 10 failures)                    |
 | `created_at`        | timestamptz            | When the row was created                                          |
 | `updated_at`        | timestamptz            | Last change                                                       |
 
 **RLS:** rows of the current tenant only, for both reading and writing. A row can't be inserted into, or moved to, another tenant. **App role rights:** `SELECT`, `INSERT`, `UPDATE`. There is no `DELETE`: users are disabled, never removed, so audit history stays intact.
 
+#### Sign-in tables
+
+`sso_connections`, `sso_domains`, `sessions` and `auth_flows` hold SSO settings, sessions and SSO sign-ins in progress. All have `tenant_id` and a `tenant_isolation` policy. The app role can't delete sessions (they are revoked) or update a session's token. See [Sign-in, MFA and SSO](/modules/sign-in#data).
+
 ### Package API
 
-| Export                                         | Description                                                       |
-| ---------------------------------------------- | ----------------------------------------------------------------- |
-| `new Database({ url, transactionTimeoutMs? })` | Connects with the app role. Timeout defaults to 10,000 ms.        |
-| `db.withTenant(tenantId, fn)`                  | Runs `fn(tx)` in a tenant-scoped transaction; returns its result. |
-| `db.findAuthUserById(id)`                      | Cross-tenant lookup for sign-in. Returns `AuthUser` or `null`.    |
-| `db.findAuthUsersByEmail(email)`               | Cross-tenant lookup for sign-in. Returns `AuthUser[]`.            |
-| `db.ping()` / `db.close()`                     | Health check / disconnect.                                        |
-| `TenantTx`, `User`, `Tenant`, `Prisma`         | Types re-exported from the generated client.                      |
+| Export                                                                | Description                                                       |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `new Database({ url, transactionTimeoutMs? })`                        | Connects with the app role. Timeout defaults to 10,000 ms.        |
+| `db.withTenant(tenantId, fn)`                                         | Runs `fn(tx)` in a tenant-scoped transaction; returns its result. |
+| `db.findAuthUserById(id)`                                             | Cross-tenant lookup for sign-in. Returns `AuthUser` or `null`.    |
+| `db.findAuthUsersByEmail(email)`                                      | Cross-tenant lookup for sign-in. Returns `AuthUser[]`.            |
+| `db.findSessionByTokenHash(hash)` and the other `find…` lookups       | Cross-tenant lookups for sessions and SSO (table above).          |
+| `hashPassword(pw)` / `verifyPassword(pw, hash)`                       | scrypt password hashing, shared by the API and the seed script.   |
+| `db.ping()` / `db.close()`                                            | Health check / disconnect.                                        |
+| `TenantTx`, `User`, `Tenant`, `Session`, `SsoConnection`, `Prisma`, … | Types re-exported from the generated client.                      |
 
 ### `sfdh-db` command
 

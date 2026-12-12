@@ -8,7 +8,7 @@ Returns the signed-in user, their workspace, and the permissions their role gran
 
 ```http
 GET /v1/me
-x-sfdh-user-id: 01970000-0000-7000-8000-00000000a002
+Cookie: sfdh_session=…
 ```
 
 No parameters and no body.
@@ -26,6 +26,8 @@ No parameters and no body.
     "invitedAt": null,
     "inviteExpiresAt": null,
     "lastLoginAt": null,
+    "hasPassword": true,
+    "mfaEnabled": false,
     "createdAt": "2026-12-12T06:35:58.906Z"
   },
   "tenant": {
@@ -56,11 +58,20 @@ No parameters and no body.
 
 ## Errors
 
-| Status | `code`            | When                                       |
-| ------ | ----------------- | ------------------------------------------ |
-| 401    | `unauthenticated` | Not signed in, or the account isn't active |
+| Status | `code`            | When                                                      |
+| ------ | ----------------- | --------------------------------------------------------- |
+| 401    | `unauthenticated` | Not signed in, session ended, or the account isn't active |
+| 401    | `mfa_required`    | Signed in with a password, MFA code not entered yet       |
 
 ## Example
+
+With a session cookie saved by `curl -c jar.txt` during [sign-in](/api/auth):
+
+```bash
+curl -s -b jar.txt http://localhost:3000/v1/me
+```
+
+Locally, the development header also works:
 
 ```bash
 curl -s -H 'x-sfdh-user-id: 01970000-0000-7000-8000-00000000a002' \

@@ -2,8 +2,14 @@ import { type CanActivate, type ExecutionContext, Inject, Injectable } from '@ne
 import { Reflector } from '@nestjs/core';
 import { can, type Permission } from '@sfdh/types';
 import { AppError } from '../errors/app-error.js';
-import { Authenticator } from './authenticator.js';
-import { IS_PUBLIC, REQUIRED_PERMISSION } from './decorators.js';
+import { AUTH_CONFIG, type AuthConfig } from './auth.config.js';
+import { type AuthFailure, Authenticator } from './authenticator.js';
+import {
+  ALLOW_MFA_PENDING,
+  IS_PUBLIC,
+  REQUIRED_PERMISSION,
+  SKIP_ORIGIN_CHECK,
+} from './decorators.js';
 import type { AuthRequest } from './principal.js';
 
 const PERMISSION_LABELS: Record<Permission, string> = {
@@ -19,24 +25,55 @@ const PERMISSION_LABELS: Record<Permission, string> = {
   'users.manage': 'invite users or change roles',
 };
 
+function failureCause(failure: AuthFailure, idleTimeoutMs: number): string {
+  switch (failure) {
+    case 'revoked':
+      return 'You were signed out, either by you or by an admin in your workspace.';
+    case 'expired':
+      return 'Your session has ended.';
+    case 'idle': {
+      const minutes = Math.round(idleTimeoutMs / 60_000);
+      const span = minutes % 60 === 0 ? `${minutes / 60} hours` : `${minutes} minutes`;
+      return `You were signed out after ${span} without activity.`;
+    }
+    default:
+      return 'You are not signed in.';
+  }
+}
+
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
 /**
- * Global guard: every route requires a signed-in, active user unless marked @Public(),
- * and the user's role must grant the route's @RequirePermission().
+ * Global guard:
+ * - state-changing requests from a browser must come from an allowed origin (CSRF defence);
+ * - every route requires a signed-in, active user unless marked @Public();
+ * - a session still waiting for its TOTP code only reaches @AllowMfaPending() routes;
+ * - the user's role must grant the route's @RequirePermission().
  */
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(
     @Inject(Reflector) private readonly reflector: Reflector,
     @Inject(Authenticator) private readonly authenticator: Authenticator,
+    @Inject(AUTH_CONFIG) private readonly config: AuthConfig,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const targets = [context.getHandler(), context.getClass()];
-    if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets)) return true;
-
     const request = context.switchToHttp().getRequest<AuthRequest>();
-    const user = await this.authenticator.authenticate(request);
-    if (!user) throw AppError.unauthenticated();
+    const flag = (key: string) => this.reflector.getAllAndOverride<boolean>(key, targets);
+
+    if (!flag(SKIP_ORIGIN_CHECK)) this.checkOrigin(request);
+    if (flag(IS_PUBLIC)) return true;
+
+    const result = await this.authenticator.authenticate(request);
+    if ('failure' in result) {
+      throw AppError.unauthenticated(
+        failureCause(result.failure, this.config.idleTimeoutMs),
+        'Sign in and try again.',
+      );
+    }
+    const { user } = result;
     if (user.status !== 'active') {
       throw AppError.unauthenticated(
         user.status === 'disabled'
@@ -47,11 +84,21 @@ export class AuthGuard implements CanActivate {
           : 'Open the invitation link from your email to finish setting up your account.',
       );
     }
+    if (result.mfaPending && !flag(ALLOW_MFA_PENDING)) {
+      throw new AppError(
+        401,
+        'mfa_required',
+        'You have not finished signing in.',
+        'Enter the 6-digit code from your authenticator app.',
+      );
+    }
+    request.mfaPending = result.mfaPending;
     request.principal = {
       userId: user.id,
       tenantId: user.tenantId,
       email: user.email,
       role: user.role,
+      sessionId: result.sessionId,
     };
 
     const permission = this.reflector.getAllAndOverride<Permission | undefined>(
@@ -65,5 +112,17 @@ export class AuthGuard implements CanActivate {
       );
     }
     return true;
+  }
+
+  /** Browsers always send Origin on cross-origin and on POST/PATCH/DELETE; CI clients send none. */
+  private checkOrigin(request: AuthRequest): void {
+    if (SAFE_METHODS.has((request.method ?? 'GET').toUpperCase())) return;
+    const origin = request.headers.origin;
+    if (typeof origin !== 'string' || origin === '') return;
+    if (this.config.allowedOrigins.includes(origin.replace(/\/+$/, ''))) return;
+    throw AppError.forbidden(
+      `Requests from ${origin} are not allowed.`,
+      'Use the web app at its usual address. If this is your own deployment, add the origin to CORS_ORIGINS.',
+    );
   }
 }

@@ -1,0 +1,337 @@
+# Sign-in endpoints
+
+Email + MFA sign-in, sign-out, accepting invitations and single sign-on. **Module:** [Sign-in, MFA and SSO](/modules/sign-in)
+
+All endpoints on this page are public (no session needed), except `POST /v1/auth/mfa/verify`, which needs the session from `POST /v1/auth/login`. Browsers must send requests with `credentials: 'include'`.
+
+## The session cookie
+
+Endpoints that sign someone in set this cookie:
+
+```http
+Set-Cookie: sfdh_session=0Eog-5rGXcJrnNqaTlYVQjexoavkBB0EoJGwWN2javg; Path=/; HttpOnly; Max-Age=599; Secure; SameSite=Lax
+```
+
+| Attribute  | Value                                                                                                                                                               |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Name       | `sfdh_session`                                                                                                                                                      |
+| Value      | Opaque random token. Not readable by JavaScript (`HttpOnly`).                                                                                                       |
+| `Max-Age`  | 600 seconds for a session still waiting for its MFA code; 7 days (`SESSION_MAX_AGE_HOURS`) once signed in. The server also ends it after 12 hours without activity. |
+| `Secure`   | Always, unless `SESSION_COOKIE_SECURE=false`                                                                                                                        |
+| `SameSite` | `Lax`                                                                                                                                                               |
+
+## Sign in with email and password
+
+`POST /v1/auth/login` is step 1 of email sign-in. It always needs step 2, [`POST /v1/auth/mfa/verify`](#verify-the-mfa-code).
+
+### Request
+
+```http
+POST /v1/auth/login
+Content-Type: application/json
+
+{
+  "email": "dev@acme.test",
+  "password": "local-demo-password"
+}
+```
+
+| Field       | Type   | Required | Rules                                 | Description                                                                                              |
+| ----------- | ------ | -------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `email`     | string | Yes      | Valid email. Trimmed and lower-cased. | The user's email.                                                                                        |
+| `password`  | string | Yes      | 1–1024 characters                     | The user's password.                                                                                     |
+| `workspace` | string | No       | Workspace slug, e.g. `acme`           | Only needed when the same email and password work in more than one workspace (`409 workspace_required`). |
+
+### Response: 200 OK (first sign-in: set up MFA)
+
+Sets a session cookie that only works for `POST /v1/auth/mfa/verify`, for 10 minutes.
+
+```json
+{
+  "status": "mfa_setup_required",
+  "otpauthUrl": "otpauth://totp/Salesforce%20Deployment%20Helper%3Adev%40acme.test?secret=I6RVCLZJBVKTLCXFN4NJVVLPH7VLIK4U&issuer=Salesforce+Deployment+Helper&algorithm=SHA1&digits=6&period=30",
+  "secret": "I6RVCLZJBVKTLCXFN4NJVVLPH7VLIK4U"
+}
+```
+
+### Response: 200 OK (MFA already set up)
+
+```json
+{ "status": "mfa_required" }
+```
+
+| Field        | Type   | Description                                                                                                                                        |
+| ------------ | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `status`     | string | `mfa_setup_required`: show the QR code, then ask for a code. `mfa_required`: ask for a code.                                                       |
+| `otpauthUrl` | string | Only with `mfa_setup_required`. Render as a QR code for the authenticator app.                                                                     |
+| `secret`     | string | Only with `mfa_setup_required`. The same secret (base32), for typing in by hand. A new one is issued at each sign-in until enrolment is confirmed. |
+
+### Errors
+
+| Status | `code`                | When                                                                                 | `cause`                                                                      |
+| ------ | --------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| 400    | `bad_request`         | Missing or invalid fields                                                            | `The request was not valid (email: must be a valid email address).`          |
+| 401    | `invalid_credentials` | Wrong password, unknown email, or a user without a password (SSO-only or not active) | `The email or password is not correct.`                                      |
+| 403    | `sso_required`        | The workspace enforces SSO and the user isn't an admin                               | `Your workspace requires single sign-on.`                                    |
+| 403    | `forbidden`           | The browser's `Origin` isn't allowed                                                 | `Requests from https://evil.example are not allowed.`                        |
+| 409    | `workspace_required`  | The email and password match users in several workspaces                             | `This email and password belong to more than one workspace.`                 |
+| 429    | `account_locked`      | 10 failed attempts in a row; locked for 15 minutes                                   | `Too many failed sign-in attempts, so the account is locked for 15 minutes.` |
+
+```json
+{
+  "error": {
+    "code": "invalid_credentials",
+    "cause": "The email or password is not correct.",
+    "fix": "Check them and try again. If your workspace uses single sign-on, choose \"Sign in with SSO\".",
+    "requestId": "req-a"
+  }
+}
+```
+
+## Verify the MFA code
+
+`POST /v1/auth/mfa/verify` is step 2 of email sign-in. The first successful code also confirms MFA enrolment.
+
+**Authentication:** the session cookie from `POST /v1/auth/login`.
+
+### Request
+
+```http
+POST /v1/auth/mfa/verify
+Content-Type: application/json
+Cookie: sfdh_session=0Eog-5rGXcJrnNqaTlYVQjexoavkBB0EoJGwWN2javg
+
+{ "code": "492039" }
+```
+
+| Field  | Type   | Required | Rules                                        | Description                                                                                                          |
+| ------ | ------ | -------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `code` | string | Yes      | 6 digits; one space in the middle is allowed | The current code from the user's authenticator app. Codes 30 seconds either side are accepted; each code works once. |
+
+### Response: 200 OK
+
+Ends the MFA-step session and sets a **new** `sfdh_session` cookie for the signed-in session.
+
+```json
+{ "status": "signed_in" }
+```
+
+| Field    | Type   | Description                    |
+| -------- | ------ | ------------------------------ |
+| `status` | string | Always `signed_in` on success. |
+
+### Errors
+
+| Status | `code`             | When                                                         | `cause`                                                                                   |
+| ------ | ------------------ | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| 400    | `bad_request`      | `code` isn't 6 digits                                        | `The request was not valid (code: must be the 6-digit code from your authenticator app).` |
+| 401    | `invalid_mfa_code` | Wrong code, or a code that was already used                  | `The code is not correct or has already been used.`                                       |
+| 401    | `unauthenticated`  | No session, or the 10 minutes ran out                        | `You are not signed in.`                                                                  |
+| 409    | `conflict`         | The session has already passed MFA                           | `You have already entered your code for this sign-in.`                                    |
+| 429    | `account_locked`   | Too many failed attempts; the MFA-step session is also ended | `Too many failed sign-in attempts, so the account is locked for 15 minutes.`              |
+
+## Sign out
+
+`POST /v1/auth/logout` ends the current session and clears the cookie. Safe to call when already signed out.
+
+### Request
+
+```http
+POST /v1/auth/logout
+Cookie: sfdh_session=0Eog-5rGXcJrnNqaTlYVQjexoavkBB0EoJGwWN2javg
+```
+
+No body.
+
+### Response: 204 No Content
+
+```http
+HTTP/1.1 204 No Content
+set-cookie: sfdh_session=; Path=/; HttpOnly; Max-Age=0; Secure; SameSite=Lax
+```
+
+Any later request with the old cookie gets:
+
+```json
+{
+  "error": {
+    "code": "unauthenticated",
+    "cause": "You were signed out, either by you or by an admin in your workspace.",
+    "fix": "Sign in and try again.",
+    "requestId": "req-s"
+  }
+}
+```
+
+## Accept an invitation
+
+`POST /v1/auth/invitations/accept` activates an invited user from the token in their invitation link (`<APP_URL>/invite/<token>`).
+
+- **With a password:** the user becomes `active` and goes straight to MFA enrolment (same response and cookie as `POST /v1/auth/login`).
+- **Without a password:** only allowed when the workspace has SSO. The user becomes `active` and signs in through SSO. (A user can also skip this endpoint: signing in through the workspace's IdP accepts the invitation automatically.)
+
+### Request
+
+```http
+POST /v1/auth/invitations/accept
+Content-Type: application/json
+
+{
+  "token": "6fpzDGbEoD_o9Ngdhq7tuKf08PZk7wjbe0x1hfe2bg4",
+  "name": "Jane Doe",
+  "password": "a long passphrase"
+}
+```
+
+| Field      | Type   | Required                      | Rules                   | Description                                                                      |
+| ---------- | ------ | ----------------------------- | ----------------------- | -------------------------------------------------------------------------------- |
+| `token`    | string | Yes                           | From the invitation URL | The part after `/invite/`.                                                       |
+| `name`     | string | No                            | 1–200 characters        | Display name. Leave out to keep it empty.                                        |
+| `password` | string | Unless the workspace uses SSO | 12–1024 characters      | The password for email sign-in. Not allowed for non-admins when SSO is enforced. |
+
+### Response: 200 OK (with a password)
+
+```json
+{
+  "status": "mfa_setup_required",
+  "otpauthUrl": "otpauth://totp/Salesforce%20Deployment%20Helper%3Ajane.doe%40acme.test?secret=…",
+  "secret": "…"
+}
+```
+
+The fields are the same as for [`POST /v1/auth/login`](#sign-in-with-email-and-password).
+
+### Response: 200 OK (SSO, no password)
+
+```json
+{
+  "status": "accepted",
+  "workspace": "acme",
+  "ssoStartUrl": "https://staging.felizen.com/api/v1/auth/sso/start?workspace=acme"
+}
+```
+
+| Field         | Type   | Description                                       |
+| ------------- | ------ | ------------------------------------------------- |
+| `status`      | string | `accepted`                                        |
+| `workspace`   | string | The workspace slug.                               |
+| `ssoStartUrl` | string | Navigate the browser here to sign in through SSO. |
+
+### Errors
+
+| Status | `code`               | When                                                                          | `cause`                                                                        |
+| ------ | -------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| 400    | `bad_request`        | Password shorter than 12 characters, or missing when the workspace has no SSO | `A password is required because your workspace does not use single sign-on.`   |
+| 403    | `sso_required`       | A password was given, SSO is enforced and the user isn't an admin             | `Your workspace requires single sign-on.`                                      |
+| 404    | `invitation_invalid` | Unknown, expired or already used token                                        | `This invitation link is not valid. It may have expired or already been used.` |
+
+## Find out whether an email uses SSO
+
+`POST /v1/auth/sso/discover` tells the login page whether to offer "Sign in with SSO" for an email.
+
+### Request
+
+```http
+POST /v1/auth/sso/discover
+Content-Type: application/json
+
+{ "email": "jane@acme.com" }
+```
+
+| Field   | Type   | Required | Description               |
+| ------- | ------ | -------- | ------------------------- |
+| `email` | string | Yes      | The email the user typed. |
+
+### Response: 200 OK
+
+```json
+{
+  "sso": true,
+  "enforced": false,
+  "startUrl": "http://localhost:3000/v1/auth/sso/start?email=jane%40acme.com"
+}
+```
+
+| Field      | Type           | Description                                                                                                                                |
+| ---------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sso`      | boolean        | `true` when the email's domain belongs to an enabled SSO connection.                                                                       |
+| `enforced` | boolean        | `true` when password sign-in is turned off for non-admins in that workspace.                                                               |
+| `startUrl` | string \| null | Navigate the browser here (full page, not `fetch`) to sign in. Add `&returnTo=/path` to come back to a page. `null` when `sso` is `false`. |
+
+The response only depends on the domain, never on whether the email is a user, so it reveals nothing about accounts.
+
+## Start SSO sign-in
+
+`GET /v1/auth/sso/start` is a browser navigation. It redirects to the identity provider.
+
+### Request
+
+```http
+GET /v1/auth/sso/start?email=jane%40acme.co.uk&returnTo=%2Freleases
+```
+
+| Parameter   | In    | Required       | Description                                                                                                  |
+| ----------- | ----- | -------------- | ------------------------------------------------------------------------------------------------------------ |
+| `email`     | query | One of the two | Picks the connection by email domain, and is passed to the IdP as a login hint (OIDC).                       |
+| `workspace` | query | One of the two | Picks the workspace's first enabled connection, by workspace slug.                                           |
+| `returnTo`  | query | No             | A path in the web app to land on afterwards, e.g. `/releases`. Anything that isn't a plain path becomes `/`. |
+
+### Response: 302 Found
+
+```http
+HTTP/1.1 302 Found
+location: https://login.microsoftonline.com/0f1e2d3c/saml2?SAMLRequest=rZJbT…&RelayState=14cac89a-bd9d-4901-b54c-5f456a062dcb
+set-cookie: sfdh_sso_flow=rQ_tO2Q9zLMubZJtAq6U-RcrGZ4kI67K0h4QFSlf1BI; Path=/; HttpOnly; Max-Age=600; Secure; SameSite=None
+```
+
+The `sfdh_sso_flow` cookie ties the sign-in to this browser for 10 minutes. If no connection matches, the redirect goes to the login page with `error=sso_not_configured`.
+
+## SSO callbacks
+
+These are called by the identity provider through the browser, never by the web app.
+
+| Endpoint                                        | Protocol | Register in the IdP as                          |
+| ----------------------------------------------- | -------- | ----------------------------------------------- |
+| `GET /v1/auth/sso/oidc/callback`                | OIDC     | Redirect URI (same for every OIDC connection)   |
+| `POST /v1/auth/sso/saml/{connectionId}/acs`     | SAML     | Assertion consumer service (ACS) URL, HTTP-POST |
+| `GET /v1/auth/sso/saml/{connectionId}/metadata` | SAML     | SP entity ID, and metadata URL to import        |
+
+On success, the callbacks set the `sfdh_session` cookie, clear `sfdh_sso_flow` and redirect (`302`) to `<APP_URL><returnTo>`. On failure they redirect to the login page:
+
+```http
+HTTP/1.1 302 Found
+location: https://staging.felizen.com/login?error=sso_not_configured&cause=Single+sign-on+is+not+set+up+for+this+email+domain+or+workspace.&fix=Sign+in+with+your+email+and+password%2C+or+ask+an+admin+in+your+workspace+to+set+up+SSO.
+```
+
+| Query parameter | Description                                  |
+| --------------- | -------------------------------------------- |
+| `error`         | Machine-readable code, from the table below. |
+| `cause`         | What went wrong, in plain language. Show it. |
+| `fix`           | What the user can do next. Show it.          |
+
+### SSO error codes
+
+| `error`                | When                                                                                           |
+| ---------------------- | ---------------------------------------------------------------------------------------------- |
+| `sso_not_configured`   | No enabled connection for the email domain or workspace.                                       |
+| `sso_flow_invalid`     | The sign-in expired (10 minutes), was already used, or was started in another browser.         |
+| `sso_idp_error`        | The IdP returned an error (for example, the user isn't assigned to the app).                   |
+| `sso_idp_unreachable`  | OIDC discovery failed: wrong issuer URL or the IdP is down.                                    |
+| `sso_response_invalid` | The IdP's response failed verification (signature, audience, request ID, PKCE, client secret). |
+| `sso_email_missing`    | The IdP sent no (verified) email.                                                              |
+| `sso_user_not_found`   | The email isn't a member of the connection's workspace. An admin must invite them first.       |
+| `account_disabled`     | The user is disabled.                                                                          |
+
+### SAML service provider metadata
+
+`GET /v1/auth/sso/saml/{connectionId}/metadata` returns the XML to import into the IdP (`Content-Type: application/samlmetadata+xml`). Returns `404 not_found` for unknown or OIDC connections.
+
+```xml
+<?xml version="1.0"?>
+<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" entityID="http://localhost:3000/v1/auth/sso/saml/cc430dd6-7818-4087-aa0d-89f82f05fd36/metadata" ID="_Xb5…">
+  <SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol" AuthnRequestsSigned="false" WantAssertionsSigned="true">
+    <NameIDFormat>urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress</NameIDFormat>
+    <AssertionConsumerService index="1" isDefault="true" Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="http://localhost:3000/v1/auth/sso/saml/cc430dd6-7818-4087-aa0d-89f82f05fd36/acs"/>
+  </SPSSODescriptor>
+</EntityDescriptor>
+```
