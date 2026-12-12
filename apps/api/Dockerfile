@@ -1,5 +1,5 @@
 # Build from the repo root: docker build -f apps/api/Dockerfile .
-FROM node:22-alpine AS build
+FROM node:25-alpine AS build
 RUN corepack enable
 WORKDIR /repo
 COPY . .
@@ -7,7 +7,7 @@ RUN pnpm install --frozen-lockfile
 RUN pnpm turbo run build --filter=@sfdh/api...
 RUN pnpm deploy --filter=@sfdh/api --prod --legacy /out
 
-FROM node:22-alpine
+FROM node:25-alpine
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build /out .
