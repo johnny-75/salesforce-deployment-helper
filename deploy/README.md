@@ -105,10 +105,11 @@ Dumps stay on the same disk, so copy `/opt/sfdh/backups` somewhere else as well.
 
 Merging to `main` deploys automatically: CI → images tagged with the commit SHA → `deploy.sh` on the server. `deploy.sh` runs database migrations (the `migrate` service) before starting the new api and worker. The migrate step also creates or updates the app's `sfdh_api` role.
 
-To load the demo tenants and users (staging only), run this on the server:
+To load the demo tenants and users (staging only), run this on the server. `SEED_USER_PASSWORD` gives demo users that have no password yet a password for email sign-in:
 
 ```bash
-docker compose -f docker-compose.prod.yml run --rm migrate node node_modules/@sfdh/db/dist/cli.js seed
+docker compose -f docker-compose.prod.yml run --rm -e SEED_USER_PASSWORD='<at least 12 characters>' \
+  migrate node node_modules/@sfdh/db/dist/cli.js seed
 ```
 
 To deploy or roll back by hand, on the server:

@@ -11,6 +11,8 @@ export default tseslint.config(
       '**/generated/**',
       '**/coverage/**',
       '**/.turbo/**',
+      '**/.vitepress/cache/**',
+      '**/.vitepress/dist/**',
       '**/node_modules/**',
     ],
   },

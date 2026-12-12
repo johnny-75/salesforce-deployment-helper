@@ -3,7 +3,18 @@ import type { Role } from '@sfdh/types';
 import { Prisma, PrismaClient } from './generated/prisma/client.js';
 
 export { Prisma };
-export type { Tenant, User, UserStatus } from './generated/prisma/client.js';
+export { hashPassword, verifyPassword } from './password.js';
+export type {
+  AuthFlow,
+  AuthMethod,
+  Session,
+  SsoConnection,
+  SsoDomain,
+  SsoProtocol,
+  Tenant,
+  User,
+  UserStatus,
+} from './generated/prisma/client.js';
 
 /** A Prisma client bound to one transaction in which `app.tenant_id` is set. */
 export type TenantTx = Prisma.TransactionClient;
@@ -15,6 +26,17 @@ export interface AuthUser {
   email: string;
   role: Role;
   status: 'invited' | 'active' | 'disabled';
+}
+
+/** A session found by its token hash, with the user it belongs to. */
+export interface SessionLookup {
+  sessionId: string;
+  mfaPending: boolean;
+  createdAt: Date;
+  lastSeenAt: Date;
+  expiresAt: Date;
+  revokedAt: Date | null;
+  user: AuthUser;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -71,6 +93,63 @@ export class Database {
     return rows.map(toAuthUser);
   }
 
+  /** Cross-tenant lookup used only by authentication: the session behind a cookie token hash. */
+  async findSessionByTokenHash(tokenHash: string): Promise<SessionLookup | null> {
+    const rows = await this.#client.$queryRaw<SessionRow[]>`
+      SELECT session_id, tenant_id, user_id, mfa_pending, created_at, last_seen_at, expires_at,
+             revoked_at, email, role::text AS role, status::text AS status
+      FROM auth_find_session(${tokenHash})`;
+    const row = rows[0];
+    if (!row) return null;
+    return {
+      sessionId: row.session_id,
+      mfaPending: row.mfa_pending,
+      createdAt: row.created_at,
+      lastSeenAt: row.last_seen_at,
+      expiresAt: row.expires_at,
+      revokedAt: row.revoked_at,
+      user: toAuthUser({ ...row, id: row.user_id }),
+    };
+  }
+
+  /** Cross-tenant lookup used only by sign-in: the tenant with this workspace slug. */
+  async findTenantIdBySlug(slug: string): Promise<string | null> {
+    const rows = await this.#client.$queryRaw<TenantIdRow[]>`
+      SELECT tenant_id FROM auth_find_tenant_by_slug(${slug})`;
+    return rows[0]?.tenant_id ?? null;
+  }
+
+  /** Cross-tenant lookup used only by sign-in: the SSO connection that owns an email domain. */
+  async findSsoDomain(domain: string): Promise<{ tenantId: string; connectionId: string } | null> {
+    const rows = await this.#client.$queryRaw<{ tenant_id: string; connection_id: string }[]>`
+      SELECT tenant_id, connection_id FROM auth_find_sso_domain(${domain})`;
+    const row = rows[0];
+    return row ? { tenantId: row.tenant_id, connectionId: row.connection_id } : null;
+  }
+
+  /** Cross-tenant lookup used only by SSO callbacks and metadata. */
+  async findSsoConnectionTenantId(connectionId: string): Promise<string | null> {
+    if (!UUID.test(connectionId)) return null;
+    const rows = await this.#client.$queryRaw<TenantIdRow[]>`
+      SELECT tenant_id FROM auth_find_sso_connection_tenant(${connectionId}::uuid)`;
+    return rows[0]?.tenant_id ?? null;
+  }
+
+  /** Cross-tenant lookup used only by SSO callbacks: the tenant of a sign-in in progress. */
+  async findAuthFlowTenantId(flowId: string): Promise<string | null> {
+    if (!UUID.test(flowId)) return null;
+    const rows = await this.#client.$queryRaw<TenantIdRow[]>`
+      SELECT tenant_id FROM auth_find_auth_flow_tenant(${flowId}::uuid)`;
+    return rows[0]?.tenant_id ?? null;
+  }
+
+  /** Cross-tenant lookup used only by invitation acceptance. */
+  async findInvitationTenantId(tokenHash: string): Promise<string | null> {
+    const rows = await this.#client.$queryRaw<TenantIdRow[]>`
+      SELECT tenant_id FROM auth_find_invitation_tenant(${tokenHash})`;
+    return rows[0]?.tenant_id ?? null;
+  }
+
   async ping(): Promise<void> {
     await this.#client.$queryRaw`SELECT 1`;
   }
@@ -83,6 +162,24 @@ export class Database {
 interface AuthUserRow {
   id: string;
   tenant_id: string;
+  email: string;
+  role: Role;
+  status: AuthUser['status'];
+}
+
+interface TenantIdRow {
+  tenant_id: string;
+}
+
+interface SessionRow {
+  session_id: string;
+  tenant_id: string;
+  user_id: string;
+  mfa_pending: boolean;
+  created_at: Date;
+  last_seen_at: Date;
+  expires_at: Date;
+  revoked_at: Date | null;
   email: string;
   role: Role;
   status: AuthUser['status'];

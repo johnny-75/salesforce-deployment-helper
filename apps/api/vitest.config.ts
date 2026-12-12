@@ -9,6 +9,16 @@ if (!process.env.DATABASE_URL && existsSync(rootEnv)) {
 
 export default defineConfig({
   test: {
-    env: { NODE_ENV: 'test', AUTH_DEV_HEADER: 'true', APP_URL: 'https://app.test' },
+    // Password hashing is deliberately slow (scrypt), and sign-in tests hash many times.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
+    env: {
+      NODE_ENV: 'test',
+      AUTH_DEV_HEADER: 'true',
+      APP_URL: 'https://app.test',
+      API_PUBLIC_URL: 'https://api.test',
+      // The test suite's fake OIDC identity provider runs on plain http.
+      AUTH_OIDC_ALLOW_HTTP: 'true',
+    },
   },
 });

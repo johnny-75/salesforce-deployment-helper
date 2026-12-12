@@ -13,11 +13,13 @@ Product endpoints are versioned under `/v1`, so `GET /v1/me` is `https://staging
 
 ## Authentication
 
-| Phase              | How to authenticate                                                                      |
-| ------------------ | ---------------------------------------------------------------------------------------- |
-| Now (local only)   | `x-sfdh-user-id: <user UUID>` header. See [Authentication and RBAC](/modules/auth-rbac). |
-| With SSO sign-in   | Session cookie set by SSO or email + MFA sign-in (web app)                               |
-| With CI API tokens | `Authorization: Bearer <api token>` or a GitHub Actions OIDC exchange (CI)               |
+| Client            | How to authenticate                                                                                                     |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Web app (browser) | The `sfdh_session` cookie, set by [SSO or email + MFA sign-in](/api/auth). Send requests with `credentials: 'include'`. |
+| Local development | Also the `x-sfdh-user-id: <user UUID>` header, when `AUTH_DEV_HEADER=true`. Never on servers.                           |
+| CI (coming)       | `Authorization: Bearer <api token>` or a GitHub Actions OIDC exchange                                                   |
+
+State-changing browser requests (`POST`, `PATCH`, `DELETE`) must come from the web app's origin; others get `403`. See [Sign-in, MFA and SSO](/modules/sign-in#request-checks).
 
 Every endpoint needs authentication unless its page says otherwise.
 
@@ -37,16 +39,19 @@ Every endpoint needs authentication unless its page says otherwise.
 
 ## Status codes
 
-| Code | Meaning                                                           |
-| ---- | ----------------------------------------------------------------- |
-| 200  | Success                                                           |
-| 201  | Created                                                           |
-| 400  | The request is invalid; the error says which fields               |
-| 401  | Not signed in, or the account isn't active                        |
-| 403  | Signed in, but the role doesn't allow this                        |
-| 404  | Not found, or it belongs to another workspace                     |
-| 409  | Conflicts with the current state, such as removing the last admin |
-| 500  | Server error; quote the `requestId` to support                    |
+| Code | Meaning                                                                |
+| ---- | ---------------------------------------------------------------------- |
+| 200  | Success                                                                |
+| 201  | Created                                                                |
+| 400  | The request is invalid; the error says which fields                    |
+| 204  | Success, no body                                                       |
+| 302  | Redirect (SSO browser navigations only)                                |
+| 401  | Not signed in, session ended, MFA step not done, or account not active |
+| 403  | Signed in, but the role doesn't allow this                             |
+| 404  | Not found, or it belongs to another workspace                          |
+| 409  | Conflicts with the current state, such as removing the last admin      |
+| 429  | Too many failed sign-in attempts; the account is locked for 15 minutes |
+| 500  | Server error; quote the `requestId` to support                         |
 
 Every error uses the same body. See [Errors](/api/errors).
 
@@ -68,9 +73,24 @@ GET /health
 
 ## Endpoints
 
-| Method and path                                           | Permission     |
-| --------------------------------------------------------- | -------------- |
-| [`GET /v1/me`](/api/me)                                   | signed in      |
-| [`GET /v1/users`](/api/users#list-users)                  | `users.view`   |
-| [`POST /v1/users/invitations`](/api/users#invite-a-user)  | `users.manage` |
-| [`PATCH /v1/users/{id}`](/api/users#change-a-user-s-role) | `users.manage` |
+| Method and path                                                                   | Permission                |
+| --------------------------------------------------------------------------------- | ------------------------- |
+| [`POST /v1/auth/login`](/api/auth#sign-in-with-email-and-password)                | public                    |
+| [`POST /v1/auth/mfa/verify`](/api/auth#verify-the-mfa-code)                       | session from login        |
+| [`POST /v1/auth/logout`](/api/auth#sign-out)                                      | public                    |
+| [`POST /v1/auth/invitations/accept`](/api/auth#accept-an-invitation)              | public (invitation token) |
+| [`POST /v1/auth/sso/discover`](/api/auth#find-out-whether-an-email-uses-sso)      | public                    |
+| [`GET /v1/auth/sso/start`](/api/auth#start-sso-sign-in)                           | public (browser)          |
+| [`GET /v1/auth/sso/oidc/callback`](/api/auth#sso-callbacks)                       | public (IdP)              |
+| [`POST /v1/auth/sso/saml/{id}/acs`](/api/auth#sso-callbacks)                      | public (IdP)              |
+| [`GET /v1/auth/sso/saml/{id}/metadata`](/api/auth#saml-service-provider-metadata) | public                    |
+| [`GET /v1/me`](/api/me)                                                           | signed in                 |
+| [`GET /v1/users`](/api/users#list-users)                                          | `users.view`              |
+| [`POST /v1/users/invitations`](/api/users#invite-a-user)                          | `users.manage`            |
+| [`PATCH /v1/users/{id}`](/api/users#change-a-user-s-role)                         | `users.manage`            |
+| [`POST /v1/users/{id}/sign-out`](/api/users#sign-a-user-out-everywhere)           | `users.manage`            |
+| [`POST /v1/users/{id}/mfa/reset`](/api/users#reset-a-user-s-mfa)                  | `users.manage`            |
+| [`GET /v1/sso-connections`](/api/sso-connections#list-connections)                | `users.manage`            |
+| [`POST /v1/sso-connections`](/api/sso-connections#create-a-connection)            | `users.manage`            |
+| [`PATCH /v1/sso-connections/{id}`](/api/sso-connections#change-a-connection)      | `users.manage`            |
+| [`DELETE /v1/sso-connections/{id}`](/api/sso-connections#remove-a-connection)     | `users.manage`            |

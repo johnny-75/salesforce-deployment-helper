@@ -13,11 +13,11 @@ Admins invite people by email and change their roles. Everyone in a workspace ca
 
 ### User lifecycle
 
-| Status     | Meaning                                           | How a user gets here                          |
-| ---------- | ------------------------------------------------- | --------------------------------------------- |
-| `invited`  | Invitation sent, not yet accepted. Can't sign in. | An admin invites them                         |
-| `active`   | Can sign in and use the app within their role     | They accept the invitation (with SSO sign-in) |
-| `disabled` | Can't sign in. Kept for audit history             | An admin disables them (not built yet)        |
+| Status     | Meaning                                           | How a user gets here                                               |
+| ---------- | ------------------------------------------------- | ------------------------------------------------------------------ |
+| `invited`  | Invitation sent, not yet accepted. Can't sign in. | An admin invites them                                              |
+| `active`   | Can sign in and use the app within their role     | They accept the invitation, or sign in through the workspace's SSO |
+| `disabled` | Can't sign in. Kept for audit history             | An admin disables them (not built yet)                             |
 
 Users are never deleted, so audit records always point to a real person.
 
@@ -31,10 +31,15 @@ Users are never deleted, so audit records always point to a real person.
 
 The same email can be invited to different workspaces; each workspace gets its own user row.
 
+Accepting: the `/invite/<token>` page calls [`POST /v1/auth/invitations/accept`](/api/auth#accept-an-invitation) with a password (then MFA enrolment), or the user just signs in through the workspace's SSO.
+
+### Sessions and MFA
+
+Admins can [sign a user out everywhere](/api/users#sign-a-user-out-everywhere) and [reset a user's MFA](/api/users#reset-a-user-s-mfa) (lost phone). See [Sign-in, MFA and SSO](/modules/sign-in).
+
 ::: warning Not built yet
 
 - **Sending emails.** The admin copies the link from the response and sends it themselves.
-- **Accepting an invitation.** The `/invite/<token>` page and endpoint come with SSO sign-in.
 - **Audit events.** Invitations and role changes start writing audit events with the Audit log feature.
   :::
 

@@ -42,6 +42,7 @@ export default defineConfig({
         items: [
           { text: 'Database and tenancy', link: '/modules/database' },
           { text: 'Authentication and RBAC', link: '/modules/auth-rbac' },
+          { text: 'Sign-in, MFA and SSO', link: '/modules/sign-in' },
           { text: 'Users', link: '/modules/users' },
         ],
       },
@@ -50,8 +51,10 @@ export default defineConfig({
         items: [
           { text: 'Conventions', link: '/api/' },
           { text: 'Errors', link: '/api/errors' },
+          { text: 'Sign-in endpoints', link: '/api/auth' },
           { text: 'GET /v1/me', link: '/api/me' },
           { text: 'Users endpoints', link: '/api/users' },
+          { text: 'SSO connections', link: '/api/sso-connections' },
         ],
       },
       {

@@ -24,17 +24,24 @@ Every error, from every endpoint, returns the same body. It always says what wen
 
 ## Error codes
 
-| Code                     | HTTP | When                                                                   |
-| ------------------------ | ---- | ---------------------------------------------------------------------- |
-| `bad_request`            | 400  | Invalid JSON, or a field fails validation. `cause` lists the fields.   |
-| `unauthenticated`        | 401  | No signed-in user, unknown user, or the account is invited or disabled |
-| `forbidden`              | 403  | The role lacks the permission the endpoint needs                       |
-| `not_found`              | 404  | Unknown endpoint, or the record doesn't exist in your workspace        |
-| `method_not_allowed`     | 405  | Wrong HTTP method                                                      |
-| `conflict`               | 409  | The action conflicts with the current state                            |
-| `payload_too_large`      | 413  | The body is too large                                                  |
-| `unsupported_media_type` | 415  | The body isn't JSON                                                    |
-| `internal_error`         | 500  | A server bug. The error is logged with its `requestId`.                |
+| Code                     | HTTP | When                                                                                                |
+| ------------------------ | ---- | --------------------------------------------------------------------------------------------------- |
+| `bad_request`            | 400  | Invalid JSON, or a field fails validation. `cause` lists the fields.                                |
+| `unauthenticated`        | 401  | No signed-in user, session ended (idle, signed out, expired), or the account is invited or disabled |
+| `mfa_required`           | 401  | Signed in with a password but the MFA code step isn't done                                          |
+| `invalid_credentials`    | 401  | Wrong email or password                                                                             |
+| `invalid_mfa_code`       | 401  | Wrong or already-used authenticator code                                                            |
+| `sso_required`           | 403  | The workspace enforces single sign-on for this user                                                 |
+| `invitation_invalid`     | 404  | The invitation link is unknown, expired or used                                                     |
+| `workspace_required`     | 409  | The email and password match several workspaces; send `workspace`                                   |
+| `account_locked`         | 429  | Too many failed sign-in attempts; wait 15 minutes                                                   |
+| `forbidden`              | 403  | The role lacks the permission, or the browser origin isn't allowed                                  |
+| `not_found`              | 404  | Unknown endpoint, or the record doesn't exist in your workspace                                     |
+| `method_not_allowed`     | 405  | Wrong HTTP method                                                                                   |
+| `conflict`               | 409  | The action conflicts with the current state                                                         |
+| `payload_too_large`      | 413  | The body is too large                                                                               |
+| `unsupported_media_type` | 415  | The body isn't JSON                                                                                 |
+| `internal_error`         | 500  | A server bug. The error is logged with its `requestId`.                                             |
 
 ## Examples
 
@@ -64,7 +71,22 @@ Every error, from every endpoint, returns the same body. It always says what wen
 }
 ```
 
-The other 401 messages are "Your invitation has not been accepted yet." and "Your account is disabled.", each with its own `fix`.
+Other `unauthenticated` causes: "You were signed out, either by you or by an admin in your workspace.", "You were signed out after 12 hours without activity.", "Your session has ended.", "Your invitation has not been accepted yet." and "Your account is disabled.", each with its own `fix`.
+
+**MFA step not done (401).** The session is waiting for its authenticator code; send the user to the code screen.
+
+```json
+{
+  "error": {
+    "code": "mfa_required",
+    "cause": "You have not finished signing in.",
+    "fix": "Enter the 6-digit code from your authenticator app.",
+    "requestId": "req-q"
+  }
+}
+```
+
+SSO problems happen during browser redirects, so they arrive as query parameters on the login page instead. See [SSO error codes](/api/auth#sso-error-codes).
 
 **Not found (404).** Records in other workspaces return this too, so the API never reveals that they exist.
 

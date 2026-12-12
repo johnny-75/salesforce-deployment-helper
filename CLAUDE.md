@@ -8,7 +8,7 @@ Full design docs (claude.ai):
 - Technical Architecture: https://claude.ai/artifact/H2xg1QW2vh6ywf1NYoUDcK
 - MVP Delivery Plan: https://claude.ai/artifact/RfadVy44PixAn2e7j3bSBh
 - Security & Compliance Design: https://claude.ai/artifact/6EG4WUsy6uhEUazYxgEXYS
-- MVP Backlog (43 tickets): https://claude.ai/artifact/NcCKonBhLBJZ3icqw2sGFX — also in `backlog/E1.md` … `backlog/E8.md` in the project
+- MVP Backlog (47 tickets): https://claude.ai/artifact/NcCKonBhLBJZ3icqw2sGFX — also in `backlog/E1.md` … `backlog/E8.md` in the project
 
 ## Product in one screen
 

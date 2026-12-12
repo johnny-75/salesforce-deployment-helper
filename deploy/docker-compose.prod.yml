@@ -66,6 +66,12 @@ services:
       REDIS_URL: redis://redis:6379
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       APP_URL: https://${SITE_DOMAIN}
+      # Caddy serves the API under /api; SSO callback URLs are built from this.
+      API_PUBLIC_URL: https://${SITE_DOMAIN}/api
+      # Encrypts TOTP and OIDC client secrets. Changing it invalidates them (users re-enrol MFA).
+      AUTH_ENCRYPTION_KEY: ${AUTH_ENCRYPTION_KEY:?set AUTH_ENCRYPTION_KEY in .env}
+      # The API is reachable only through Caddy, so X-Forwarded-For can be trusted for client IPs.
+      TRUST_PROXY: 'true'
     depends_on:
       postgres:
         condition: service_healthy

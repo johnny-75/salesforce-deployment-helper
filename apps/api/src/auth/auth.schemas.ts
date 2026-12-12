@@ -1,0 +1,61 @@
+import { z } from 'zod';
+
+const email = z
+  .string({ error: 'is required' })
+  .trim()
+  .toLowerCase()
+  .pipe(z.email({ message: 'must be a valid email address' }))
+  .refine((value) => value.length <= 254, 'must be at most 254 characters');
+
+const workspace = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(1, 'must not be empty')
+  .max(100, 'must be at most 100 characters');
+
+export const loginSchema = z.object({
+  email,
+  password: z
+    .string({ error: 'is required' })
+    .min(1, 'is required')
+    .max(1024, 'must be at most 1024 characters'),
+  workspace: workspace.optional(),
+});
+export type LoginInput = z.infer<typeof loginSchema>;
+
+export const mfaVerifySchema = z.object({
+  code: z
+    .string({ error: 'is required' })
+    .trim()
+    .regex(/^\d{3}\s?\d{3}$/, 'must be the 6-digit code from your authenticator app'),
+});
+
+export const acceptInvitationSchema = z.object({
+  token: z.string({ error: 'is required' }).min(1, 'is required').max(200),
+  name: z.string().trim().min(1, 'must not be empty').max(200).optional(),
+  password: z
+    .string()
+    .min(12, 'must be at least 12 characters')
+    .max(1024, 'must be at most 1024 characters')
+    .optional(),
+});
+export type AcceptInvitationInput = z.infer<typeof acceptInvitationSchema>;
+
+export const discoverSchema = z.object({ email });
+
+/** Only a path inside the web app, so the sign-in redirect cannot be pointed at another site. */
+export function safeReturnTo(value: unknown): string {
+  if (typeof value !== 'string') return '/';
+  if (!value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return '/';
+  if (value.length > 1000 || [...value].some((c) => c.charCodeAt(0) < 0x20)) return '/';
+  return value;
+}
+
+export const ssoStartSchema = z
+  .object({
+    email: email.optional(),
+    workspace: workspace.optional(),
+    returnTo: z.string().optional(),
+  })
+  .refine((q) => q.email || q.workspace, 'give either email or workspace');

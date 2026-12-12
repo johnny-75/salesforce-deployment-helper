@@ -7,7 +7,10 @@ import { AppErrorFilter } from './errors/app-error.filter.js';
 
 /** Builds the configured app; used by main.ts and by integration tests. */
 export async function createApp(): Promise<NestFastifyApplication> {
-  const app = await NestFactory.create<NestFastifyApplication>(AppModule, new FastifyAdapter(), {
+  // Behind Caddy in staging/production: TRUST_PROXY=true makes request.ip the client's address.
+  const adapter = new FastifyAdapter({ trustProxy: process.env.TRUST_PROXY === 'true' });
+  // SAML IdPs POST the assertion as an HTML form; Nest's adapter parses urlencoded bodies.
+  const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter, {
     ...(process.env.NODE_ENV === 'test' && { logger: false }),
   });
   // Product routes live under /v1; /health stays unversioned for load balancers.
@@ -16,7 +19,8 @@ export async function createApp(): Promise<NestFastifyApplication> {
   app.enableShutdownHooks();
   const corsOrigins = parseCorsOrigins(process.env.CORS_ORIGINS);
   if (corsOrigins.length > 0) {
-    app.enableCors({ origin: corsOrigins });
+    // credentials: the web app sends the session cookie with fetch(..., { credentials: 'include' }).
+    app.enableCors({ origin: corsOrigins, credentials: true });
   }
   return app;
 }

@@ -1,0 +1,333 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { Database, type TenantTx, type User } from '@sfdh/db';
+import type { Role } from '@sfdh/types';
+import { AppError } from '../errors/app-error.js';
+import { AUTH_CONFIG, type AuthConfig } from './auth.config.js';
+import { dummyPasswordHash, hashPassword, SecretBox, sha256, verifyPassword } from './crypto.js';
+import type { AcceptInvitationInput, LoginInput } from './auth.schemas.js';
+import type { Principal } from './principal.js';
+import { type NewSession, type SessionContext, SessionService } from './session.service.js';
+import { generateTotpSecret, otpauthUrl, verifyTotp } from './totp.js';
+
+/** Failed password or TOTP attempts before the account locks. */
+export const MAX_FAILED_LOGINS = 10;
+export const LOCKOUT_MS = 15 * 60_000;
+const TOTP_ISSUER = 'Salesforce Deployment Helper';
+
+export type SignInResult =
+  | { status: 'signed_in' }
+  | { status: 'mfa_required' }
+  | {
+      status: 'mfa_setup_required';
+      /** Render as a QR code for the authenticator app. */
+      otpauthUrl: string;
+      /** The same secret, for typing in by hand. */
+      secret: string;
+    };
+
+export type InvitationResult =
+  SignInResult | { status: 'accepted'; ssoStartUrl: string; workspace: string };
+
+export interface SignIn<R = SignInResult> {
+  result: R;
+  /** Set the cookie for this session on the reply. Absent when nobody is signed in yet. */
+  session?: NewSession;
+}
+
+const invalidCredentials = () =>
+  new AppError(
+    401,
+    'invalid_credentials',
+    'The email or password is not correct.',
+    'Check them and try again. If your workspace uses single sign-on, choose "Sign in with SSO".',
+  );
+
+const accountLocked = () =>
+  new AppError(
+    429,
+    'account_locked',
+    'Too many failed sign-in attempts, so the account is locked for 15 minutes.',
+    'Wait 15 minutes and try again, or ask an admin in your workspace to reset your MFA.',
+  );
+
+export function mfaSecretContext(userId: string): string {
+  return `user:${userId}:mfa_secret`;
+}
+
+@Injectable()
+export class LoginService {
+  readonly #box: SecretBox;
+
+  constructor(
+    @Inject(Database) private readonly db: Database,
+    @Inject(SessionService) private readonly sessions: SessionService,
+    @Inject(AUTH_CONFIG) private readonly config: AuthConfig,
+  ) {
+    this.#box = new SecretBox(config.encryptionKey);
+  }
+
+  /** Step 1 of email sign-in: check the password and open a session that still needs TOTP. */
+  async login(input: LoginInput, context: SessionContext): Promise<SignIn> {
+    let candidates = await this.db.findAuthUsersByEmail(input.email);
+    if (input.workspace) {
+      const tenantId = await this.db.findTenantIdBySlug(input.workspace);
+      candidates = candidates.filter((c) => c.tenantId === tenantId);
+    }
+    const users = (
+      await Promise.all(
+        candidates
+          .filter((c) => c.status === 'active')
+          .map((c) =>
+            this.db.withTenant(c.tenantId, (tx) => tx.user.findUnique({ where: { id: c.id } })),
+          ),
+      )
+    ).filter((u): u is User & { passwordHash: string } => !!u?.passwordHash);
+
+    if (users.length === 0) {
+      // Same work as a real check, so response time does not reveal whether the email exists.
+      await verifyPassword(input.password, await dummyPasswordHash());
+      throw invalidCredentials();
+    }
+
+    const now = Date.now();
+    const matches: User[] = [];
+    let locked = false;
+    for (const user of users) {
+      if (user.lockedUntil && user.lockedUntil.getTime() > now) {
+        locked = true;
+        continue;
+      }
+      if (await verifyPassword(input.password, user.passwordHash)) {
+        matches.push(user);
+      } else if (await this.recordFailure(user.tenantId, user.id)) {
+        locked = true;
+      }
+    }
+    const [user, ...others] = matches;
+    if (!user) throw locked ? accountLocked() : invalidCredentials();
+    if (others.length > 0) {
+      throw new AppError(
+        409,
+        'workspace_required',
+        'This email and password belong to more than one workspace.',
+        'Enter your workspace name as well, then sign in again.',
+      );
+    }
+
+    return this.db.withTenant(user.tenantId, async (tx) => {
+      await this.assertPasswordAllowed(tx, user.role);
+      return this.openMfaSession(tx, user, context);
+    });
+  }
+
+  /** Step 2 of email sign-in: check the TOTP code and swap the pending session for a full one. */
+  async verifyMfa(principal: Principal, code: string, context: SessionContext): Promise<SignIn> {
+    const { sessionId, tenantId, userId } = principal;
+    if (!sessionId) {
+      throw AppError.conflict(
+        'This sign-in does not need a code.',
+        'Continue to the app; you are already signed in.',
+      );
+    }
+
+    const outcome = await this.db.withTenant(tenantId, async (tx) => {
+      const [user, session] = await Promise.all([
+        tx.user.findUnique({ where: { id: userId } }),
+        tx.session.findUnique({ where: { id: sessionId } }),
+      ]);
+      if (!user || !session) throw AppError.unauthenticated();
+      if (!session.mfaPending) {
+        throw AppError.conflict(
+          'You have already entered your code for this sign-in.',
+          'Continue to the app.',
+        );
+      }
+      if (user.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
+        return { ok: false as const, locked: true };
+      }
+      if (!user.mfaSecret) {
+        throw AppError.conflict(
+          'Two-factor authentication is not set up for this account.',
+          'Sign in again to set it up.',
+        );
+      }
+      const secret = this.#box.decrypt(user.mfaSecret, mfaSecretContext(user.id));
+      const step = verifyTotp(secret, code, {
+        lastUsedStep: user.mfaLastStep === null ? null : Number(user.mfaLastStep),
+      });
+      if (step === null) return { ok: false as const, locked: false };
+
+      // Conditional on the last step, so two requests with the same code cannot both succeed.
+      const claimed = await tx.user.updateMany({
+        where: {
+          id: user.id,
+          OR: [{ mfaLastStep: null }, { mfaLastStep: { lt: BigInt(step) } }],
+        },
+        data: {
+          mfaLastStep: BigInt(step),
+          mfaEnabledAt: user.mfaEnabledAt ?? new Date(),
+          failedLogins: 0,
+          lockedUntil: null,
+          lastLoginAt: new Date(),
+        },
+      });
+      if (claimed.count !== 1) return { ok: false as const, locked: false };
+
+      // A fresh token after MFA, so a token seen before the second factor is worthless.
+      await tx.session.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
+      const full = await this.sessions.create(
+        tx,
+        { tenantId, userId, method: 'password', mfaPending: false },
+        context,
+      );
+      return { ok: true as const, session: full };
+    });
+
+    if (outcome.ok) return { result: { status: 'signed_in' }, session: outcome.session };
+
+    const lockedNow = outcome.locked || (await this.recordFailure(tenantId, userId));
+    if (lockedNow) {
+      await this.sessions.revoke(tenantId, sessionId);
+      throw accountLocked();
+    }
+    throw new AppError(
+      401,
+      'invalid_mfa_code',
+      'The code is not correct or has already been used.',
+      'Enter the current 6-digit code from your authenticator app. Check that your phone’s clock is set automatically.',
+    );
+  }
+
+  /** Activates an invited user. With a password, starts MFA enrolment; without, they use SSO. */
+  async acceptInvitation(
+    input: AcceptInvitationInput,
+    context: SessionContext,
+  ): Promise<SignIn<InvitationResult>> {
+    const invalid = () =>
+      new AppError(
+        404,
+        'invitation_invalid',
+        'This invitation link is not valid. It may have expired or already been used.',
+        'Ask an admin in your workspace to send you a new invitation.',
+      );
+    const tokenHash = sha256(input.token);
+    const tenantId = await this.db.findInvitationTenantId(tokenHash);
+    if (!tenantId) throw invalid();
+    const passwordHash = input.password ? await hashPassword(input.password) : null;
+
+    return this.db.withTenant(tenantId, async (tx) => {
+      const invited = await tx.user.findUnique({ where: { inviteTokenHash: tokenHash } });
+      if (
+        !invited ||
+        invited.status !== 'invited' ||
+        !invited.inviteExpiresAt ||
+        invited.inviteExpiresAt.getTime() <= Date.now()
+      ) {
+        throw invalid();
+      }
+      const policy = await this.ssoPolicy(tx);
+      if (passwordHash) {
+        await this.assertPasswordAllowed(tx, invited.role, policy);
+      } else if (!policy.available) {
+        throw AppError.badRequest(
+          'A password is required because your workspace does not use single sign-on.',
+          'Choose a password of at least 12 characters.',
+        );
+      }
+
+      const user = await tx.user.update({
+        where: { id: invited.id },
+        data: {
+          status: 'active',
+          ...(input.name !== undefined && { name: input.name }),
+          ...(passwordHash && { passwordHash }),
+          inviteTokenHash: null,
+          inviteExpiresAt: null,
+        },
+      });
+      if (passwordHash) return this.openMfaSession(tx, user, context);
+
+      const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId } });
+      const params = new URLSearchParams({ workspace: tenant.slug });
+      return {
+        result: {
+          status: 'accepted' as const,
+          workspace: tenant.slug,
+          ssoStartUrl: `${this.config.apiPublicUrl}/v1/auth/sso/start?${params.toString()}`,
+        },
+      };
+    });
+  }
+
+  /** Opens a session that only reaches MFA routes; enrols a new TOTP secret when needed. */
+  private async openMfaSession(tx: TenantTx, user: User, context: SessionContext): Promise<SignIn> {
+    let result: SignInResult = { status: 'mfa_required' };
+    if (!user.mfaEnabledAt) {
+      // Not confirmed yet: issue a new secret each time, so an abandoned QR code stops working.
+      const secret = generateTotpSecret();
+      await tx.user.update({
+        where: { id: user.id },
+        data: {
+          mfaSecret: this.#box.encrypt(secret, mfaSecretContext(user.id)),
+          mfaLastStep: null,
+        },
+      });
+      result = {
+        status: 'mfa_setup_required',
+        otpauthUrl: otpauthUrl(secret, user.email, TOTP_ISSUER),
+        secret,
+      };
+    }
+    const session = await this.sessions.create(
+      tx,
+      { tenantId: user.tenantId, userId: user.id, method: 'password', mfaPending: true },
+      context,
+    );
+    return { result, session };
+  }
+
+  /** Whether the tenant has SSO, and whether it is required for everyone but admins. */
+  async ssoPolicy(tx: TenantTx): Promise<{ available: boolean; enforced: boolean }> {
+    const connections = await tx.ssoConnection.findMany({
+      where: { enabled: true },
+      select: { enforced: true },
+    });
+    return {
+      available: connections.length > 0,
+      enforced: connections.some((c) => c.enforced),
+    };
+  }
+
+  /** Admins keep password + MFA sign-in as a break-glass route if the IdP is down or misconfigured. */
+  private async assertPasswordAllowed(
+    tx: TenantTx,
+    role: Role,
+    policy?: { enforced: boolean },
+  ): Promise<void> {
+    const { enforced } = policy ?? (await this.ssoPolicy(tx));
+    if (enforced && role !== 'admin') {
+      throw new AppError(
+        403,
+        'sso_required',
+        'Your workspace requires single sign-on.',
+        'Choose "Sign in with SSO" and use your company account.',
+      );
+    }
+  }
+
+  /** Counts a failed attempt; locks the account at the limit. Returns true if it is now locked. */
+  private async recordFailure(tenantId: string, userId: string): Promise<boolean> {
+    const rows = await this.db.withTenant(
+      tenantId,
+      (tx) => tx.$queryRaw<{ locked: boolean }[]>`
+        UPDATE users SET
+          failed_logins = CASE WHEN failed_logins + 1 >= ${MAX_FAILED_LOGINS} THEN 0 ELSE failed_logins + 1 END,
+          locked_until = CASE WHEN failed_logins + 1 >= ${MAX_FAILED_LOGINS}
+                              THEN now() + make_interval(secs => ${LOCKOUT_MS / 1000})
+                              ELSE locked_until END
+        WHERE id = ${userId}::uuid
+        RETURNING locked_until IS NOT NULL AND locked_until > now() AS locked`,
+    );
+    return rows[0]?.locked ?? false;
+  }
+}
