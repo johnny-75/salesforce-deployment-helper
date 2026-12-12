@@ -20,6 +20,12 @@
 		reverse_proxy api:3000
 	}
 
+	# Documentation site (public). The path is kept: the site is built with base /docs/.
+	redir /docs /docs/ 308
+	handle /docs/* {
+		reverse_proxy docs:8080
+	}
+
 	handle {
 		reverse_proxy web:8080
 	}

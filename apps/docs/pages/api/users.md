@@ -1,0 +1,212 @@
+# Users endpoints
+
+List the people in a workspace, invite new people, and change roles. **Module:** [Users](/modules/users)
+
+## User object
+
+Every endpoint on this page returns users in this shape. The invitation token and its hash are never returned.
+
+```json
+{
+  "id": "01a2692b-d659-7692-81a2-68dab27453a8",
+  "email": "jane.doe@acme.test",
+  "name": null,
+  "role": "developer",
+  "status": "invited",
+  "invitedAt": "2026-12-12T07:33:30.329Z",
+  "inviteExpiresAt": "2026-12-19T07:33:30.311Z",
+  "lastLoginAt": null,
+  "createdAt": "2026-12-12T07:33:30.329Z"
+}
+```
+
+| Field             | Type                       | Description                                                                                                                             |
+| ----------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`              | string (UUID)              | User ID. Use it in `PATCH /v1/users/{id}`.                                                                                              |
+| `email`           | string                     | Lower-case email. Unique within the workspace.                                                                                          |
+| `name`            | string \| null             | Display name. `null` until the user finishes sign-up; show the email instead.                                                           |
+| `role`            | string                     | `admin`, `release_manager`, `developer` or `viewer`. See [Roles and permissions](/reference/rbac).                                      |
+| `status`          | string                     | `invited` (hasn't accepted yet), `active`, or `disabled`.                                                                               |
+| `invitedAt`       | string (date-time) \| null | For invited users: when the user record last changed, which is normally when the latest invitation was sent. `null` for other statuses. |
+| `inviteExpiresAt` | string (date-time) \| null | When the latest invitation link expires. Only meaningful while `status` is `invited`.                                                   |
+| `lastLoginAt`     | string (date-time) \| null | Last successful sign-in. Always `null` until SSO sign-in is added.                                                                      |
+| `createdAt`       | string (date-time)         | When the user was first added to the workspace.                                                                                         |
+
+## List users
+
+`GET /v1/users` returns everyone in the caller's workspace, including invited and disabled users, oldest first.
+
+**Permission:** `users.view` (all roles)
+
+### Request
+
+```http
+GET /v1/users
+x-sfdh-user-id: 01970000-0000-7000-8000-00000000a001
+```
+
+No parameters and no body.
+
+### Response: 200 OK
+
+```json
+{
+  "users": [
+    {
+      "id": "01970000-0000-7000-8000-00000000a001",
+      "email": "admin@acme.test",
+      "name": "Ada Admin",
+      "role": "admin",
+      "status": "active",
+      "invitedAt": null,
+      "inviteExpiresAt": null,
+      "lastLoginAt": null,
+      "createdAt": "2026-12-12T06:35:58.906Z"
+    },
+    {
+      "id": "01970000-0000-7000-8000-00000000a003",
+      "email": "dev@acme.test",
+      "name": "Dev Developer",
+      "role": "developer",
+      "status": "active",
+      "invitedAt": null,
+      "inviteExpiresAt": null,
+      "lastLoginAt": null,
+      "createdAt": "2026-12-12T06:35:58.906Z"
+    }
+  ]
+}
+```
+
+| Field   | Type  | Description                                                                       |
+| ------- | ----- | --------------------------------------------------------------------------------- |
+| `users` | array | [User objects](#user-object), sorted by `createdAt`, then `email`. Not paged yet. |
+
+### Errors
+
+| Status | `code`            | When          |
+| ------ | ----------------- | ------------- |
+| 401    | `unauthenticated` | Not signed in |
+
+## Invite a user
+
+`POST /v1/users/invitations` adds a person to the workspace as `invited` and returns a one-time invitation link.
+
+**Permission:** `users.manage` (admins only)
+
+### Request
+
+```http
+POST /v1/users/invitations
+Content-Type: application/json
+x-sfdh-user-id: 01970000-0000-7000-8000-00000000a001
+
+{
+  "email": "Jane.Doe@acme.test",
+  "role": "developer"
+}
+```
+
+| Field   | Type   | Required | Rules                                                                       | Description                         |
+| ------- | ------ | -------- | --------------------------------------------------------------------------- | ----------------------------------- |
+| `email` | string | Yes      | Valid email, at most 254 characters. Trimmed and lower-cased before saving. | The person to invite.               |
+| `role`  | string | Yes      | `admin`, `release_manager`, `developer` or `viewer`                         | The role they get once they accept. |
+
+### Response: 201 Created
+
+```json
+{
+  "user": {
+    "id": "01a2692b-d659-7692-81a2-68dab27453a8",
+    "email": "jane.doe@acme.test",
+    "name": null,
+    "role": "developer",
+    "status": "invited",
+    "invitedAt": "2026-12-12T07:33:30.329Z",
+    "inviteExpiresAt": "2026-12-19T07:33:30.311Z",
+    "lastLoginAt": null,
+    "createdAt": "2026-12-12T07:33:30.329Z"
+  },
+  "inviteUrl": "http://localhost:8080/invite/6fpzDGbEoD_o9Ngdhq7tuKf08PZk7wjbe0x1hfe2bg4",
+  "expiresAt": "2026-12-19T07:33:30.311Z"
+}
+```
+
+| Field       | Type               | Description                                                                                                    |
+| ----------- | ------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `user`      | object             | The invited [user](#user-object), with `status: "invited"`.                                                    |
+| `inviteUrl` | string (URL)       | The link to send to the person: `<APP_URL>/invite/<token>`. **Shown only once**: the server keeps only a hash. |
+| `expiresAt` | string (date-time) | When the link stops working, 7 days after sending. Same as `user.inviteExpiresAt`.                             |
+
+### Behaviour
+
+- **New email:** creates the user with `status: "invited"`.
+- **Already invited:** replaces the old link with a new one and applies the new `role`. The old link stops working.
+- **Already active or disabled:** returns `409 conflict`.
+- **Member of another workspace:** creates a separate user in this workspace. The other workspace isn't affected or revealed.
+
+### Errors
+
+| Status | `code`            | When                                              | Example `cause`                                                                                                                     |
+| ------ | ----------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 400    | `bad_request`     | Missing or invalid `email` or `role`              | `The request was not valid (email: must be a valid email address; role: must be one of admin, release_manager, developer, viewer).` |
+| 401    | `unauthenticated` | Not signed in                                     | `You are not signed in.`                                                                                                            |
+| 403    | `forbidden`       | The caller isn't an admin                         | `Your role (viewer) cannot invite users or change roles.`                                                                           |
+| 409    | `conflict`        | The email is already an active or disabled member | `dev@acme.test is already a member of this workspace.`                                                                              |
+
+## Change a user's role
+
+`PATCH /v1/users/{id}` changes one user's role.
+
+**Permission:** `users.manage` (admins only)
+
+### Request
+
+```http
+PATCH /v1/users/01970000-0000-7000-8000-00000000a003
+Content-Type: application/json
+x-sfdh-user-id: 01970000-0000-7000-8000-00000000a001
+
+{
+  "role": "release_manager"
+}
+```
+
+| Parameter | In   | Type          | Required | Description                                                    |
+| --------- | ---- | ------------- | -------- | -------------------------------------------------------------- |
+| `id`      | path | string (UUID) | Yes      | The user to change. Must be in the caller's workspace.         |
+| `role`    | body | string        | Yes      | New role: `admin`, `release_manager`, `developer` or `viewer`. |
+
+### Response: 200 OK
+
+The updated [user](#user-object).
+
+```json
+{
+  "id": "01970000-0000-7000-8000-00000000a003",
+  "email": "dev@acme.test",
+  "name": "Dev Developer",
+  "role": "release_manager",
+  "status": "active",
+  "invitedAt": null,
+  "inviteExpiresAt": null,
+  "lastLoginAt": null,
+  "createdAt": "2026-12-12T06:35:58.906Z"
+}
+```
+
+### Behaviour
+
+- Setting the role the user already has changes nothing and returns `200`.
+- Admins can change their own role, unless they are the last active admin.
+- Changing an invited user's role also changes the role they get when they accept.
+
+### Errors
+
+| Status | `code`            | When                                       | Example `cause`                                                                |
+| ------ | ----------------- | ------------------------------------------ | ------------------------------------------------------------------------------ |
+| 400    | `bad_request`     | `id` isn't a UUID, or `role` is invalid    | `The request was not valid (must be a user ID).`                               |
+| 401    | `unauthenticated` | Not signed in                              | `You are not signed in.`                                                       |
+| 403    | `forbidden`       | The caller isn't an admin                  | `Your role (viewer) cannot invite users or change roles.`                      |
+| 404    | `not_found`       | No such user in the caller's workspace     | `The user was not found.`                                                      |
+| 409    | `conflict`        | Demoting the workspace's only active admin | `This is the only active admin in the workspace, so their role cannot change.` |

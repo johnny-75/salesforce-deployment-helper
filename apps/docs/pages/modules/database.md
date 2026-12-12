@@ -1,0 +1,156 @@
+# Database and tenancy
+
+Postgres stores every customer's data in shared tables. Each tenant-owned row carries `tenant_id`, and Postgres row-level security (RLS) hides every other tenant's rows. App code can only reach the database through a wrapper that sets the tenant for each request.
+
+**Feature area:** Tenancy and access · **Code:** `packages/db`
+
+## Prerequisites
+
+- PostgreSQL 16. Locally it comes from `docker compose up -d`.
+- Two connection strings (see [Environment variables](/reference/environment)):
+  - `MIGRATE_DATABASE_URL`: the schema owner, used for migrations, role setup and seed data.
+  - `DATABASE_URL`: the app's login role, which RLS applies to.
+
+## How it works
+
+### Two database roles
+
+| Role       | Kind            | Used by                             | Can bypass RLS?       | Rights                                              |
+| ---------- | --------------- | ----------------------------------- | --------------------- | --------------------------------------------------- |
+| `sfdh`     | Owner           | Migrations, seed, `ensure-app-role` | Yes (owns the tables) | Everything                                          |
+| `sfdh_app` | Group, no login | —                                   | No                    | The grants listed for each table below              |
+| `sfdh_api` | Login           | API and worker                      | No                    | Member of `sfdh_app`; not superuser; no `BYPASSRLS` |
+
+The login role name and password come from `DATABASE_URL`. `sfdh-db ensure-app-role` creates or updates the role on every deploy. It refuses to run if `DATABASE_URL` uses the owner, because the owner skips RLS.
+
+### Tenant scoping per request
+
+Every query runs inside `Database.withTenant(tenantId, fn)`:
+
+1. It checks that `tenantId` is a UUID.
+2. It opens a transaction and runs `SELECT set_config('app.tenant_id', <tenantId>, true)`. The `true` makes the setting last only for this transaction, so it never leaks to the next request on a pooled connection.
+3. Every RLS policy compares the row's tenant with `app_current_tenant_id()`, which reads that setting. With no tenant set, the function returns NULL and no rows match.
+
+```ts
+const users = await db.withTenant(principal.tenantId, (tx) =>
+  tx.user.findMany({ orderBy: { createdAt: 'asc' } }),
+);
+```
+
+The raw Prisma client is a private field of `Database`, so app code can't skip the tenant scope. Transactions time out after 10 seconds.
+
+### Cross-tenant lookups for sign-in
+
+Sign-in has to find a user before it knows their tenant. Two narrow `SECURITY DEFINER` functions are the only cross-tenant reads the app role can make:
+
+| Function                         | Returns                                  | Used by                                           |
+| -------------------------------- | ---------------------------------------- | ------------------------------------------------- |
+| `auth_find_user_by_id(uuid)`     | `id, tenant_id, email, role, status`     | `Database.findAuthUserById`                       |
+| `auth_find_users_by_email(text)` | Same, one row per tenant the email is in | `Database.findAuthUsersByEmail` (for SSO sign-in) |
+
+### Tables
+
+#### `tenants`
+
+One row per customer workspace.
+
+| Column       | Type         | Description                      |
+| ------------ | ------------ | -------------------------------- |
+| `id`         | uuid (v7)    | Primary key                      |
+| `name`       | text         | Display name, e.g. "Acme Corp"   |
+| `slug`       | text, unique | Short URL-safe name, e.g. `acme` |
+| `created_at` | timestamptz  | When the tenant was created      |
+| `updated_at` | timestamptz  | Last change                      |
+
+**RLS:** a tenant sees only its own row. **App role rights:** `SELECT`; `UPDATE` of `name` and `updated_at` only. Creating tenants is a privileged path (sign-up, later).
+
+#### `users`
+
+One row per person per tenant. The same email can exist in several tenants, for example a consultant who works for two customers.
+
+| Column              | Type                   | Description                                                       |
+| ------------------- | ---------------------- | ----------------------------------------------------------------- |
+| `id`                | uuid (v7)              | Primary key                                                       |
+| `tenant_id`         | uuid                   | The tenant this user belongs to                                   |
+| `email`             | text                   | Stored lower-case. Unique within a tenant                         |
+| `name`              | text, nullable         | Display name; empty until the user finishes sign-up               |
+| `role`              | enum `role`            | `admin`, `release_manager`, `developer` or `viewer`               |
+| `status`            | enum `user_status`     | `invited` (not yet accepted), `active`, or `disabled`             |
+| `invited_by_id`     | uuid, nullable         | The admin who sent the latest invitation                          |
+| `invite_token_hash` | text, unique, nullable | SHA-256 of the invitation token. The token itself is never stored |
+| `invite_expires_at` | timestamptz, nullable  | When the invitation link stops working (7 days after sending)     |
+| `last_login_at`     | timestamptz, nullable  | Last successful sign-in (filled in once SSO sign-in is added)     |
+| `created_at`        | timestamptz            | When the row was created                                          |
+| `updated_at`        | timestamptz            | Last change                                                       |
+
+**RLS:** rows of the current tenant only, for both reading and writing. A row can't be inserted into, or moved to, another tenant. **App role rights:** `SELECT`, `INSERT`, `UPDATE`. There is no `DELETE`: users are disabled, never removed, so audit history stays intact.
+
+### Package API
+
+| Export                                         | Description                                                       |
+| ---------------------------------------------- | ----------------------------------------------------------------- |
+| `new Database({ url, transactionTimeoutMs? })` | Connects with the app role. Timeout defaults to 10,000 ms.        |
+| `db.withTenant(tenantId, fn)`                  | Runs `fn(tx)` in a tenant-scoped transaction; returns its result. |
+| `db.findAuthUserById(id)`                      | Cross-tenant lookup for sign-in. Returns `AuthUser` or `null`.    |
+| `db.findAuthUsersByEmail(email)`               | Cross-tenant lookup for sign-in. Returns `AuthUser[]`.            |
+| `db.ping()` / `db.close()`                     | Health check / disconnect.                                        |
+| `TenantTx`, `User`, `Tenant`, `Prisma`         | Types re-exported from the generated client.                      |
+
+### `sfdh-db` command
+
+The api image includes this command, so staging runs it with the same code it deploys.
+
+| Command                   | Needs                                  | What it does                                                |
+| ------------------------- | -------------------------------------- | ----------------------------------------------------------- |
+| `sfdh-db migrate`         | `MIGRATE_DATABASE_URL`                 | `prisma migrate deploy`: applies pending migrations         |
+| `sfdh-db ensure-app-role` | `MIGRATE_DATABASE_URL`, `DATABASE_URL` | Creates or updates the login role and adds it to `sfdh_app` |
+| `sfdh-db seed`            | `MIGRATE_DATABASE_URL`                 | Demo tenants Acme and Globex, one user per role             |
+| `sfdh-db setup [--seed]`  | Both                                   | `migrate`, then `ensure-app-role`, then `seed` if asked     |
+
+## Setup
+
+### Local
+
+```bash
+docker compose up -d
+pnpm build
+pnpm db:setup        # migrate + app role + demo data
+```
+
+### Staging
+
+`deploy.sh` runs `sfdh-db setup` (the `migrate` service) on every deploy. The only one-time step is to set `APP_DB_PASSWORD` in `/opt/sfdh/.env`; see the [runbook](/operations/deployment-runbook#one-time-steps-for-the-sfdh-103-release).
+
+## Adding a tenant-owned table
+
+1. Add the model to `packages/db/prisma/schema.prisma` with `tenantId String @map("tenant_id") @db.Uuid` and a relation to `Tenant`.
+2. Create the migration without applying it:
+   ```bash
+   pnpm db:migrate:dev --create-only --name <short_name>
+   ```
+3. Append RLS and grants to the generated `migration.sql`:
+   ```sql
+   ALTER TABLE "things" ENABLE ROW LEVEL SECURITY;
+   CREATE POLICY tenant_isolation ON "things"
+     USING ("tenant_id" = app_current_tenant_id())
+     WITH CHECK ("tenant_id" = app_current_tenant_id());
+   GRANT SELECT, INSERT, UPDATE ON "things" TO sfdh_app;
+   ```
+4. Apply it with `pnpm db:migrate:dev`, then run `pnpm test`. A test fails if any table with a `tenant_id` column lacks RLS or a policy.
+
+Never edit a migration that has already run on staging; add a new one.
+
+## Testing
+
+`packages/db/src/rls.test.ts` runs against a real database as the app role. It proves that:
+
+- the app role isn't a superuser and can't bypass RLS;
+- a tenant sees only its own rows, even when it queries another tenant's row by ID;
+- updates to other tenants' rows change nothing;
+- inserting into, or moving a row to, another tenant fails;
+- the app role can't delete users;
+- with no tenant set, no rows are visible;
+- a non-UUID tenant ID is rejected before reaching SQL;
+- every table with `tenant_id` has RLS enabled and a policy.
+
+The tests skip when no database is configured, except in CI, where they fail instead.

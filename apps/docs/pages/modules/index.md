@@ -1,0 +1,29 @@
+# Modules
+
+Modules are grouped by feature area. Each page covers what the module does, its prerequisites, how it works, how to set it up and how to test it. Endpoints are in the [API reference](/api/).
+
+## Platform
+
+| Module                                                    | What it does                                                |
+| --------------------------------------------------------- | ----------------------------------------------------------- |
+| [Monorepo and CI](/modules/monorepo-ci)                   | Repo layout, shared tooling, CI checks and container images |
+| [Staging infrastructure](/modules/staging-infrastructure) | Single-VPS staging stack with Docker Compose and Caddy      |
+
+## Tenancy and access
+
+| Module                                        | What it does                                           | Status                 |
+| --------------------------------------------- | ------------------------------------------------------ | ---------------------- |
+| [Database and tenancy](/modules/database)     | Prisma schema, migrations, Postgres row-level security | Live                   |
+| [Authentication and RBAC](/modules/auth-rbac) | Who the caller is and what their role lets them do     | Live; SSO sign-in next |
+| [Users](/modules/users)                       | List users, invite by email, change roles              | Live                   |
+
+## Coming next
+
+| Feature area          | Modules                                                     |
+| --------------------- | ----------------------------------------------------------- |
+| Tenancy and access    | SSO sign-in and MFA, Audit log                              |
+| Connections           | Token vault, Salesforce orgs, GitHub repos, Projects        |
+| Drift detection       | Release manifest, Prod retrieve, Metadata normaliser, Drift |
+| Validation            | Check-only deploy, Error explainer, Coverage                |
+| Pre-flight and backup | Pre-flight org checks, Pre-deploy backup                    |
+| Shipping              | Self-deploy (Mode A), CI gate (Mode B), `sfdh` CLI          |

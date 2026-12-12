@@ -13,3 +13,5 @@ coverage/
 !.vscode/settings.json
 # Generated Prisma client (pnpm turbo run generate)
 packages/db/src/generated/
+# VitePress cache
+apps/docs/.vitepress/cache/

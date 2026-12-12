@@ -16,7 +16,8 @@
     "format:check": "prettier --check .",
     "db:setup": "pnpm --filter @sfdh/db db:setup",
     "db:migrate": "pnpm --filter @sfdh/db db:migrate",
-    "db:migrate:dev": "pnpm --filter @sfdh/db db:migrate:dev"
+    "db:migrate:dev": "pnpm --filter @sfdh/db db:migrate:dev",
+    "docs:dev": "pnpm --filter @sfdh/docs dev"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

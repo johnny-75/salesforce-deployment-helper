@@ -1,0 +1,62 @@
+# Users
+
+Admins invite people by email and change their roles. Everyone in a workspace can see who else is in it.
+
+**Feature area:** Tenancy and access · **Code:** `apps/api/src/users`
+
+## Prerequisites
+
+- [Database and tenancy](/modules/database) set up.
+- A signed-in user (see [Authentication and RBAC](/modules/auth-rbac)). Only admins can invite and change roles.
+
+## How it works
+
+### User lifecycle
+
+| Status     | Meaning                                           | How a user gets here                          |
+| ---------- | ------------------------------------------------- | --------------------------------------------- |
+| `invited`  | Invitation sent, not yet accepted. Can't sign in. | An admin invites them                         |
+| `active`   | Can sign in and use the app within their role     | They accept the invitation (with SSO sign-in) |
+| `disabled` | Can't sign in. Kept for audit history             | An admin disables them (not built yet)        |
+
+Users are never deleted, so audit records always point to a real person.
+
+### Invitations
+
+1. An admin calls `POST /v1/users/invitations` with an email and a role.
+2. The API creates a random 32-byte token and stores only its SHA-256 hash, with an expiry 7 days out.
+3. The response contains the invitation link `<APP_URL>/invite/<token>`. It is shown once; the API can't show it again.
+4. Inviting the same email again replaces the old link, so only the newest one works. The new role applies.
+5. Inviting an email that is already `active` or `disabled` in the workspace returns `409 conflict`.
+
+The same email can be invited to different workspaces; each workspace gets its own user row.
+
+::: warning Not built yet
+
+- **Sending emails.** The admin copies the link from the response and sends it themselves.
+- **Accepting an invitation.** The `/invite/<token>` page and endpoint come with SSO sign-in.
+- **Audit events.** Invitations and role changes start writing audit events with the Audit log feature.
+  :::
+
+### Role changes
+
+- Admins can change anyone's role in their workspace, including their own.
+- The last active admin can't be demoted. The check locks the admin rows, so two admins demoting each other at the same moment can't leave the workspace without an admin.
+- Users in another workspace are invisible. Trying to change one returns `404`, the same as an ID that doesn't exist.
+
+## API
+
+| Method and path                                           | Permission     | Description                                 |
+| --------------------------------------------------------- | -------------- | ------------------------------------------- |
+| [`GET /v1/me`](/api/me)                                   | signed in      | The caller, their workspace and permissions |
+| [`GET /v1/users`](/api/users#list-users)                  | `users.view`   | Everyone in the workspace                   |
+| [`POST /v1/users/invitations`](/api/users#invite-a-user)  | `users.manage` | Invite by email                             |
+| [`PATCH /v1/users/{id}`](/api/users#change-a-user-s-role) | `users.manage` | Change a role                               |
+
+## Setup
+
+No set-up beyond the database. For working invitation links, set `APP_URL` to the web app's base URL. Staging sets it to `https://<SITE_DOMAIN>` automatically.
+
+## Testing
+
+`apps/api/src/tenant-isolation.test.ts` covers inviting, re-inviting, inviting an existing member, invalid input, role changes, and the last-admin rule.

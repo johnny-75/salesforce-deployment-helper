@@ -1,0 +1,122 @@
+# Deployment runbook
+
+Follow these steps for every deploy to the staging VPS. On the server, run commands from `/opt/sfdh`. `dc` stands for `docker compose -f docker-compose.prod.yml`.
+
+## Before every deploy
+
+Do these checks before you merge to `main`. A merge to `main` deploys to staging automatically.
+
+1. **Run the checks locally.** All five must pass:
+   - `pnpm format:check`
+   - `pnpm lint`
+   - `pnpm typecheck`
+   - `pnpm test` (with Docker Compose running and `pnpm db:setup` done, so the database tests run)
+   - `pnpm build`
+2. **Review new migrations.** Open each new folder under `packages/db/prisma/migrations/` and check that:
+   - every new table with `tenant_id` enables row-level security and has a `tenant_isolation` policy;
+   - grants go to `sfdh_app`, and `DELETE` is granted only where the design allows it;
+   - nothing drops or rewrites a column the deployed code still reads. Migrations run before the new containers start, so the old code briefly runs against the new schema.
+3. **Check for new server settings.** Run `git diff <last-deployed-sha> -- deploy/.env.example`. Add every new variable to `/opt/sfdh/.env` **before** merging. A missing required variable stops the deploy.
+4. **Check the pull request is green.** CI must pass lint, type-check, the database tests and the build.
+5. **Note the current image tag** for rollback: `grep IMAGE_TAG .env` on the server.
+6. **Back up the database** when the release has a migration: run `./backup-db.sh` and check that a new file appears in `backups/`.
+7. **Update the docs.** The feature's module and API pages, the release notes and this runbook are part of the same pull request. See [Documenting a feature](/guide/writing-docs).
+
+## One-time step: database role for tenant isolation
+
+With tenant isolation, the api and worker connect to Postgres as `sfdh_api` instead of the owner `sfdh`, and each deploy runs a `migrate` step first. Do these steps once, before the first deploy that includes tenant isolation.
+
+1. **Generate the password.** On your machine: `openssl rand -hex 32`.
+2. **Add it to the server.**
+   ```bash
+   cd /opt/sfdh
+   nano .env        # add: APP_DB_PASSWORD=<value from step 1>
+   chmod 600 .env
+   ```
+3. **Check it's set.** `grep -c '^APP_DB_PASSWORD=.' .env` must print `1`. Otherwise the deploy fails with `set APP_DB_PASSWORD in .env`.
+4. **Save it in your password manager.** The `migrate` step resets `sfdh_api` to this password on every deploy, so `.env` is the source of truth.
+5. **Merge.** The first deploy creates the tables, the `sfdh_app` group and the `sfdh_api` role.
+6. **Optional: demo data.** Creates the Acme and Globex tenants with one user per role. Never run it in production.
+   ```bash
+   dc run --rm migrate node node_modules/@sfdh/db/dist/cli.js seed
+   ```
+
+## Deploy
+
+### Automatic, on merge to `main`
+
+1. CI runs format, lint, type-check, the database tests and the build.
+2. CI pushes the api, worker, web and docs images to GHCR, tagged with the commit SHA.
+3. The **Deploy to staging** job copies the Compose file, Caddyfile and scripts to `/opt/sfdh` and runs `deploy.sh`.
+4. `deploy.sh`, in order:
+   1. saves `IMAGE_TAG` to `.env`;
+   2. pulls the new images, including `migrate`;
+   3. starts Postgres and waits until it's healthy;
+   4. runs `migrate` (migrations and the `sfdh_api` role). If it fails, the deploy stops and the old containers keep running;
+   5. starts the new containers and waits up to 180 seconds for them to be healthy.
+5. Watch **Actions → CI** in GitHub. The deploy is done when **Deploy to staging** is green.
+
+### Manual, on the server
+
+```bash
+cd /opt/sfdh
+echo <github-token-with-read:packages> | docker login ghcr.io -u <github-user> --password-stdin
+IMAGE_TAG=<commit-sha> ./deploy.sh
+docker logout ghcr.io
+```
+
+Use the full 40-character SHA. CI must already have pushed images for that commit.
+
+## After every deploy
+
+Run these within 15 minutes. If any check fails, roll back.
+
+1. **The right version is running.** `grep IMAGE_TAG .env` shows the merged SHA.
+2. **All containers are healthy.** In `dc ps`, caddy, web, docs, api, worker, postgres, redis and s3 show `healthy` or `running`, with no restart loops.
+3. **Migrations applied.**
+   ```bash
+   dc exec -T postgres psql -U sfdh -c "SELECT migration_name, finished_at FROM _prisma_migrations ORDER BY started_at DESC LIMIT 5"
+   ```
+   Every row needs a `finished_at`. An empty one means a migration failed part-way.
+4. **The app role can't bypass security.**
+   ```bash
+   dc exec -T postgres psql -U sfdh -c "SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = 'sfdh_api'"
+   ```
+   Expect one row with `f` in both columns.
+5. **The API answers.** From your machine:
+   - `curl -s https://staging.felizen.com/api/health` returns `{"status":"ok"}`.
+   - `curl -s https://staging.felizen.com/api/v1/me` returns 401 with `"code":"unauthenticated"`. The auth guard is on and dev sign-in is off.
+6. **The web app loads.** Open `https://staging.felizen.com`; the page renders with no console errors.
+7. **The docs load.** Open `https://staging.felizen.com/docs/` and check the release notes show the feature you just shipped.
+8. **The logs are clean.** `dc logs --since 15m api worker | grep -iE "error|unhandled"` shows no new errors.
+9. **There's enough memory.** In `docker stats --no-stream`, api stays under 384 MB and worker under 1 GB.
+10. **Record the deploy.** Post the SHA, the time and the results in the team channel.
+
+## Rollback
+
+Redeploy the previous image tag. Restore the database only if a migration damaged data. Migrations aren't reversed automatically.
+
+### Code-only rollback (the usual case)
+
+1. Find the previous tag you noted, or the SHA of the previous green **Deploy to staging** run.
+2. On the server, run the manual deploy with `IMAGE_TAG=<previous-sha>`.
+3. Run the after-deploy checks again.
+4. Revert the bad commit on `main` with `git revert`; otherwise the next merge redeploys it.
+
+The older image runs against the newer schema, which works while migrations only add things. If the rollback's `migrate` step refuses to run because the database has migrations the older image doesn't know, use the database rollback.
+
+### Database rollback (only when a migration broke data)
+
+1. Stop the app: `dc stop api worker`.
+2. Recreate the database from the backup taken before the deploy:
+   ```bash
+   dc exec -T postgres psql -U sfdh -d postgres -c "DROP DATABASE sfdh WITH (FORCE)" -c "CREATE DATABASE sfdh"
+   gunzip -c backups/sfdh-<timestamp>.sql.gz | dc exec -T postgres psql -U sfdh sfdh
+   ```
+3. Deploy the previous tag: `IMAGE_TAG=<previous-sha> ./deploy.sh`.
+4. Run the after-deploy checks again.
+5. Fix the migration in a new commit. Never edit a migration that has already run on staging.
+
+::: warning
+The database rollback commands haven't been rehearsed yet. Try them once on staging before you need them.
+:::

@@ -11,6 +11,12 @@ Before a release ships, it:
 
 > **Status:** Early development. The platform (monorepo, CI, staging) and tenancy and access (workspaces, users, roles, row-level security) are done; features are being built in roadmap order. See [Roadmap](#roadmap).
 
+## Documentation
+
+**http://localhost:5175/docs/** (run `pnpm docs:dev`) covers every module (purpose, prerequisites, technical design, setup), the API reference with sample requests and responses, environment variables and the deployment runbook. It is updated as each feature ships.
+
+The source is in [`apps/docs`](apps/docs). Once staging is deployed, the site will also be served at https://staging.felizen.com/docs/.
+
 ## How it works
 
 There are two ways to ship. Both use the same checks engine.
@@ -45,6 +51,7 @@ apps/
   api/            NestJS (Fastify). Auth, RBAC, releases and the public REST API.
   worker/         BullMQ workers on Redis. The only code that talks to Salesforce, Git and S3.
   cli/            sfdh CLI (oclif), plus a GitHub Action that wraps it.
+  docs/           Documentation site (VitePress), served at /docs/.
 packages/
   db/             Prisma schema, migrations, tenant-scoped database access (row-level security).
   checks-engine/  Pure check logic: input -> findings.
@@ -112,6 +119,7 @@ pnpm db:setup          # migrations, the app's database role, demo data
 | `pnpm lint`                       | ESLint across the repo.                            |
 | `pnpm typecheck`                  | Strict TypeScript check of every app and package.  |
 | `pnpm format`                     | Formats the repo with Prettier.                    |
+| `pnpm docs:dev`                   | Runs the documentation site (:5175/docs/).         |
 | `pnpm db:migrate:dev`             | Creates a migration after editing `schema.prisma`. |
 | `node apps/cli/bin/run.js --help` | Runs the `sfdh` CLI from source after a build.     |
 

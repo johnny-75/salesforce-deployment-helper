@@ -1,0 +1,15 @@
+{
+  "name": "@sfdh/docs",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vitepress dev --port 5175",
+    "build": "vitepress build",
+    "preview": "vitepress preview --port 5175"
+  },
+  "devDependencies": {
+    "vitepress": "1.6.4",
+    "vue": "^3.5.47"
+  }
+}

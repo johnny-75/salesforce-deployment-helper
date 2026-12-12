@@ -26,6 +26,8 @@ services:
     depends_on:
       web:
         condition: service_healthy
+      docs:
+        condition: service_healthy
       api:
         condition: service_healthy
     mem_limit: 128m
@@ -40,6 +42,17 @@ services:
       timeout: 5s
       retries: 3
     mem_limit: 64m
+    logging: *logging
+
+  docs:
+    image: ${IMAGE_PREFIX}/docs:${IMAGE_TAG}
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8080/docs/']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    mem_limit: 32m
     logging: *logging
 
   api:

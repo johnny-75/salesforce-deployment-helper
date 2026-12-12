@@ -88,3 +88,4 @@ Release states (Mode A): `draft → checking → ready → approved → backing_
 - TypeScript strict; ESLint + Prettier; unit tests for all checks-engine logic; integration tests against reference Salesforce orgs for anything that calls Salesforce.
 - Golden-file tests for the metadata normaliser, per metadata type.
 - Conventional commits; PRs need passing lint, type-check and tests.
+- Every finished ticket updates the docs site (`apps/docs`; run locally with `pnpm docs:dev` at http://localhost:5175/docs/, and served at https://staging.felizen.com/docs/ once staging is deployed) in the same PR: module page, API reference with real sample requests/responses and a table for every field, environment variables, runbook steps, and a release-notes row. Name docs pages, headings and release notes by feature/module, never by ticket number. See `apps/docs/pages/guide/writing-docs.md`.
