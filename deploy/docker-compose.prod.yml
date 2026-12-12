@@ -48,9 +48,11 @@ services:
     environment:
       NODE_ENV: production
       API_PORT: '3000'
-      DATABASE_URL: postgresql://sfdh:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/sfdh
+      # A non-owner role, so Postgres row-level security applies. Created by the migrate service.
+      DATABASE_URL: postgresql://sfdh_api:${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}@postgres:5432/sfdh
       REDIS_URL: redis://redis:6379
       CORS_ORIGINS: ${CORS_ORIGINS:-}
+      APP_URL: https://${SITE_DOMAIN}
     depends_on:
       postgres:
         condition: service_healthy
@@ -70,7 +72,7 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://sfdh:${POSTGRES_PASSWORD}@postgres:5432/sfdh
+      DATABASE_URL: postgresql://sfdh_api:${APP_DB_PASSWORD}@postgres:5432/sfdh
       REDIS_URL: redis://redis:6379
       S3_ENDPOINT: http://s3:8333
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
@@ -86,6 +88,21 @@ services:
         condition: service_healthy
     # Salesforce retrieves and zips can spike memory; swap on the host absorbs bursts.
     mem_limit: 1g
+    logging: *logging
+
+  # One-off: applies migrations and creates/updates the app's database role. Run by deploy.sh
+  # before the new api and worker start: docker compose -f docker-compose.prod.yml run --rm migrate
+  migrate:
+    image: ${IMAGE_PREFIX}/api:${IMAGE_TAG}
+    profiles: ['tools']
+    command: ['node', 'node_modules/@sfdh/db/dist/cli.js', 'setup']
+    environment:
+      MIGRATE_DATABASE_URL: postgresql://sfdh:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/sfdh
+      DATABASE_URL: postgresql://sfdh_api:${APP_DB_PASSWORD}@postgres:5432/sfdh
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 256m
     logging: *logging
 
   postgres:

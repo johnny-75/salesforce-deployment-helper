@@ -7,3 +7,6 @@ backlog
 
 # apps/web is synced from Lovable; its formatting is checked by its own ESLint config (prettier/prettier rule) in `pnpm lint`.
 apps/web
+
+# Generated Prisma client
+packages/db/src/generated

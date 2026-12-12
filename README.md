@@ -9,7 +9,7 @@ Before a release ships, it:
 - warns before overwriting production changes that are not in Git,
 - backs up production before every deploy.
 
-> **Status:** Early development. The monorepo skeleton (SFDH-101) is in place; features are being built ticket by ticket. See [Roadmap](#roadmap).
+> **Status:** Early development. The platform (monorepo, CI, staging) and tenancy and access (workspaces, users, roles, row-level security) are done; features are being built in roadmap order. See [Roadmap](#roadmap).
 
 ## How it works
 
@@ -46,6 +46,7 @@ apps/
   worker/         BullMQ workers on Redis. The only code that talks to Salesforce, Git and S3.
   cli/            sfdh CLI (oclif), plus a GitHub Action that wraps it.
 packages/
+  db/             Prisma schema, migrations, tenant-scoped database access (row-level security).
   checks-engine/  Pure check logic: input -> findings.
   sf-client/      jsforce v3 + @salesforce/source-deploy-retrieve.
   git-client/     Octokit via a GitHub App, behind a provider interface.
@@ -101,18 +102,22 @@ pnpm install
 cp .env.example .env
 docker compose up -d   # Postgres, Redis, SeaweedFS (S3)
 pnpm build
+pnpm db:setup          # migrations, the app's database role, demo data
 ```
 
-| Command                           | What it does                                      |
-| --------------------------------- | ------------------------------------------------- |
-| `pnpm dev`                        | Runs the API (:3000), worker and web app (:8080). |
-| `pnpm test`                       | Unit tests in every app and package (Vitest).     |
-| `pnpm lint`                       | ESLint across the repo.                           |
-| `pnpm typecheck`                  | Strict TypeScript check of every app and package. |
-| `pnpm format`                     | Formats the repo with Prettier.                   |
-| `node apps/cli/bin/run.js --help` | Runs the `sfdh` CLI from source after a build.    |
+| Command                           | What it does                                       |
+| --------------------------------- | -------------------------------------------------- |
+| `pnpm dev`                        | Runs the API (:3000), worker and web app (:8080).  |
+| `pnpm test`                       | Unit tests in every app and package (Vitest).      |
+| `pnpm lint`                       | ESLint across the repo.                            |
+| `pnpm typecheck`                  | Strict TypeScript check of every app and package.  |
+| `pnpm format`                     | Formats the repo with Prettier.                    |
+| `pnpm db:migrate:dev`             | Creates a migration after editing `schema.prisma`. |
+| `node apps/cli/bin/run.js --help` | Runs the `sfdh` CLI from source after a build.     |
 
 The worker needs Redis, so start Docker Compose before `pnpm dev`.
+
+The API connects as `sfdh_api`, a role that Postgres row-level security applies to, so each request sees only its own tenant's rows. Every new tenant-owned table needs a `tenant_id` column and an RLS policy in its migration; a test fails if one is missing. Until SSO sign-in is added, local requests sign in with the `x-sfdh-user-id` header, using a user ID from [the seed data](packages/db/src/seed.ts), for example `01970000-0000-7000-8000-00000000a001` (Acme admin).
 
 ## Roadmap
 

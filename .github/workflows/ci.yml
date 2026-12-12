@@ -21,6 +21,21 @@ jobs:
   checks:
     name: Lint, type-check, test, build
     runs-on: ubuntu-latest
+    # Real Postgres for the row-level security and tenant-isolation tests.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: sfdh
+          POSTGRES_PASSWORD: sfdh
+          POSTGRES_DB: sfdh
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sfdh" --health-interval 5s --health-retries 10
+    env:
+      MIGRATE_DATABASE_URL: postgresql://sfdh:sfdh@localhost:5432/sfdh
+      DATABASE_URL: postgresql://sfdh_api:sfdh_api_ci@localhost:5432/sfdh
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -32,6 +47,8 @@ jobs:
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck
+      - name: Migrate test database
+        run: pnpm --filter @sfdh/db exec tsx src/cli.ts setup
       - run: pnpm test
       - run: pnpm build
 

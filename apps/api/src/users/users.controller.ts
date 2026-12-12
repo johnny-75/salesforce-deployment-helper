@@ -1,0 +1,45 @@
+import { Body, Controller, Get, HttpCode, Inject, Param, Patch, Post } from '@nestjs/common';
+import { CurrentPrincipal, RequirePermission } from '../auth/decorators.js';
+import type { Principal } from '../auth/principal.js';
+import { parse } from '../errors/validation.js';
+import { inviteUserSchema, updateUserSchema, userIdSchema } from './users.schemas.js';
+import { type InvitationDto, type MeDto, type UserDto, UsersService } from './users.service.js';
+
+@Controller('me')
+export class MeController {
+  constructor(@Inject(UsersService) private readonly users: UsersService) {}
+
+  /** The signed-in user, their workspace and what their role lets them do. */
+  @Get()
+  me(@CurrentPrincipal() principal: Principal): Promise<MeDto> {
+    return this.users.me(principal);
+  }
+}
+
+@Controller('users')
+export class UsersController {
+  constructor(@Inject(UsersService) private readonly users: UsersService) {}
+
+  @Get()
+  @RequirePermission('users.view')
+  async list(@CurrentPrincipal() principal: Principal): Promise<{ users: UserDto[] }> {
+    return { users: await this.users.list(principal) };
+  }
+
+  @Post('invitations')
+  @HttpCode(201)
+  @RequirePermission('users.manage')
+  invite(@CurrentPrincipal() principal: Principal, @Body() body: unknown): Promise<InvitationDto> {
+    return this.users.invite(principal, parse(inviteUserSchema, body));
+  }
+
+  @Patch(':id')
+  @RequirePermission('users.manage')
+  update(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<UserDto> {
+    return this.users.update(principal, parse(userIdSchema, id), parse(updateUserSchema, body));
+  }
+}

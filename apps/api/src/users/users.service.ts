@@ -1,0 +1,138 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { Inject, Injectable } from '@nestjs/common';
+import { Database, type TenantTx, type User } from '@sfdh/db';
+import { ROLE_PERMISSIONS, type Permission, type Role } from '@sfdh/types';
+import type { Principal } from '../auth/principal.js';
+import { AppError } from '../errors/app-error.js';
+import type { InviteUserInput, UpdateUserInput } from './users.schemas.js';
+
+const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** A user as the API returns it. Never includes the invitation token hash. */
+export interface UserDto {
+  id: string;
+  email: string;
+  name: string | null;
+  role: Role;
+  status: 'invited' | 'active' | 'disabled';
+  invitedAt: string | null;
+  inviteExpiresAt: string | null;
+  lastLoginAt: string | null;
+  createdAt: string;
+}
+
+export interface MeDto {
+  user: UserDto;
+  tenant: { id: string; name: string; slug: string };
+  permissions: readonly Permission[];
+}
+
+export interface InvitationDto {
+  user: UserDto;
+  /** Shown once to the inviting admin; only its hash is stored. */
+  inviteUrl: string;
+  expiresAt: string;
+}
+
+export function toUserDto(user: User): UserDto {
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    role: user.role,
+    status: user.status,
+    invitedAt: user.status === 'invited' ? user.updatedAt.toISOString() : null,
+    inviteExpiresAt: user.inviteExpiresAt?.toISOString() ?? null,
+    lastLoginAt: user.lastLoginAt?.toISOString() ?? null,
+    createdAt: user.createdAt.toISOString(),
+  };
+}
+
+@Injectable()
+export class UsersService {
+  constructor(@Inject(Database) private readonly db: Database) {}
+
+  async me(principal: Principal): Promise<MeDto> {
+    return this.db.withTenant(principal.tenantId, async (tx) => {
+      const user = await tx.user.findUnique({ where: { id: principal.userId } });
+      const tenant = await tx.tenant.findUnique({ where: { id: principal.tenantId } });
+      if (!user || !tenant) throw AppError.unauthenticated();
+      return {
+        user: toUserDto(user),
+        tenant: { id: tenant.id, name: tenant.name, slug: tenant.slug },
+        permissions: ROLE_PERMISSIONS[user.role],
+      };
+    });
+  }
+
+  async list(principal: Principal): Promise<UserDto[]> {
+    const users = await this.db.withTenant(principal.tenantId, (tx) =>
+      tx.user.findMany({ orderBy: [{ createdAt: 'asc' }, { email: 'asc' }] }),
+    );
+    return users.map(toUserDto);
+  }
+
+  async invite(principal: Principal, input: InviteUserInput): Promise<InvitationDto> {
+    const token = randomBytes(32).toString('base64url');
+    const inviteTokenHash = createHash('sha256').update(token).digest('hex');
+    const inviteExpiresAt = new Date(Date.now() + INVITE_TTL_MS);
+
+    const user = await this.db.withTenant(principal.tenantId, async (tx) => {
+      const existing = await tx.user.findUnique({
+        where: { tenantId_email: { tenantId: principal.tenantId, email: input.email } },
+      });
+      if (existing && existing.status !== 'invited') {
+        throw AppError.conflict(
+          `${input.email} is already a member of this workspace.`,
+          existing.status === 'disabled'
+            ? 'Their account is disabled. Re-enable it instead of sending a new invitation.'
+            : 'Change their role from the users list instead.',
+        );
+      }
+      const data = {
+        role: input.role,
+        invitedById: principal.userId,
+        inviteTokenHash,
+        inviteExpiresAt,
+      };
+      // Re-inviting replaces the old link, so only the newest invitation works.
+      return existing
+        ? tx.user.update({ where: { id: existing.id }, data })
+        : tx.user.create({
+            data: { ...data, tenantId: principal.tenantId, email: input.email, status: 'invited' },
+          });
+    });
+
+    const appUrl = (process.env.APP_URL ?? '').replace(/\/+$/, '');
+    return {
+      user: toUserDto(user),
+      inviteUrl: `${appUrl}/invite/${token}`,
+      expiresAt: inviteExpiresAt.toISOString(),
+    };
+  }
+
+  async update(principal: Principal, userId: string, input: UpdateUserInput): Promise<UserDto> {
+    const user = await this.db.withTenant(principal.tenantId, async (tx) => {
+      const target = await tx.user.findUnique({ where: { id: userId } });
+      if (!target) throw AppError.notFound('The user');
+      if (target.role === input.role) return target;
+      if (target.role === 'admin' && target.status === 'active') {
+        await this.assertNotLastAdmin(tx, target.id);
+      }
+      return tx.user.update({ where: { id: target.id }, data: { role: input.role } });
+    });
+    return toUserDto(user);
+  }
+
+  /** Locks the tenant's active admins so two concurrent demotions cannot remove the last one. */
+  private async assertNotLastAdmin(tx: TenantTx, leavingUserId: string): Promise<void> {
+    const admins = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM users WHERE role = 'admin' AND status = 'active' FOR UPDATE`;
+    if (admins.every((a) => a.id === leavingUserId)) {
+      throw AppError.conflict(
+        'This is the only active admin in the workspace, so their role cannot change.',
+        'Make another user an admin first, then change this role.',
+      );
+    }
+  }
+}

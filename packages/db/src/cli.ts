@@ -1,0 +1,71 @@
+#!/usr/bin/env node
+/**
+ * Database operations, runnable from the api image in staging and production:
+ *   sfdh-db migrate          apply pending migrations (as the schema owner)
+ *   sfdh-db ensure-app-role  create/update the app's login role from DATABASE_URL
+ *   sfdh-db seed             load demo tenants and users (local and staging only)
+ *   sfdh-db setup            all three of the above, in order (seed only with --seed)
+ */
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ensureAppRole } from './app-role.js';
+import { seed } from './seed.js';
+
+const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+function requireEnv(name: string): string {
+  const value = process.env[name];
+  if (!value) {
+    throw new Error(`${name} is not set. Add it to .env (see .env.example).`);
+  }
+  return value;
+}
+
+function migrate(): void {
+  requireEnv('MIGRATE_DATABASE_URL');
+  const prismaCli = createRequire(import.meta.url).resolve('prisma/build/index.js');
+  const result = spawnSync(process.execPath, [prismaCli, 'migrate', 'deploy'], {
+    cwd: packageRoot,
+    stdio: 'inherit',
+  });
+  if (result.status !== 0) {
+    throw new Error('Migration failed; see the Prisma output above.');
+  }
+}
+
+async function appRole(): Promise<void> {
+  const role = await ensureAppRole(requireEnv('MIGRATE_DATABASE_URL'), requireEnv('DATABASE_URL'));
+  console.log(`App role "${role}" is ready.`);
+}
+
+async function runSeed(): Promise<void> {
+  await seed(requireEnv('MIGRATE_DATABASE_URL'));
+  console.log('Seed data loaded.');
+}
+
+async function main(): Promise<void> {
+  const [command, ...flags] = process.argv.slice(2);
+  switch (command) {
+    case 'migrate':
+      return migrate();
+    case 'ensure-app-role':
+      return appRole();
+    case 'seed':
+      return runSeed();
+    case 'setup':
+      migrate();
+      await appRole();
+      if (flags.includes('--seed')) await runSeed();
+      return;
+    default:
+      console.error('Usage: sfdh-db <migrate|ensure-app-role|seed|setup [--seed]>');
+      process.exitCode = 1;
+  }
+}
+
+main().catch((err: unknown) => {
+  console.error(err instanceof Error ? err.message : err);
+  process.exitCode = 1;
+});

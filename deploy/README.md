@@ -59,7 +59,7 @@ nano .env
 chmod 600 .env
 ```
 
-Generate each password with `openssl rand -hex 32`.
+Generate each password with `openssl rand -hex 32`. Use hex: the passwords go into database URLs, so they must not contain characters such as `@`, `/` or `:`.
 
 ### 5. SSH key for GitHub Actions
 
@@ -103,7 +103,13 @@ Dumps stay on the same disk, so copy `/opt/sfdh/backups` somewhere else as well.
 
 ## Deploying
 
-Merging to `main` deploys automatically: CI → images tagged with the commit SHA → `deploy.sh` on the server.
+Merging to `main` deploys automatically: CI → images tagged with the commit SHA → `deploy.sh` on the server. `deploy.sh` runs database migrations (the `migrate` service) before starting the new api and worker. The migrate step also creates or updates the app's `sfdh_api` role.
+
+To load the demo tenants and users (staging only), run this on the server:
+
+```bash
+docker compose -f docker-compose.prod.yml run --rm migrate node node_modules/@sfdh/db/dist/cli.js seed
+```
 
 To deploy or roll back by hand, on the server:
 

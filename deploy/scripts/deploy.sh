@@ -15,6 +15,10 @@ fi
 
 compose="docker compose -f docker-compose.prod.yml"
 $compose pull
+$compose --profile tools pull migrate
+# Migrate before the new api and worker start, so they never run against an older schema.
+$compose up -d --wait postgres
+$compose run --rm migrate
 $compose up -d --remove-orphans --wait --wait-timeout 180
 docker image prune -f >/dev/null
 echo "Deployed ${IMAGE_TAG}"

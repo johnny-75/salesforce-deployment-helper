@@ -1,0 +1,67 @@
+// Every tenant-owned table carries tenant_id and has a row-level security policy
+// (see the migration SQL). Add both for each new table; the RLS coverage test fails otherwise.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  admin
+  release_manager
+  developer
+  viewer
+
+  @@map("role")
+}
+
+enum UserStatus {
+  invited
+  active
+  disabled
+
+  @@map("user_status")
+}
+
+model Tenant {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  users User[]
+
+  @@map("tenants")
+}
+
+model User {
+  id              String     @id @default(uuid(7)) @db.Uuid
+  tenantId        String     @map("tenant_id") @db.Uuid
+  /// Stored lower-cased; unique within a tenant. One person may belong to several tenants.
+  email           String
+  name            String?
+  role            Role
+  status          UserStatus @default(invited)
+  invitedById     String?    @map("invited_by_id") @db.Uuid
+  /// SHA-256 of the invitation token; the token itself is never stored.
+  inviteTokenHash String?    @unique @map("invite_token_hash")
+  inviteExpiresAt DateTime?  @map("invite_expires_at") @db.Timestamptz(3)
+  lastLoginAt     DateTime?  @map("last_login_at") @db.Timestamptz(3)
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  invitedBy User?  @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
+  invitees  User[] @relation("InvitedBy")
+
+  @@unique([tenantId, email])
+  @@index([email])
+  @@map("users")
+}

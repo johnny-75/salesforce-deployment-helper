@@ -1,0 +1,141 @@
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Database } from './index.js';
+
+const appUrl = process.env.DATABASE_URL;
+const ownerUrl = process.env.MIGRATE_DATABASE_URL;
+if (process.env.CI && (!appUrl || !ownerUrl)) {
+  throw new Error('CI must run the database tests: set DATABASE_URL and MIGRATE_DATABASE_URL.');
+}
+
+// Needs a migrated database and the app role (pnpm db:setup). CI provides both.
+describe.skipIf(!appUrl || !ownerUrl)('row-level security', () => {
+  const tenantA = randomUUID();
+  const tenantB = randomUUID();
+  const userA = randomUUID();
+  const userB = randomUUID();
+  let owner: pg.Client;
+  let db: Database;
+
+  beforeAll(async () => {
+    owner = new pg.Client({ connectionString: ownerUrl });
+    await owner.connect();
+    for (const [id, slug] of [
+      [tenantA, `rls-a-${tenantA}`],
+      [tenantB, `rls-b-${tenantB}`],
+    ]) {
+      await owner.query(
+        `INSERT INTO tenants (id, slug, name, updated_at) VALUES ($1, $2, $2, now())`,
+        [id, slug],
+      );
+    }
+    await owner.query(
+      `INSERT INTO users (id, tenant_id, email, role, status, updated_at) VALUES
+       ($1, $2, 'a@rls.test', 'admin', 'active', now()), ($3, $4, 'b@rls.test', 'admin', 'active', now())`,
+      [userA, tenantA, userB, tenantB],
+    );
+    db = new Database({ url: appUrl as string });
+  });
+
+  afterAll(async () => {
+    await db?.close();
+    await owner?.query('DELETE FROM users WHERE tenant_id IN ($1, $2)', [tenantA, tenantB]);
+    await owner?.query('DELETE FROM tenants WHERE id IN ($1, $2)', [tenantA, tenantB]);
+    await owner?.end();
+  });
+
+  it('connects as a role that is not the owner and cannot bypass RLS', async () => {
+    const app = new pg.Client({ connectionString: appUrl });
+    await app.connect();
+    try {
+      const { rows } = await app.query<{ rolsuper: boolean; rolbypassrls: boolean }>(
+        'SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user',
+      );
+      expect(rows[0]).toEqual({ rolsuper: false, rolbypassrls: false });
+    } finally {
+      await app.end();
+    }
+  });
+
+  it('shows only the scoped tenant’s rows', async () => {
+    const users = await db.withTenant(tenantA, (tx) => tx.user.findMany());
+    expect(users.map((u) => u.id)).toEqual([userA]);
+    const tenants = await db.withTenant(tenantA, (tx) => tx.tenant.findMany());
+    expect(tenants.map((t) => t.id)).toEqual([tenantA]);
+  });
+
+  it('cannot read another tenant’s row even by primary key', async () => {
+    const found = await db.withTenant(tenantA, (tx) =>
+      tx.user.findUnique({ where: { id: userB } }),
+    );
+    expect(found).toBeNull();
+  });
+
+  it('cannot update another tenant’s rows', async () => {
+    const result = await db.withTenant(tenantA, (tx) =>
+      tx.user.updateMany({ where: { id: userB }, data: { role: 'viewer' } }),
+    );
+    expect(result.count).toBe(0);
+    const { rows } = await owner.query('SELECT role FROM users WHERE id = $1', [userB]);
+    expect(rows[0].role).toBe('admin');
+  });
+
+  it('cannot insert a row into another tenant', async () => {
+    await expect(
+      db.withTenant(tenantA, (tx) =>
+        tx.user.create({ data: { tenantId: tenantB, email: 'x@rls.test', role: 'admin' } }),
+      ),
+    ).rejects.toThrow(/row-level security/i);
+  });
+
+  it('cannot move a row to another tenant', async () => {
+    await expect(
+      db.withTenant(tenantA, (tx) =>
+        tx.user.update({ where: { id: userA }, data: { tenantId: tenantB } }),
+      ),
+    ).rejects.toThrow();
+  });
+
+  it('cannot delete users at all', async () => {
+    await expect(
+      db.withTenant(tenantA, (tx) => tx.user.delete({ where: { id: userA } })),
+    ).rejects.toThrow(/permission denied/i);
+  });
+
+  it('sees nothing when no tenant is set', async () => {
+    const app = new pg.Client({ connectionString: appUrl });
+    await app.connect();
+    try {
+      const { rowCount } = await app.query('SELECT 1 FROM users');
+      expect(rowCount).toBe(0);
+    } finally {
+      await app.end();
+    }
+  });
+
+  it('rejects a tenant id that is not a UUID', async () => {
+    await expect(db.withTenant("x' OR 1=1 --", async () => 1)).rejects.toThrow(/UUID/);
+  });
+
+  it('finds users across tenants only through the auth lookups', async () => {
+    expect(await db.findAuthUserById(userB)).toMatchObject({ tenantId: tenantB, role: 'admin' });
+    expect(await db.findAuthUsersByEmail('A@RLS.TEST')).toEqual([
+      expect.objectContaining({ id: userA, tenantId: tenantA }),
+    ]);
+  });
+
+  it('has RLS enabled and a policy on every table with a tenant_id column', async () => {
+    const { rows } = await owner.query<{ table: string; rls: boolean; policies: number }>(`
+      SELECT c.relname AS table, c.relrowsecurity AS rls,
+             (SELECT count(*)::int FROM pg_policy p WHERE p.polrelid = c.oid) AS policies
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+      WHERE c.relkind = 'r'
+        AND (c.relname = 'tenants' OR EXISTS (
+          SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'tenant_id'))`);
+    expect(rows.length).toBeGreaterThanOrEqual(2);
+    const unprotected = rows.filter((r) => !r.rls || r.policies === 0).map((r) => r.table);
+    expect(unprotected).toEqual([]);
+  });
+});

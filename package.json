@@ -13,7 +13,10 @@
     "test": "turbo run test",
     "lint": "eslint . --max-warnings=0 --ignore-pattern \"apps/web/**\" && pnpm --filter @sfdh/web lint --max-warnings=0",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "db:setup": "pnpm --filter @sfdh/db db:setup",
+    "db:migrate": "pnpm --filter @sfdh/db db:migrate",
+    "db:migrate:dev": "pnpm --filter @sfdh/db db:migrate:dev"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

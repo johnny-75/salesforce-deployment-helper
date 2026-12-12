@@ -35,3 +35,44 @@ export type ReleaseState = (typeof RELEASE_STATES)[number];
 export type DeploymentExecutor = 'app' | 'ci';
 
 export type CheckRunResult = 'pass' | 'fail';
+
+/**
+ * Permissions from the RBAC matrix in the Security & Compliance Design.
+ * The API enforces these; the web app uses the same table to hide actions a role cannot take.
+ */
+export const PERMISSIONS = [
+  'connections.manage',
+  'releases.create',
+  'checks.run',
+  'blockers.override',
+  'deploys.approve',
+  'api_tokens.manage',
+  'reports.view',
+  'audit.view',
+  'users.view',
+  'users.manage',
+] as const;
+export type Permission = (typeof PERMISSIONS)[number];
+
+export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
+  admin: PERMISSIONS,
+  release_manager: [
+    'releases.create',
+    'checks.run',
+    'blockers.override',
+    'deploys.approve',
+    'reports.view',
+    'audit.view',
+    'users.view',
+  ],
+  developer: ['releases.create', 'checks.run', 'reports.view', 'audit.view', 'users.view'],
+  viewer: ['reports.view', 'audit.view', 'users.view'],
+};
+
+export function can(role: Role, permission: Permission): boolean {
+  return ROLE_PERMISSIONS[role].includes(permission);
+}
+
+export function isRole(value: unknown): value is Role {
+  return typeof value === 'string' && (ROLES as readonly string[]).includes(value);
+}
