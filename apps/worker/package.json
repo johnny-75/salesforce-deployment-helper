@@ -18,7 +18,8 @@
     "@sfdh/git-client": "workspace:*",
     "@sfdh/sf-client": "workspace:*",
     "@sfdh/types": "workspace:*",
-    "bullmq": "^6.7.13"
+    "bullmq": "^6.7.13",
+    "ioredis": "^6.1.1"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
