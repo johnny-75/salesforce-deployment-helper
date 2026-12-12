@@ -53,7 +53,7 @@ packages/
 backlog/          MVP backlog, one file per epic (E1-E8).
 ```
 
-**Infrastructure:** PostgreSQL 16 with Prisma, Redis, S3-compatible storage, AWS KMS. Hosted on AWS ECS Fargate, RDS and ElastiCache. Local development uses Docker Compose (Postgres, Redis, MinIO).
+**Infrastructure:** PostgreSQL 16 with Prisma, Redis, S3-compatible storage, AWS KMS. Hosted on AWS ECS Fargate, RDS and ElastiCache. Local development uses Docker Compose (Postgres, Redis, SeaweedFS for S3).
 
 ### Salesforce APIs used
 
@@ -99,7 +99,7 @@ Prerequisites: Node 22 LTS, pnpm 10 (`npm install -g pnpm@10`), Docker Desktop.
 ```bash
 pnpm install
 cp .env.example .env
-docker compose up -d   # Postgres, Redis, MinIO
+docker compose up -d   # Postgres, Redis, SeaweedFS (S3)
 pnpm build
 ```
 

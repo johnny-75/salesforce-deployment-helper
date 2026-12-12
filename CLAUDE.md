@@ -38,7 +38,7 @@ Blockers stop Mode A and fail Mode B unless a release manager overrides with a r
 - `packages/git-client` Octokit via a GitHub App; provider interface for GitLab/Bitbucket later.
 - `packages/types` shared types.
 - PostgreSQL 16 + Prisma; S3-compatible storage; AWS KMS; AWS ECS Fargate, RDS, ElastiCache.
-- Local dev: Docker Compose (Postgres, Redis, MinIO).
+- Local dev: Docker Compose (Postgres, Redis, SeaweedFS for S3).
 
 ## Salesforce API usage
 

@@ -62,3 +62,43 @@ jobs:
           tags: ghcr.io/${{ github.repository }}/${{ matrix.app }}:${{ github.sha }}
           cache-from: type=gha,scope=${{ matrix.app }}
           cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+
+  deploy-staging:
+    name: Deploy to staging
+    # Skipped until the STAGING_HOST repository variable is set (see deploy/README.md).
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.STAGING_HOST != ''
+    needs: images
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://${{ vars.STAGING_DOMAIN }}
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    env:
+      TARGET: ${{ vars.STAGING_USER }}@${{ vars.STAGING_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure SSH
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${{ secrets.STAGING_SSH_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "${{ secrets.STAGING_SSH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+      - name: Copy deployment files
+        run: |
+          scp deploy/docker-compose.prod.yml deploy/Caddyfile \
+            deploy/scripts/deploy.sh deploy/scripts/backup-db.sh "$TARGET:/opt/sfdh/"
+      - name: Pull images and restart
+        # The job's short-lived GITHUB_TOKEN logs the server in to GHCR; no registry secret is stored on the VPS.
+        # The token goes over stdin so it never appears in the server's process list.
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | ssh "$TARGET" \
+            "docker login ghcr.io -u '${{ github.actor }}' --password-stdin >/dev/null \
+            && chmod +x /opt/sfdh/deploy.sh /opt/sfdh/backup-db.sh \
+            && IMAGE_TAG='${{ github.sha }}' /opt/sfdh/deploy.sh; status=\$?; docker logout ghcr.io >/dev/null; exit \$status"
