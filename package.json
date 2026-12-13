@@ -18,6 +18,8 @@
     "db:migrate": "pnpm --filter @sfdh/db db:migrate",
     "db:migrate:dev": "pnpm --filter @sfdh/db db:migrate:dev",
     "db:reset-password": "pnpm --filter @sfdh/db db:reset-password",
+    "db:create-operator": "pnpm --filter @sfdh/db db:create-operator",
+    "db:disable-operator": "pnpm --filter @sfdh/db db:disable-operator",
     "docs:dev": "pnpm --filter @sfdh/docs dev"
   },
   "devDependencies": {

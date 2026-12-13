@@ -46,6 +46,7 @@ export default defineConfig({
           { text: 'Sign-in, MFA and SSO', link: '/modules/sign-in' },
           { text: 'Users', link: '/modules/users' },
           { text: 'Audit log', link: '/modules/audit-log' },
+          { text: 'Operator console', link: '/modules/operator-console' },
         ],
       },
       {
@@ -58,6 +59,7 @@ export default defineConfig({
           { text: 'Users endpoints', link: '/api/users' },
           { text: 'SSO connections', link: '/api/sso-connections' },
           { text: 'Audit log', link: '/api/audit-events' },
+          { text: 'Operator console', link: '/api/operator' },
         ],
       },
       {

@@ -50,15 +50,15 @@ For a user who signs in with email and password and has forgotten it.
 
 Rules:
 
-| Situation                                            | What happens                                                                                                                     |
-| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Link used, expired (1 hour) or replaced              | Refused: `404 password_reset_invalid`, "Ask an admin in your workspace for a new link."                                          |
-| 5 wrong MFA or recovery codes on one link            | The link is cancelled (`410 password_reset_cancelled`), so the 6-digit code can't be guessed                                     |
-| Workspace enforces SSO                               | Only admins get a link (they keep a password as a way in if the IdP is down). Others sign in through the IdP.                    |
-| User has no authenticator app (or an admin reset it) | No code is asked for; the user sets one up at their next sign-in                                                                 |
-| User lost both password and phone                    | They use a saved recovery code on the link; without one, the admin resets MFA first, then issues the link                        |
-| User is `invited` or `disabled`                      | Refused (`409`): send a new invitation, or reactivate the user first                                                             |
-| The workspace's only admin is locked out             | An operator runs `sfdh-db reset-password` ([runbook](/operations/deployment-runbook#when-the-only-admin-forgets-their-password)) |
+| Situation                                            | What happens                                                                                                                                                                                                                                                                |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Link used, expired (1 hour) or replaced              | Refused: `404 password_reset_invalid`, "Ask an admin in your workspace for a new link."                                                                                                                                                                                     |
+| 5 wrong MFA or recovery codes on one link            | The link is cancelled (`410 password_reset_cancelled`), so the 6-digit code can't be guessed                                                                                                                                                                                |
+| Workspace enforces SSO                               | Only admins get a link (they keep a password as a way in if the IdP is down). Others sign in through the IdP.                                                                                                                                                               |
+| User has no authenticator app (or an admin reset it) | No code is asked for; the user sets one up at their next sign-in                                                                                                                                                                                                            |
+| User lost both password and phone                    | They use a saved recovery code on the link; without one, the admin resets MFA first, then issues the link                                                                                                                                                                   |
+| User is `invited` or `disabled`                      | Refused (`409`): send a new invitation, or reactivate the user first                                                                                                                                                                                                        |
+| The workspace's only admin is locked out             | An operator uses [emergency admin recovery](/modules/operator-console#emergency-admin-recovery) in the operator console, or `sfdh-db reset-password` if the console is unavailable ([runbook](/operations/deployment-runbook#when-a-workspace-s-admins-are-all-locked-out)) |
 
 Issuing, completing and failed attempts are all written to the [audit log](/modules/audit-log#what-is-recorded). The token never is.
 

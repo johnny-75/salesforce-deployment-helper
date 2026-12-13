@@ -27,5 +27,18 @@ export interface InvitationEmailJob {
   requestId?: string | undefined;
 }
 
-export type EmailJob = InvitationEmailJob;
+/**
+ * Tells every active admin of a workspace that a platform operator used emergency admin recovery
+ * on it, so an admin who did not ask for it can raise the alarm. Holds no link or token: the
+ * worker reads the audit event and the admins from the database.
+ */
+export interface AdminRecoveryNoticeEmailJob {
+  template: 'admin_recovery_notice';
+  tenantId: string;
+  /** The workspace audit event (`workspace.admin_recovery`) describing what was done. */
+  auditEventId: string;
+  requestId?: string | undefined;
+}
+
+export type EmailJob = InvitationEmailJob | AdminRecoveryNoticeEmailJob;
 export type EmailTemplate = EmailJob['template'];

@@ -353,7 +353,7 @@ export class SsoConnectionsService {
     principal: Principal,
     domain: SsoDomain,
     reason: 'removed_by_admin' | 'connection_deleted',
-  ): Promise<void> {
+  ): Promise<string> {
     return this.audit.record(tx, {
       ...originOf(principal),
       action: 'sso_domain.removed',

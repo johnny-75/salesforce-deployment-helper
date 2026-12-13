@@ -10,6 +10,7 @@ import {
   REQUIRED_PERMISSION,
   SKIP_ORIGIN_CHECK,
 } from './decorators.js';
+import { IS_OPERATOR_ROUTE } from '../operator/operator.metadata.js';
 import { type AuthRequest, requestContext } from './principal.js';
 
 const PERMISSION_LABELS: Record<Permission, string> = {
@@ -46,7 +47,8 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 /**
  * Global guard:
  * - state-changing requests from a browser must come from an allowed origin (CSRF defence);
- * - every route requires a signed-in, active user unless marked @Public();
+ * - every route requires a signed-in, active user unless marked @Public() or it is an operator
+ *   console route (those have their own guard and cookie);
  * - a session still waiting for its TOTP code only reaches @AllowMfaPending() routes;
  * - the user's role must grant the route's @RequirePermission().
  */
@@ -65,6 +67,9 @@ export class AuthGuard implements CanActivate {
 
     if (!flag(SKIP_ORIGIN_CHECK)) this.checkOrigin(request);
     if (flag(IS_PUBLIC)) return true;
+    // Operator console routes take only an operator session, checked by OperatorGuard. A customer
+    // session is not looked at, so no workspace user (admin or not) can get through.
+    if (flag(IS_OPERATOR_ROUTE)) return true;
 
     const result = await this.authenticator.authenticate(request);
     if ('failure' in result) {

@@ -244,7 +244,10 @@ describe.skipIf(!appUrl || !ownerUrl)('API tenant isolation and RBAC', () => {
       expect(second.body.inviteUrl).not.toBe(first.body.inviteUrl);
       // A new email goes out with the new link.
       const queue = app.get<MemoryEmailQueue>(EMAIL_QUEUE_TOKEN);
-      expect(queue.jobs.at(-1)?.token).toBe(String(second.body.inviteUrl).split('/invite/')[1]);
+      expect(queue.jobs.at(-1)).toMatchObject({ template: 'invitation' });
+      expect((queue.jobs.at(-1) as { token?: string } | undefined)?.token).toBe(
+        String(second.body.inviteUrl).split('/invite/')[1],
+      );
       expect(second.body.user).toMatchObject({ id: a.users.invited, role: 'developer' });
     });
 

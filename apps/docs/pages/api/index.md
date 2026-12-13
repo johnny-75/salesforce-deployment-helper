@@ -98,6 +98,7 @@ GET /health
 | [`POST /v1/users/{id}/deactivate`](/api/users#deactivate-a-user)                          | `users.manage`            |
 | [`POST /v1/users/{id}/reactivate`](/api/users#reactivate-a-user)                          | `users.manage`            |
 | [`DELETE /v1/users/{id}/invitation`](/api/users#cancel-an-invitation)                     | `users.manage`            |
+| [`/v1/operator/...`](/api/operator)                                                       | operator session only     |
 | [`GET /v1/sso-connections`](/api/sso-connections#list-connections)                        | `users.manage`            |
 | [`POST /v1/sso-connections`](/api/sso-connections#create-a-connection)                    | `users.manage`            |
 | [`PATCH /v1/sso-connections/{id}`](/api/sso-connections#change-a-connection)              | `users.manage`            |
