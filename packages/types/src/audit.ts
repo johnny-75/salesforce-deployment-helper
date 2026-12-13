@@ -21,6 +21,9 @@ export const AUDIT_ACTIONS = {
   'sso_connection.created': 'Added an SSO connection',
   'sso_connection.updated': 'Changed an SSO connection',
   'sso_connection.deleted': 'Removed an SSO connection',
+  'sso_domain.verified': 'Verified an SSO email domain',
+  'sso_domain.verification_failed': 'SSO email domain verification failed',
+  'sso_domain.removed': 'Removed an SSO email domain',
   'audit_log.exported': 'Exported the audit log',
 } as const satisfies Record<string, string>;
 

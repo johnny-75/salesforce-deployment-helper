@@ -133,9 +133,23 @@ Run these within 15 minutes. If any check fails, roll back.
 6. **The web app loads.** Open `https://staging.felizen.com`; the page renders with no console errors.
 7. **The docs load.** Open `https://staging.felizen.com/docs/` and check the release notes show the feature you just shipped.
 8. **The audit export is scheduled.** `dc logs worker | grep "audit export"` shows `audit export scheduled daily at 00:15 UTC`, not `audit export is off`.
+   **SSO domain checks are running.** `dc logs worker | grep "sso domain"` shows `sso domain verification: listening for checks, re-checking hourly`.
 9. **The logs are clean.** `dc logs --since 15m api worker | grep -iE "error|unhandled"` shows no new errors.
 10. **There's enough memory.** In `docker stats --no-stream`, api stays under 384 MB and worker under 1 GB.
 11. **Record the deploy.** Post the SHA, the time and the results in the team channel.
+
+## One-time step: SSO email domain verification (staging only)
+
+The release that adds domain verification makes every existing SSO email domain `pending`, so until a domain is verified in DNS its users can't find SSO by typing their email (sign-in by workspace still works) and SSO enforcement is off. **Production starts clean:** its admins verify their domains in DNS. **On staging,** keep the existing demo and test domains working by marking them verified once, right after that deploy:
+
+1. **Grandfather the domains.**
+   ```bash
+   dc exec api node node_modules/@sfdh/db/dist/cli.js grandfather-sso-domains --staging
+   ```
+   It prints each domain it verified and `Grandfathered <n> domain(s).` Each gets an `sso_domain.verified` audit event with the system as actor and `via: runbook`. Without `--staging` it refuses to run. Never run it in production.
+2. **Check.** `POST https://staging.felizen.com/api/v1/auth/sso/discover` with an email at one of those domains returns `"sso": true`.
+
+Locally, the same command is `pnpm --filter @sfdh/db exec tsx --env-file=../../.env src/cli.ts grandfather-sso-domains --staging`.
 
 ## When the only admin forgets their password
 

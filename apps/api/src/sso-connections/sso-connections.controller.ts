@@ -15,9 +15,14 @@ import { parse } from '../errors/validation.js';
 import {
   connectionIdSchema,
   createSsoConnectionSchema,
+  domainSchema,
   updateSsoConnectionSchema,
 } from './sso-connections.schemas.js';
-import { type SsoConnectionDto, SsoConnectionsService } from './sso-connections.service.js';
+import {
+  type SsoConnectionDto,
+  SsoConnectionsService,
+  type SsoDomainDto,
+} from './sso-connections.service.js';
 
 /** Workspace SSO settings. Admin only (users.manage), since they decide who can sign in. */
 @Controller('sso-connections')
@@ -51,6 +56,21 @@ export class SsoConnectionsController {
       principal,
       parse(connectionIdSchema, id),
       parse(updateSsoConnectionSchema, body),
+    );
+  }
+
+  /** Check the domain's TXT record now. 202: the worker runs the check; read the connection for the result. */
+  @Post(':id/domains/:domain/verify')
+  @HttpCode(202)
+  verifyDomain(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id') id: string,
+    @Param('domain') domain: string,
+  ): Promise<{ domain: SsoDomainDto; check: 'queued' }> {
+    return this.connections.verifyDomain(
+      principal,
+      parse(connectionIdSchema, id),
+      parse(domainSchema, domain),
     );
   }
 

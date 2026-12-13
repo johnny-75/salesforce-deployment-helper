@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { type AuditActor, Database, type TenantTx, type User } from '@sfdh/db';
+import { type AuditActor, Database, ssoEnforced, type TenantTx, type User } from '@sfdh/db';
 import type { Role } from '@sfdh/types';
 import { AuditService } from '../audit/audit.service.js';
 import { AppError } from '../errors/app-error.js';
@@ -542,16 +542,13 @@ export class LoginService {
     return { result, session };
   }
 
-  /** Whether the tenant has SSO, and whether it is required for everyone but admins. */
+  /**
+   * Whether the tenant has SSO, and whether it is required for everyone but admins. Only a
+   * connection with a verified email domain enforces.
+   */
   async ssoPolicy(tx: TenantTx): Promise<{ available: boolean; enforced: boolean }> {
-    const connections = await tx.ssoConnection.findMany({
-      where: { enabled: true },
-      select: { enforced: true },
-    });
-    return {
-      available: connections.length > 0,
-      enforced: connections.some((c) => c.enforced),
-    };
+    const available = await tx.ssoConnection.count({ where: { enabled: true } });
+    return { available: available > 0, enforced: available > 0 && (await ssoEnforced(tx)) };
   }
 
   /** Admins keep password + MFA sign-in as a break-glass route if the IdP is down or misconfigured. */

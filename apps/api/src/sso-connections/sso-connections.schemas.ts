@@ -3,14 +3,14 @@ import { z } from 'zod';
 
 const name = z.string({ error: 'is required' }).trim().min(1, 'is required').max(100);
 
-const domain = z
+export const domainSchema = z
   .string()
   .trim()
   .toLowerCase()
   .regex(/^(?!-)[a-z0-9-]{1,63}(\.(?!-)[a-z0-9-]{1,63})+$/, 'must be a domain like example.com');
 
 const domains = z
-  .array(domain)
+  .array(domainSchema)
   .max(50, 'at most 50 domains')
   .transform((list) => [...new Set(list)]);
 

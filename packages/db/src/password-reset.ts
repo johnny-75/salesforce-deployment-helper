@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { type AuditActor, type AuditRequest, recordAuditEvent } from './audit.js';
 import type { Prisma, User } from './generated/prisma/client.js';
 import { clearMfaEnrolment } from './mfa.js';
+import { ssoEnforced } from './sso-policy.js';
 
 /** A reset link works for one hour. */
 export const PASSWORD_RESET_TTL_MS = 60 * 60_000;
@@ -53,8 +54,7 @@ export async function issuePasswordReset(
   if (target.role !== 'admin') {
     // Users of a workspace that enforces SSO sign in through the identity provider; only admins
     // keep a password, as a break-glass route.
-    const enforced = await tx.ssoConnection.count({ where: { enabled: true, enforced: true } });
-    if (enforced > 0) return { ok: false, reason: 'sso_required', user: target };
+    if (await ssoEnforced(tx)) return { ok: false, reason: 'sso_required', user: target };
   }
 
   const mfaWasEnabled = target.mfaEnabledAt !== null;

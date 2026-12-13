@@ -500,8 +500,8 @@ Content-Type: application/json
 
 | Field      | Type           | Description                                                                                                                                |
 | ---------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `sso`      | boolean        | `true` when the email's domain belongs to an enabled SSO connection.                                                                       |
-| `enforced` | boolean        | `true` when password sign-in is turned off for non-admins in that workspace.                                                               |
+| `sso`      | boolean        | `true` when the email's domain is a **verified** domain of an enabled SSO connection. Pending domains answer `false`.                      |
+| `enforced` | boolean        | `true` when that connection has password sign-in turned off for non-admins.                                                                |
 | `startUrl` | string \| null | Navigate the browser here (full page, not `fetch`) to sign in. Add `&returnTo=/path` to come back to a page. `null` when `sso` is `false`. |
 
 The response only depends on the domain, never on whether the email is a user, so it reveals nothing about accounts.

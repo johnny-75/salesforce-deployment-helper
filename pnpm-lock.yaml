@@ -62,6 +62,12 @@ importers:
       '@sfdh/types':
         specifier: workspace:*
         version: link:../../packages/types
+      bullmq:
+        specifier: ^6.7.13
+        version: 6.7.13(ioredis@6.1.1)(pg@8.23.1)
+      ioredis:
+        specifier: ^6.1.1
+        version: 6.1.1
       openid-client:
         specifier: ^6.9.1
         version: 6.9.1

@@ -10,6 +10,10 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SignedXml } from 'xml-crypto';
 import { createApp } from '../app.factory.js';
+import {
+  DOMAIN_CHECK_QUEUE,
+  type MemoryDomainCheckQueue,
+} from '../sso-connections/domain-checks.js';
 import { DEV_USER_HEADER } from './authenticator.js';
 import { hashPassword } from './crypto.js';
 import { base32Decode, totpCode, totpStep } from './totp.js';
@@ -211,6 +215,16 @@ describe.skipIf(!appUrl || !ownerUrl)('sign-in, MFA, sessions and SSO', () => {
       body = {};
     }
     return { status: res.statusCode, body, headers: res.headers, cookies };
+  }
+
+  /** Stands in for the worker's DNS check (tested in the worker): marks a claim verified. */
+  async function markVerified(tenantId: string, domain: string): Promise<void> {
+    const { rowCount } = await owner.query(
+      `UPDATE sso_domains SET status = 'verified', verified_at = now()
+       WHERE tenant_id = $1 AND domain = $2`,
+      [tenantId, domain],
+    );
+    expect(rowCount).toBe(1);
   }
 
   const currentCode = (secret: string, offset = 0) =>
@@ -522,7 +536,18 @@ describe.skipIf(!appUrl || !ownerUrl)('sign-in, MFA, sessions and SSO', () => {
       expect(res.status).toBe(201);
       expect(res.body).toMatchObject({
         protocol: 'oidc',
-        domains: [oidcDomain],
+        domains: [
+          {
+            domain: oidcDomain,
+            status: 'pending',
+            txtRecord: {
+              name: `_sfdh-verification.${oidcDomain}`,
+              value: expect.stringMatching(/^sfdh-verification=[\w-]{43}$/),
+            },
+            verifiedAt: null,
+            warning: null,
+          },
+        ],
         oidc: {
           issuer: idp.issuer,
           hasClientSecret: true,
@@ -538,7 +563,78 @@ describe.skipIf(!appUrl || !ownerUrl)('sign-in, MFA, sessions and SSO', () => {
       expect(rows[0].oidc_client_secret).toMatch(/^v1\./);
     });
 
-    it('does not let another workspace claim the same domain', async () => {
+    it('ignores pending domains in sign-in discovery and SSO enforcement', async () => {
+      const discover = await call('POST', '/v1/auth/sso/discover', {
+        payload: { email: emails.oidcUser },
+      });
+      expect(discover.body).toEqual({ sso: false, enforced: false, startUrl: null });
+      await call('PATCH', `/v1/sso-connections/${oidcConnectionId}`, {
+        as: ids.admin,
+        payload: { enforced: true },
+      });
+      const dev = await call('POST', '/v1/auth/login', {
+        payload: { email: emails.dev, password: PASSWORD },
+      });
+      expect(dev.status).toBe(200);
+      await call('PATCH', `/v1/sso-connections/${oidcConnectionId}`, {
+        as: ids.admin,
+        payload: { enforced: false },
+      });
+    });
+
+    it('queues a DNS check when an admin asks to verify a domain', async () => {
+      const queue = app.get<MemoryDomainCheckQueue>(DOMAIN_CHECK_QUEUE);
+      const url = `/v1/sso-connections/${oidcConnectionId}/domains/${oidcDomain.toUpperCase()}/verify`;
+      expect((await call('POST', url, { as: ids.dev })).status).toBe(403);
+      const res = await call('POST', url, { as: ids.admin });
+      expect(res.status).toBe(202);
+      expect(res.body).toMatchObject({
+        check: 'queued',
+        domain: { domain: oidcDomain, status: 'pending' },
+      });
+      expect(queue.jobs.at(-1)).toMatchObject({
+        tenantId: tenantA,
+        requestedBy: { id: ids.admin, email: emails.admin },
+        requestId: expect.any(String),
+      });
+      const missing = await call(
+        'POST',
+        `/v1/sso-connections/${oidcConnectionId}/domains/other-${run}.test/verify`,
+        { as: ids.admin },
+      );
+      expect(missing.status).toBe(404);
+      const bad = await call('POST', `/v1/sso-connections/${oidcConnectionId}/domains/x/verify`, {
+        as: ids.admin,
+      });
+      expect(bad.status).toBe(400);
+    });
+
+    it('lets several workspaces hold pending claims, each with its own record', async () => {
+      const res = await call('POST', '/v1/sso-connections', {
+        as: ids.bAdmin,
+        payload: {
+          protocol: 'oidc',
+          name: 'Grab',
+          issuer: idp.issuer,
+          clientId: 'x',
+          clientSecret: 'y',
+          domains: [oidcDomain],
+        },
+      });
+      expect(res.status).toBe(201);
+      const [claimB] = res.body.domains as { status: string; txtRecord: { value: string } }[];
+      const listA = await call('GET', '/v1/sso-connections', { as: ids.admin });
+      const [connA] = listA.body.connections as { domains: { txtRecord: { value: string } }[] }[];
+      expect(claimB?.status).toBe('pending');
+      expect(claimB?.txtRecord.value).not.toBe(connA?.domains[0]?.txtRecord.value);
+      const removed = await call('DELETE', `/v1/sso-connections/${res.body.id as string}`, {
+        as: ids.bAdmin,
+      });
+      expect(removed.status).toBe(204);
+    });
+
+    it('does not let another workspace claim a verified domain', async () => {
+      await markVerified(tenantA, oidcDomain);
       const res = await call('POST', '/v1/sso-connections', {
         as: ids.bAdmin,
         payload: {
@@ -551,9 +647,50 @@ describe.skipIf(!appUrl || !ownerUrl)('sign-in, MFA, sessions and SSO', () => {
         },
       });
       expect(res.status).toBe(409);
+      expect(res.body.error).toMatchObject({ cause: expect.stringContaining('verified') });
       expect((await call('GET', '/v1/sso-connections', { as: ids.bAdmin })).body).toEqual({
         connections: [],
       });
+    });
+
+    it('keeps a domain verified when the domain list changes, and logs removed domains', async () => {
+      const extra = `extra-${run}.test`;
+      const added = await call('PATCH', `/v1/sso-connections/${oidcConnectionId}`, {
+        as: ids.admin,
+        payload: { domains: [oidcDomain, extra] },
+      });
+      expect(added.status).toBe(200);
+      expect(added.body.domains).toMatchObject([
+        { domain: extra, status: 'pending' },
+        { domain: oidcDomain, status: 'verified', verifiedAt: expect.any(String) },
+      ]);
+      const back = await call('PATCH', `/v1/sso-connections/${oidcConnectionId}`, {
+        as: ids.admin,
+        payload: { domains: [oidcDomain] },
+      });
+      expect(back.body.domains).toMatchObject([{ domain: oidcDomain, status: 'verified' }]);
+      const { rows } = await owner.query(
+        `SELECT target_label, metadata FROM audit_events
+         WHERE tenant_id = $1 AND action = 'sso_domain.removed'`,
+        [tenantA],
+      );
+      expect(rows).toEqual([{ target_label: extra, metadata: { reason: 'removed_by_admin' } }]);
+    });
+
+    it('refuses the same domain on two connections of one workspace', async () => {
+      const res = await call('POST', '/v1/sso-connections', {
+        as: ids.admin,
+        payload: {
+          protocol: 'oidc',
+          name: 'Second',
+          issuer: idp.issuer,
+          clientId: 'x',
+          clientSecret: 'y',
+          domains: [oidcDomain],
+        },
+      });
+      expect(res.status).toBe(409);
+      expect(res.body.error).toMatchObject({ cause: expect.stringContaining('this workspace') });
     });
 
     it('rejects fields of the other protocol and a bad certificate', async () => {
