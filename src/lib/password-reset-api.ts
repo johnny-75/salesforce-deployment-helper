@@ -2,7 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 import { apiGet, apiPost } from "./api-client";
 
-const userSchema = z.object({
+export const userSchema = z.object({
   id: z.string(),
   email: z.string(),
   name: z.string().nullable(),
@@ -10,6 +10,10 @@ const userSchema = z.object({
   status: z.enum(["invited", "active", "disabled"]),
   hasPassword: z.boolean(),
   mfaEnabled: z.boolean(),
+  invitedAt: z.string().nullable().optional(),
+  inviteExpiresAt: z.string().nullable().optional(),
+  lastLoginAt: z.string().nullable().optional(),
+  createdAt: z.string().optional(),
 });
 export const meQuery = queryOptions({
   queryKey: ["me"],

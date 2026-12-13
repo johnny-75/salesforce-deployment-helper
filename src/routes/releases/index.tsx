@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ApiErrorPanel } from "@/components/api-error-panel";
-import { AppHeader } from "@/components/app-header";
+import { CircleAlert, CircleCheck, Loader, Rocket } from "lucide-react";
+import { EmptyState, Page, Panel, StatCard, StatGrid } from "@/components/layout/page";
 import { SeverityBadge, StateBadge } from "@/components/releases/badges";
 import { formatDateTime, shortSha } from "@/components/releases/labels";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -13,6 +14,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { isInProgress } from "@/lib/release-report";
 import { releasesQuery } from "@/lib/releases-api";
 import type { Release } from "@/lib/types";
 
@@ -38,46 +40,65 @@ export const Route = createFileRoute("/releases/")({
 
 function ReleasesPage() {
   const releases = useQuery(releasesQuery);
+  const blocked = (releases.data ?? []).filter(
+    (release) => (release.findingCounts?.blocker ?? 0) > 0,
+  ).length;
   return (
-    <div className="min-h-screen">
-      <AppHeader />
-      <main className="mx-auto max-w-5xl px-4 py-10 sm:px-8">
-        <h1 className="text-3xl font-semibold">Releases</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Where each release stands and what its latest checks found.
-        </p>
-        <div className="mt-8">
-          {releases.isPending ? (
-            <div className="space-y-3" role="status" aria-label="Loading releases">
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
-            </div>
-          ) : releases.isError ? (
-            <ApiErrorPanel
-              error={releases.error}
-              onRetry={() => void releases.refetch()}
-              retrying={releases.isFetching}
-            />
-          ) : releases.data.length === 0 ? (
-            <div className="rounded-lg border border-dashed p-10 text-center">
-              <p className="font-medium">No releases yet</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Create a release from a branch to run its checks; it will show up here.
-              </p>
-            </div>
-          ) : (
-            <ReleaseTable releases={releases.data} />
-          )}
+    <Page
+      title="Releases"
+      description="Where each release stands and what its latest checks found."
+    >
+      {releases.isPending ? (
+        <div className="space-y-3" role="status" aria-label="Loading releases">
+          <Skeleton className="h-12 w-full" />
+          <Skeleton className="h-12 w-full" />
+          <Skeleton className="h-12 w-full" />
         </div>
-      </main>
-    </div>
+      ) : releases.isError ? (
+        <ApiErrorPanel
+          error={releases.error}
+          onRetry={() => void releases.refetch()}
+          retrying={releases.isFetching}
+        />
+      ) : releases.data.length === 0 ? (
+        <EmptyState title="No releases yet">
+          Create a release from a branch to run its checks; it will show up here.
+        </EmptyState>
+      ) : (
+        <>
+          <StatGrid>
+            <StatCard label="Releases" value={releases.data.length} icon={Rocket} />
+            <StatCard
+              label="Blocked"
+              value={blocked}
+              hint="Have unresolved blockers"
+              icon={CircleAlert}
+              tone={blocked > 0 ? "danger" : "default"}
+            />
+            <StatCard
+              label="In progress"
+              value={releases.data.filter((release) => isInProgress(release.state)).length}
+              hint="Checking, backing up or deploying"
+              icon={Loader}
+              tone="warning"
+            />
+            <StatCard
+              label="Deployed"
+              value={releases.data.filter((release) => release.state === "deployed").length}
+              icon={CircleCheck}
+              tone="success"
+            />
+          </StatGrid>
+          <ReleaseTable releases={releases.data} />
+        </>
+      )}
+    </Page>
   );
 }
 
 function ReleaseTable({ releases }: { releases: Release[] }) {
   return (
-    <div className="rounded-lg border">
+    <Panel flush aria-label="All releases">
       <Table>
         <TableHeader>
           <TableRow>
@@ -133,6 +154,6 @@ function ReleaseTable({ releases }: { releases: Release[] }) {
           ))}
         </TableBody>
       </Table>
-    </div>
+    </Panel>
   );
 }

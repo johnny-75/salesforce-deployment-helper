@@ -1,0 +1,40 @@
+import { z } from "zod";
+import { apiPatch, apiPost } from "./api-client";
+import { userSchema } from "./password-reset-api";
+
+export const roles = ["admin", "release_manager", "developer", "viewer"] as const;
+export type UserRole = (typeof roles)[number];
+export type WorkspaceUser = z.infer<typeof userSchema>;
+export const canManageUsers = (permissions: readonly string[]) =>
+  permissions.includes("users.manage");
+export const invitationSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .email()
+    .max(254)
+    .transform((email) => email.toLowerCase()),
+  role: z.enum(roles),
+});
+export const inviteUser = (input: z.input<typeof invitationSchema>) =>
+  apiPost(
+    "/api/v1/users/invitations",
+    z.object({
+      user: userSchema,
+      inviteUrl: z.string().url(),
+      expiresAt: z.string(),
+      email: z.enum(["queued", "not_queued"]),
+    }),
+    invitationSchema.parse(input),
+  );
+export const changeUserRole = (id: string, role: UserRole) =>
+  apiPatch(`/api/v1/users/${encodeURIComponent(id)}`, userSchema, {
+    role: z.enum(roles).parse(role),
+  });
+export const signOutUser = (id: string) =>
+  apiPost(
+    `/api/v1/users/${encodeURIComponent(id)}/sign-out`,
+    z.object({ revokedSessions: z.number().int().min(0) }),
+  );
+export const resetUserMfa = (id: string) =>
+  apiPost(`/api/v1/users/${encodeURIComponent(id)}/mfa/reset`, userSchema);

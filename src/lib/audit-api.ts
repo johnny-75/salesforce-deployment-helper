@@ -10,7 +10,7 @@ const auditEventSchema = z.object({
   action: z.string(),
   actionLabel: z.string(),
   actor: z.object({
-    type: z.enum(["user", "system", "api_token"]),
+    type: z.enum(["user", "system", "api_token", "operator"]),
     id: z.string().nullable(),
     email: z.string().nullable(),
   }),

@@ -1,159 +1,134 @@
 import { useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { KeyRound, X } from "lucide-react";
-import { AppHeader } from "@/components/app-header";
+import { MailPlus, ShieldAlert, UserCheck, Users, X } from "lucide-react";
+import { Page, Panel, StatCard, StatGrid } from "@/components/layout/page";
 import { ApiErrorPanel } from "@/components/api-error-panel";
+import { CopyField } from "@/components/auth/copy-field";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  canIssuePasswordReset,
-  issueResetLink,
-  meQuery,
-  usersQuery,
-} from "@/lib/password-reset-api";
+import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { InviteForm } from "@/components/users/invite-form";
+import { UserRow, type UserLink } from "@/components/users/user-row";
+import { meQuery, usersQuery } from "@/lib/password-reset-api";
+import { canManageUsers } from "@/lib/users-api";
 
 export const Route = createFileRoute("/users")({
   head: () => ({ meta: [{ title: "Users · Salesforce Prod Deployment Helper" }] }),
   component: UsersPage,
 });
-
 function UsersPage() {
   const me = useQuery(meQuery);
   const users = useQuery({ ...usersQuery, enabled: me.isSuccess });
-  const [link, setLink] = useState<Awaited<ReturnType<typeof issueResetLink>>>();
-  const [error, setError] = useState<unknown>();
-  const reset = useMutation({
-    mutationFn: issueResetLink,
-    gcTime: 0,
-    onSuccess: (value) => {
-      setLink(value);
-      reset.reset();
-    },
-    onError: (value) => {
-      setError(value);
-      reset.reset();
-    },
-  });
-  const queryError = me.error ?? users.error;
+  const [link, setLink] = useState<UserLink>();
   const permissions = me.data?.permissions ?? [];
+  const manage = canManageUsers(permissions);
+  const error = me.error ?? users.error;
+  const list = users.data?.users ?? [];
+  const noMfa = list.filter(
+    (user) => user.status === "active" && user.hasPassword && !user.mfaEnabled,
+  ).length;
   return (
-    <div className="min-h-screen">
-      <AppHeader />
-      <main className="mx-auto max-w-5xl px-4 py-10 sm:px-8">
-        <h1 className="text-3xl font-semibold">Users</h1>
-        {me.data && <p className="mt-2 text-muted-foreground">{me.data.tenant.name}</p>}
-        {queryError ? (
-          <div className="mt-6">
-            <ApiErrorPanel
-              error={queryError}
-              retrying={me.isFetching || users.isFetching}
-              onRetry={() => void (me.isError ? me.refetch() : users.refetch())}
+    <Page
+      title="Users"
+      description={
+        me.data
+          ? `Everyone with access to ${me.data.tenant.name}, their role and how they sign in.`
+          : undefined
+      }
+      actions={manage && <InviteForm onLink={setLink} />}
+    >
+      {error ? (
+        <ApiErrorPanel
+          error={error}
+          retrying={me.isFetching || users.isFetching}
+          onRetry={() => void (me.isError ? me.refetch() : users.refetch())}
+        />
+      ) : me.isPending || users.isPending ? (
+        <p role="status">Loading users…</p>
+      ) : (
+        <>
+          <StatGrid>
+            <StatCard label="Users" value={list.length} icon={Users} />
+            <StatCard
+              label="Active"
+              value={list.filter((user) => user.status === "active").length}
+              icon={UserCheck}
+              tone="success"
             />
-          </div>
-        ) : me.isPending || users.isPending ? (
-          <p role="status" className="mt-6">
-            Loading users…
-          </p>
-        ) : (
-          <>
-            {error != null && (
-              <div className="mt-6">
-                <ApiErrorPanel
-                  error={error}
-                  retrying={reset.isPending}
-                  onRetry={() => setError(undefined)}
-                />
+            <StatCard
+              label="Invited"
+              value={list.filter((user) => user.status === "invited").length}
+              hint="Waiting to accept"
+              icon={MailPlus}
+            />
+            <StatCard
+              label="Without MFA"
+              value={noMfa}
+              hint="Active password users"
+              icon={ShieldAlert}
+              tone={noMfa > 0 ? "warning" : "default"}
+            />
+          </StatGrid>
+          {link && (
+            <section
+              className="space-y-4 rounded-xl border border-primary/30 bg-accent/60 p-5"
+              aria-label={link.kind === "invitation" ? "Invitation link" : "Password reset link"}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="min-w-0 break-all font-semibold">
+                  {link.kind === "invitation" ? "Invitation" : "Password reset"} for {link.email}
+                </h2>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Dismiss link"
+                  onClick={() => setLink(undefined)}
+                >
+                  <X />
+                </Button>
               </div>
-            )}
-            {link && (
-              <section className="my-6 border-y py-5" aria-label="Password reset link">
-                <div className="flex items-center justify-between gap-3">
-                  <h2 className="font-semibold">Reset link for {link.user.email}</h2>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Dismiss reset link"
-                    onClick={() => setLink(undefined)}
-                  >
-                    <X />
-                  </Button>
-                </div>
-                <Label htmlFor="reset-link" className="mt-4 block">
-                  One-time reset link
-                </Label>
-                <Input
-                  id="reset-link"
-                  className="mt-2"
-                  readOnly
-                  value={link.resetUrl}
-                  onFocus={(e) => e.target.select()}
-                />
-                <p className="mt-2 text-sm text-muted-foreground">
-                  Share only with this user over a trusted channel. Expires{" "}
-                  {new Date(link.expiresAt).toLocaleString()}. Issuing another link cancels this
-                  one.
+              {link.kind === "invitation" && (
+                <p role="status" className="text-sm">
+                  {link.delivery === "queued"
+                    ? "The invitation email is queued for delivery."
+                    : "The email could not be queued. Share this link with the user over a trusted channel."}
                 </p>
-              </section>
-            )}
-            <div className="mt-6 rounded-lg border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>User</TableHead>
-                    <TableHead>Role</TableHead>
-                    <TableHead>Status</TableHead>
-                    {permissions.includes("users.manage") && <TableHead>Actions</TableHead>}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {users.data?.users.map((user) => (
-                    <TableRow key={user.id}>
-                      <TableCell>
-                        <p>{user.name ?? user.email}</p>
-                        {user.name && <p className="text-xs text-muted-foreground">{user.email}</p>}
-                      </TableCell>
-                      <TableCell>{user.role.replaceAll("_", " ")}</TableCell>
-                      <TableCell>{user.status}</TableCell>
-                      {permissions.includes("users.manage") && (
-                        <TableCell>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={
-                              !canIssuePasswordReset(permissions, user.status) || reset.isPending
-                            }
-                            onClick={() => {
-                              setLink(undefined);
-                              setError(undefined);
-                              reset.mutate(user.id);
-                            }}
-                          >
-                            <KeyRound />
-                            Reset password
-                          </Button>
-                        </TableCell>
-                      )}
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-            {users.data?.users.length === 0 && (
-              <p className="mt-6 text-muted-foreground">No users found.</p>
-            )}
-          </>
-        )}
-      </main>
-    </div>
+              )}
+              <CopyField
+                key={link.url}
+                label={
+                  link.kind === "invitation" ? "One-time invitation link" : "One-time reset link"
+                }
+                value={link.url}
+              />
+              <p className="text-sm text-muted-foreground">
+                This link cannot be shown again after you leave or dismiss it. Expires{" "}
+                {new Date(link.expiresAt).toLocaleString()}. Sending another link cancels this one.
+              </p>
+            </section>
+          )}
+          <Panel flush aria-label="All users">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>User</TableHead>
+                  <TableHead>Role</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>MFA</TableHead>
+                  <TableHead>Last sign-in</TableHead>
+                  {manage && <TableHead>Actions</TableHead>}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {users.data?.users.map((user) => (
+                  <UserRow key={user.id} user={user} permissions={permissions} onLink={setLink} />
+                ))}
+              </TableBody>
+            </Table>
+            {list.length === 0 && <p className="p-5 text-muted-foreground">No users found.</p>}
+          </Panel>
+        </>
+      )}
+    </Page>
   );
 }

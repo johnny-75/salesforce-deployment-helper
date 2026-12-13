@@ -1,6 +1,6 @@
 # Users endpoints
 
-List the people in a workspace, invite new people, change roles, sign people out, reset their MFA and issue password reset links. **Module:** [Users](/modules/users)
+List the people in a workspace, invite new people, change roles, sign people out, reset their MFA, issue password reset links, deactivate and reactivate people, and cancel invitations. **Module:** [Users](/modules/users)
 
 ## User object
 
@@ -28,7 +28,7 @@ Every endpoint on this page returns users in this shape. The invitation token an
 | `email`           | string                     | Lower-case email. Unique within the workspace.                                                                                          |
 | `name`            | string \| null             | Display name. `null` until the user finishes sign-up; show the email instead.                                                           |
 | `role`            | string                     | `admin`, `release_manager`, `developer` or `viewer`. See [Roles and permissions](/reference/rbac).                                      |
-| `status`          | string                     | `invited` (hasn't accepted yet), `active`, or `disabled`.                                                                               |
+| `status`          | string                     | `invited` (hasn't accepted yet), `active`, or `disabled` (deactivated by an admin; can't sign in).                                      |
 | `invitedAt`       | string (date-time) \| null | For invited users: when the user record last changed, which is normally when the latest invitation was sent. `null` for other statuses. |
 | `inviteExpiresAt` | string (date-time) \| null | When the latest invitation link expires. Only meaningful while `status` is `invited`.                                                   |
 | `lastLoginAt`     | string (date-time) \| null | Last successful sign-in (SSO, or email after the MFA code).                                                                             |
@@ -130,30 +130,33 @@ x-sfdh-user-id: 01970000-0000-7000-8000-00000000a001
     "name": null,
     "role": "developer",
     "status": "invited",
-    "invitedAt": "2026-12-12T07:33:30.329Z",
-    "inviteExpiresAt": "2026-12-19T07:33:30.311Z",
+    "invitedAt": "2026-12-13T08:26:26.503Z",
+    "inviteExpiresAt": "2026-12-20T08:26:26.436Z",
     "lastLoginAt": null,
     "hasPassword": false,
     "mfaEnabled": false,
     "createdAt": "2026-12-12T07:33:30.329Z"
   },
-  "inviteUrl": "http://localhost:8080/invite/6fpzDGbEoD_o9Ngdhq7tuKf08PZk7wjbe0x1hfe2bg4",
-  "expiresAt": "2026-12-19T07:33:30.311Z"
+  "inviteUrl": "http://localhost:8080/invite/2ouyDTaRM-TWAhHmY6aihIXW1rYQ79GE4FmasUFEhS4",
+  "expiresAt": "2026-12-20T08:26:26.436Z",
+  "email": "queued"
 }
 ```
 
-| Field       | Type               | Description                                                                                                    |
-| ----------- | ------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `user`      | object             | The invited [user](#user-object), with `status: "invited"`.                                                    |
-| `inviteUrl` | string (URL)       | The link to send to the person: `<APP_URL>/invite/<token>`. **Shown only once**: the server keeps only a hash. |
-| `expiresAt` | string (date-time) | When the link stops working, 7 days after sending. Same as `user.inviteExpiresAt`.                             |
+| Field       | Type               | Description                                                                                                                                                                                                                           |
+| ----------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `user`      | object             | The invited [user](#user-object), with `status: "invited"`.                                                                                                                                                                           |
+| `inviteUrl` | string (URL)       | The invitation link, `<APP_URL>/invite/<token>`. The same link is emailed to the person; keep this one as a fallback if the email doesn't arrive. **Shown only once**: the server keeps only a hash.                                  |
+| `expiresAt` | string (date-time) | When the link stops working, 7 days after sending. Same as `user.inviteExpiresAt`.                                                                                                                                                    |
+| `email`     | string             | `queued`: the worker emails the link, retrying for about 4 hours if the mail server is down. `not_queued`: the job queue wasn't reachable, so no email goes out; send `inviteUrl` to the person yourself, or invite them again later. |
 
 ### Behaviour
 
-- **New email:** creates the user with `status: "invited"`.
-- **Already invited:** replaces the old link with a new one and applies the new `role`. The old link stops working.
-- **Already active or disabled:** returns `409 conflict`.
+- **New email:** creates the user with `status: "invited"` and emails them the link.
+- **Already invited:** replaces the old link with a new one, applies the new `role` and sends a new email. The old link stops working, including in the earlier email; an email with the old link that hasn't been sent yet is dropped.
+- **Already active or disabled:** returns `409 conflict`. No email. For a disabled user the fix is to [reactivate them](#reactivate-a-user) instead.
 - **Member of another workspace:** creates a separate user in this workspace. The other workspace isn't affected or revealed.
+- **Email can't be queued, or finally fails to send:** the invitation still stands. A final failure is written to the [audit log](/modules/audit-log#what-is-recorded) as `user.invitation.email_failed`.
 
 ### Errors
 
@@ -161,7 +164,7 @@ x-sfdh-user-id: 01970000-0000-7000-8000-00000000a001
 | ------ | ----------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | 400    | `bad_request`     | Missing or invalid `email` or `role`              | `The request was not valid (email: must be a valid email address; role: must be one of admin, release_manager, developer, viewer).` |
 | 401    | `unauthenticated` | Not signed in                                     | `You are not signed in.`                                                                                                            |
-| 403    | `forbidden`       | The caller isn't an admin                         | `Your role (viewer) cannot invite users or change roles.`                                                                           |
+| 403    | `forbidden`       | The caller isn't an admin                         | `Your role (viewer) cannot invite, change or deactivate users.`                                                                     |
 | 409    | `conflict`        | The email is already an active or disabled member | `dev@acme.test is already a member of this workspace.`                                                                              |
 
 ## Change a user's role
@@ -219,7 +222,7 @@ The updated [user](#user-object).
 | ------ | ----------------- | ------------------------------------------ | ------------------------------------------------------------------------------ |
 | 400    | `bad_request`     | `id` isn't a UUID, or `role` is invalid    | `The request was not valid (must be a user ID).`                               |
 | 401    | `unauthenticated` | Not signed in                              | `You are not signed in.`                                                       |
-| 403    | `forbidden`       | The caller isn't an admin                  | `Your role (viewer) cannot invite users or change roles.`                      |
+| 403    | `forbidden`       | The caller isn't an admin                  | `Your role (viewer) cannot invite, change or deactivate users.`                |
 | 404    | `not_found`       | No such user in the caller's workspace     | `The user was not found.`                                                      |
 | 409    | `conflict`        | Demoting the workspace's only active admin | `This is the only active admin in the workspace, so their role cannot change.` |
 
@@ -265,7 +268,7 @@ The signed-out user's next request returns:
 }
 ```
 
-Admins can sign themselves out this way too. To stop someone signing back in, they must also be disabled (not built yet) or removed from the IdP.
+Admins can sign themselves out this way too. To stop someone signing back in, [deactivate them](#deactivate-a-user) instead.
 
 ### Errors
 
@@ -381,10 +384,196 @@ No body.
 
 ### Errors
 
-| Status | `code`         | When                                                        | Example `cause`                                                                                                              |
-| ------ | -------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| 400    | `bad_request`  | `id` isn't a UUID                                           | `The request was not valid (must be a user ID).`                                                                             |
-| 403    | `forbidden`    | The caller isn't an admin                                   | `Your role (developer) cannot invite users or change roles.`                                                                 |
-| 403    | `sso_required` | The workspace enforces SSO and the user isn't an admin      | `Your workspace requires single sign-on, so this user signs in through your identity provider and has no password to reset.` |
-| 404    | `not_found`    | No such user in the caller's workspace                      | `The user was not found.`                                                                                                    |
-| 409    | `conflict`     | The user is `invited` (send a new invitation) or `disabled` | `invited@acme.test is invited, so their password cannot be reset.`                                                           |
+| Status | `code`         | When                                                                           | Example `cause`                                                                                                              |
+| ------ | -------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| 400    | `bad_request`  | `id` isn't a UUID                                                              | `The request was not valid (must be a user ID).`                                                                             |
+| 403    | `forbidden`    | The caller isn't an admin                                                      | `Your role (developer) cannot invite, change or deactivate users.`                                                           |
+| 403    | `sso_required` | The workspace enforces SSO and the user isn't an admin                         | `Your workspace requires single sign-on, so this user signs in through your identity provider and has no password to reset.` |
+| 404    | `not_found`    | No such user in the caller's workspace                                         | `The user was not found.`                                                                                                    |
+| 409    | `conflict`     | The user is `invited` (send a new invitation) or `disabled` (reactivate first) | `invited@acme.test is invited, so their password cannot be reset.`                                                           |
+
+## Deactivate a user
+
+`POST /v1/users/{id}/deactivate` ends access for someone who has left. The user's status becomes `disabled`, every session ends (their next request gets `401`), and they can't sign in with a password, through SSO or with a password reset link. Any open reset link is cancelled for good.
+
+The user is not deleted. Their releases, approvals and audit history keep pointing at them, and they still show by name in the users list and in history.
+
+**Permission:** `users.manage` (admins only)
+
+### Request
+
+```http
+POST /v1/users/01970000-0000-7000-8000-00000000a0a3/deactivate
+Cookie: sfdh_session=…
+```
+
+| Parameter | In   | Type          | Required | Description                                                |
+| --------- | ---- | ------------- | -------- | ---------------------------------------------------------- |
+| `id`      | path | string (UUID) | Yes      | The user to deactivate. Must be in the caller's workspace. |
+
+No body.
+
+### Response: 200 OK
+
+The updated [user](#user-object), with `status: "disabled"`.
+
+```json
+{
+  "id": "01970000-0000-7000-8000-00000000a0a3",
+  "email": "dev@acme.test",
+  "name": "Dev Developer",
+  "role": "developer",
+  "status": "disabled",
+  "invitedAt": null,
+  "inviteExpiresAt": null,
+  "lastLoginAt": "2026-12-13T09:50:46.750Z",
+  "hasPassword": false,
+  "mfaEnabled": false,
+  "createdAt": "2026-12-13T09:50:46.750Z"
+}
+```
+
+The deactivated user's next request returns:
+
+```json
+{
+  "error": {
+    "code": "unauthenticated",
+    "cause": "Your account has been deactivated.",
+    "fix": "Ask an admin in your workspace to reactivate your account.",
+    "requestId": "5f050536-e58e-4b69-a1b4-3ea6e4e44ffb"
+  }
+}
+```
+
+### Behaviour
+
+- Deactivating a user who is already `disabled` changes nothing and returns `200`.
+- The workspace's **last active admin** can never be deactivated, not even by themselves. Make another user an admin first. The check locks the admin rows, so two admins deactivating each other at the same moment can't leave the workspace without an admin.
+- Admins can't deactivate **themselves**; another admin must do it.
+- An `invited` user has nothing to deactivate: [cancel the invitation](#cancel-an-invitation) instead.
+- Password sign-in for a deactivated user fails with the same `invalid_credentials` answer as a wrong password, so the response doesn't reveal the account exists. SSO sign-in is sent back to the login page with `error=account_disabled`.
+- Their password, authenticator app and recovery codes are kept, so reactivating restores them.
+
+### Errors
+
+| Status | `code`            | When                                              | Example `cause`                                                                                |
+| ------ | ----------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| 400    | `bad_request`     | `id` isn't a UUID                                 | `The request was not valid (must be a user ID).`                                               |
+| 401    | `unauthenticated` | Not signed in                                     | `You are not signed in.`                                                                       |
+| 403    | `forbidden`       | The caller isn't an admin                         | `Your role (developer) cannot invite, change or deactivate users.`                             |
+| 404    | `not_found`       | No such user in the caller's workspace            | `The user was not found.`                                                                      |
+| 409    | `conflict`        | The user is the workspace's only active admin     | `This is the only active admin in the workspace, so they cannot be deactivated.`               |
+| 409    | `conflict`        | The caller is deactivating themselves             | `You cannot deactivate your own account.`                                                      |
+| 409    | `conflict`        | The user is still `invited`                       | `jane.doe@acme.test has not accepted their invitation yet, so there is nothing to deactivate.` |
+| 409    | `conflict`        | Another admin changed the user at the same moment | `dev@acme.test was changed by someone else at the same time.`                                  |
+
+Sample `409` for the last admin:
+
+```json
+{
+  "error": {
+    "code": "conflict",
+    "cause": "This is the only active admin in the workspace, so they cannot be deactivated.",
+    "fix": "Make another user an admin first, then deactivate them.",
+    "requestId": "f7c35e1c-793b-4345-886b-73bc519db9c8"
+  }
+}
+```
+
+## Reactivate a user
+
+`POST /v1/users/{id}/reactivate` lets a deactivated user sign in again: with their existing password and authenticator app, or through SSO. Nothing about their sign-in methods changes. Sessions ended by deactivation stay ended, and a reset link cancelled by deactivation stays cancelled; if they have forgotten their password, [issue a new reset link](#issue-a-password-reset-link).
+
+**Permission:** `users.manage` (admins only)
+
+### Request
+
+```http
+POST /v1/users/01970000-0000-7000-8000-00000000a0a3/reactivate
+Cookie: sfdh_session=…
+```
+
+| Parameter | In   | Type          | Required | Description                                                |
+| --------- | ---- | ------------- | -------- | ---------------------------------------------------------- |
+| `id`      | path | string (UUID) | Yes      | The user to reactivate. Must be in the caller's workspace. |
+
+No body.
+
+### Response: 200 OK
+
+The updated [user](#user-object), with `status: "active"`.
+
+```json
+{
+  "id": "01970000-0000-7000-8000-00000000a0a3",
+  "email": "dev@acme.test",
+  "name": "Dev Developer",
+  "role": "developer",
+  "status": "active",
+  "invitedAt": null,
+  "inviteExpiresAt": null,
+  "lastLoginAt": "2026-12-13T09:50:46.750Z",
+  "hasPassword": false,
+  "mfaEnabled": false,
+  "createdAt": "2026-12-13T09:50:46.750Z"
+}
+```
+
+### Behaviour
+
+- Reactivating a user who is already `active` changes nothing and returns `200`.
+- The user keeps the role they had when deactivated.
+- An `invited` user can't be reactivated; send them a new invitation if their link has expired.
+
+### Errors
+
+| Status | `code`            | When                                              | Example `cause`                                                                                |
+| ------ | ----------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| 400    | `bad_request`     | `id` isn't a UUID                                 | `The request was not valid (must be a user ID).`                                               |
+| 401    | `unauthenticated` | Not signed in                                     | `You are not signed in.`                                                                       |
+| 403    | `forbidden`       | The caller isn't an admin                         | `Your role (developer) cannot invite, change or deactivate users.`                             |
+| 404    | `not_found`       | No such user in the caller's workspace            | `The user was not found.`                                                                      |
+| 409    | `conflict`        | The user is still `invited`                       | `jane.doe@acme.test has not accepted their invitation yet, so there is nothing to reactivate.` |
+| 409    | `conflict`        | Another admin changed the user at the same moment | `dev@acme.test was changed by someone else at the same time.`                                  |
+
+## Cancel an invitation
+
+`DELETE /v1/users/{id}/invitation` cancels an invitation that hasn't been accepted, for example one sent to the wrong address. The link stops working (opening it shows "This invitation link is not valid"), and the person disappears from the users list. Inviting the same email later works as a brand-new invitation, with a new user ID.
+
+Only `invited` users can be cancelled. Anyone who ever accepted stays in the workspace for good; [deactivate them](#deactivate-a-user) instead. The database enforces this too: the app can delete only rows that are still `invited`.
+
+**Permission:** `users.manage` (admins only)
+
+### Request
+
+```http
+DELETE /v1/users/01a26ecf-ea05-7128-b657-7068a29b1d16/invitation
+Cookie: sfdh_session=…
+```
+
+| Parameter | In   | Type          | Required | Description                                                                               |
+| --------- | ---- | ------------- | -------- | ----------------------------------------------------------------------------------------- |
+| `id`      | path | string (UUID) | Yes      | The invited user (`user.id` from the invite response). Must be in the caller's workspace. |
+
+No body.
+
+### Response: 204 No Content
+
+No body.
+
+### Behaviour
+
+- An invitation email still waiting in the queue is dropped, not sent.
+- The audit log keeps the cancelled invitation's email and role (`user.invitation.cancelled`).
+
+### Errors
+
+| Status | `code`            | When                                                   | Example `cause`                                                                   |
+| ------ | ----------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| 400    | `bad_request`     | `id` isn't a UUID                                      | `The request was not valid (must be a user ID).`                                  |
+| 401    | `unauthenticated` | Not signed in                                          | `You are not signed in.`                                                          |
+| 403    | `forbidden`       | The caller isn't an admin                              | `Your role (developer) cannot invite, change or deactivate users.`                |
+| 404    | `not_found`       | No such user in the caller's workspace                 | `The invitation was not found.`                                                   |
+| 409    | `conflict`        | The user has already accepted (`active` or `disabled`) | `dev@acme.test has already accepted their invitation, so it cannot be cancelled.` |
+| 409    | `conflict`        | The invitation was accepted at the same moment         | `jane.doe@acme.test was changed by someone else at the same time.`                |
