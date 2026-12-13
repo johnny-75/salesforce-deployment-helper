@@ -61,7 +61,8 @@ The worker's `OrgConnectionChecker` runs after every connect, and when an admin 
    FROM PermissionSetAssignment WHERE AssigneeId = '<connected user>'
    ```
 
-4. Saves the org name, the username, the org type (from `IsSandbox`, which wins over what was chosen at connect time) and the missing permissions. Status becomes `connected`.
+4. Reads `GET /services/data/`, the API versions the org's instance serves, and keeps the newest as `maxApiVersion`. [Projects](/modules/projects#api-versions) can't use a higher one. If the list can't be read, the check still passes and the previous value is kept.
+5. Saves the org name, the username, the org type (from `IsSandbox`, which wins over what was chosen at connect time), the newest API version and the missing permissions. Status becomes `connected`.
 
 **Permissions.** The connected user needs both permissions below, on their profile or any permission set or permission set group. Every user has one `PermissionSetAssignment` for their profile (`IsOwnedByProfile`) and one per permission set or group, so one query covers all of them. Modify All Data counts as Modify Metadata.
 
@@ -213,5 +214,5 @@ Run them with `pnpm --filter @sfdh/api test`, `pnpm --filter @sfdh/sf-client tes
 - **Disconnecting and health checks** come with connection health: revoking the token in Salesforce, removing the row, and a scheduled re-check that warns before a token stops working.
 - **Orgs that block uninstalled connected apps** need a Salesforce admin of that org to install (or pre-authorize) the app first, or the approval fails with `salesforce_refused` / `salesforce_access_refused`.
 - **One connected app per deployment.** Customers can't bring their own connected app yet.
-- **Org type** is taken from Salesforce after the first check. A project refusing a sandbox as its production org (and the other way round) comes with projects.
+- **Org type** is taken from Salesforce after the first check. [Projects](/modules/projects) refuse a sandbox as their production org, and a production org as a validation sandbox.
 - **Government Cloud and other Salesforce clouds** (`*.salesforce.mil`, `*.sfcrmproducts.cn`) aren't accepted as hosts yet.

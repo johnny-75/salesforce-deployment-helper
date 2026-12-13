@@ -124,6 +124,10 @@ One row per person per tenant. The same email can exist in several tenants, for 
 
 `git_installations` holds each GitHub App installation (one workspace per installation, unique across workspaces), `repo_connections` the repositories each can read (disabled, never deleted), and `git_install_flows` the installations in progress. No GitHub token is stored anywhere. The app role can't delete an installation or repository or change their workspace or GitHub IDs; the repository's foreign key to its installation includes `tenant_id`. `auth_find_git_install_flow_tenant(state)` (the callback) and `webhook_find_git_installation(provider, id)` (verified webhooks) are the only cross-tenant lookups. See [GitHub repository connections](/modules/github-repositories#data).
 
+#### Project tables
+
+`projects` holds each project (name unique per workspace on `lower(name)`; `policy` is typed JSON with a schema version), `project_validation_orgs` its validation sandboxes in order, and `project_drafts` the New project wizard's progress (owned by one user, expires 24 hours after the last change). The foreign keys from a project to its repository and orgs include `tenant_id`, so a project can only point at its own workspace's connections. The app role can't delete projects or change their workspace. `org_oauth_flows` and `git_install_flows` carry the wizard's `project_draft_id`; `org_connections.max_api_version` is written by the worker's org check. See [Projects](/modules/projects#data).
+
 #### Operator tables
 
 `operators`, `operator_sessions` and `operator_audit_events` belong to the [operator console](/modules/operator-console#data). They have no `tenant_id`: operators are our staff, outside every workspace. The app role can't insert into `operators` (only `sfdh-db create-operator`, as the owner, can), and `operator_audit_events` is append-only like `audit_events`.

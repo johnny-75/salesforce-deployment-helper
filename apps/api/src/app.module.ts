@@ -7,6 +7,7 @@ import { GitConnectionsModule } from './git-connections/git-connections.module.j
 import { HealthController } from './health.controller.js';
 import { OperatorModule } from './operator/operator.module.js';
 import { OrgConnectionsModule } from './org-connections/org-connections.module.js';
+import { ProjectsModule } from './projects/projects.module.js';
 import { SsoConnectionsModule } from './sso-connections/sso-connections.module.js';
 import { UsersModule } from './users/users.module.js';
 
@@ -20,6 +21,7 @@ import { UsersModule } from './users/users.module.js';
     SsoConnectionsModule,
     OrgConnectionsModule,
     GitConnectionsModule,
+    ProjectsModule,
     OperatorModule,
   ],
   controllers: [HealthController],

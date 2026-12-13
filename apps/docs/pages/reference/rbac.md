@@ -16,6 +16,7 @@ Each user has one role per workspace. The API enforces these permissions on ever
 | Permission           | Admin | Release manager | Developer | Viewer | Allows                                                                    | Feature                  |
 | -------------------- | :---: | :-------------: | :-------: | :----: | ------------------------------------------------------------------------- | ------------------------ |
 | `connections.manage` |   ✓   |                 |           |        | Connect and disconnect Salesforce orgs and repos                          | Org and repo connections |
+| `projects.manage`    |   ✓   |        ✓        |           |        | Create projects (the New project wizard) and change their settings        | Projects                 |
 | `releases.create`    |   ✓   |        ✓        |     ✓     |        | Create and edit releases                                                  | Releases                 |
 | `checks.run`         |   ✓   |        ✓        |     ✓     |        | Start check runs                                                          | Drift detection          |
 | `blockers.override`  |   ✓   |        ✓        |           |        | Override a blocker, with a reason                                         | Blocker overrides        |

@@ -36,6 +36,7 @@ Every endpoint returns orgs in this shape. The refresh token is never returned. 
   },
   "lastError": null,
   "lastCheckedAt": "2026-12-13T15:35:29.306Z",
+  "maxApiVersion": "64.0",
   "connectedById": "1094a9ee-9329-4cdd-bc4f-d88df6a1f262",
   "connectedAt": "2026-12-13T15:35:29.297Z",
   "createdAt": "2026-12-13T15:35:29.297Z",
@@ -43,27 +44,28 @@ Every endpoint returns orgs in this shape. The refresh token is never returned. 
 }
 ```
 
-| Field                           | Type                       | Description                                                                                                                             |
-| ------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                            | string (UUID)              | Connection ID.                                                                                                                          |
-| `orgId`                         | string                     | 18-character Salesforce org ID (`00D…`).                                                                                                |
-| `orgType`                       | string                     | `production` or `sandbox`. Chosen when connecting; the first check sets it from Salesforce (`Organization.IsSandbox`).                  |
-| `orgName`                       | string \| null             | The org's name in Salesforce. `null` until the first check.                                                                             |
-| `instanceUrl`                   | string (URL)               | The org's API host.                                                                                                                     |
-| `loginUrl`                      | string (URL)               | The OAuth host it was connected through: `https://login.salesforce.com`, `https://test.salesforce.com` or a My Domain.                  |
-| `username`                      | string \| null             | The connected (integration) user's Salesforce username. `null` until the first check, and after reconnecting as another user.           |
-| `salesforceUserId`              | string                     | 18-character ID of the connected user (`005…`).                                                                                         |
-| `status`                        | string                     | `checking` (the worker hasn't finished checking yet), `connected` (the worker signed in and read the org) or `error` (see `lastError`). |
-| `missingPermissions`            | array                      | Required permissions the user has on neither their profile nor any permission set. Empty when all are there.                            |
-| `missingPermissions.permission` | string                     | The `PermissionSet` field: `PermissionsModifyMetadata` or `PermissionsViewSetup`.                                                       |
-| `missingPermissions.label`      | string                     | The permission's name in Salesforce Setup.                                                                                              |
-| `warning`                       | object \| null             | Set when the org is `connected` but permissions are missing. `code` is `permissions_missing`; `cause` and `fix` are safe to show.       |
-| `lastError`                     | object \| null             | Set when `status` is `error`: `{ code, cause, fix }`. Codes are listed in [Checking an org](/modules/salesforce-orgs#checking-an-org).  |
-| `lastCheckedAt`                 | string (date-time) \| null | When the worker last finished a check. `null` before the first.                                                                         |
-| `connectedById`                 | string (UUID) \| null      | The user who connected (or last reconnected) the org.                                                                                   |
-| `connectedAt`                   | string (date-time)         | When it was connected or last reconnected.                                                                                              |
-| `createdAt`                     | string (date-time)         | When the org was first connected.                                                                                                       |
-| `updatedAt`                     | string (date-time)         | When the row last changed.                                                                                                              |
+| Field                           | Type                       | Description                                                                                                                              |
+| ------------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                            | string (UUID)              | Connection ID.                                                                                                                           |
+| `orgId`                         | string                     | 18-character Salesforce org ID (`00D…`).                                                                                                 |
+| `orgType`                       | string                     | `production` or `sandbox`. Chosen when connecting; the first check sets it from Salesforce (`Organization.IsSandbox`).                   |
+| `orgName`                       | string \| null             | The org's name in Salesforce. `null` until the first check.                                                                              |
+| `instanceUrl`                   | string (URL)               | The org's API host.                                                                                                                      |
+| `loginUrl`                      | string (URL)               | The OAuth host it was connected through: `https://login.salesforce.com`, `https://test.salesforce.com` or a My Domain.                   |
+| `username`                      | string \| null             | The connected (integration) user's Salesforce username. `null` until the first check, and after reconnecting as another user.            |
+| `salesforceUserId`              | string                     | 18-character ID of the connected user (`005…`).                                                                                          |
+| `status`                        | string                     | `checking` (the worker hasn't finished checking yet), `connected` (the worker signed in and read the org) or `error` (see `lastError`).  |
+| `missingPermissions`            | array                      | Required permissions the user has on neither their profile nor any permission set. Empty when all are there.                             |
+| `missingPermissions.permission` | string                     | The `PermissionSet` field: `PermissionsModifyMetadata` or `PermissionsViewSetup`.                                                        |
+| `missingPermissions.label`      | string                     | The permission's name in Salesforce Setup.                                                                                               |
+| `warning`                       | object \| null             | Set when the org is `connected` but permissions are missing. `code` is `permissions_missing`; `cause` and `fix` are safe to show.        |
+| `lastError`                     | object \| null             | Set when `status` is `error`: `{ code, cause, fix }`. Codes are listed in [Checking an org](/modules/salesforce-orgs#checking-an-org).   |
+| `lastCheckedAt`                 | string (date-time) \| null | When the worker last finished a check. `null` before the first.                                                                          |
+| `maxApiVersion`                 | string \| null             | Newest API version the org supports, e.g. `64.0`, read by each check. `null` until a check has read it. Projects can't use a higher one. |
+| `connectedById`                 | string (UUID) \| null      | The user who connected (or last reconnected) the org.                                                                                    |
+| `connectedAt`                   | string (date-time)         | When it was connected or last reconnected.                                                                                               |
+| `createdAt`                     | string (date-time)         | When the org was first connected.                                                                                                        |
+| `updatedAt`                     | string (date-time)         | When the row last changed.                                                                                                               |
 
 ## List connected orgs
 
@@ -110,11 +112,12 @@ curl -X POST https://staging.felizen.com/api/v1/org-connections/oauth/start \
   -d '{ "orgType": "sandbox", "returnTo": "/settings/orgs" }'
 ```
 
-| Field      | Type   | Required | Description                                                                                                                                                                 |
-| ---------- | ------ | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `orgType`  | string | Yes      | `production` (signs in at login.salesforce.com) or `sandbox` (test.salesforce.com).                                                                                         |
-| `myDomain` | string | No       | The org's My Domain login host, for orgs that block the standard login hosts, e.g. `acme.my.salesforce.com` or `acme--uat.sandbox.my.salesforce.com`. Must match `orgType`. |
-| `returnTo` | string | No       | Web app path to come back to, e.g. `/projects/new?step=org`. Default `/settings/orgs`. Anything that isn't a plain path in the app becomes the default.                     |
+| Field            | Type          | Required | Description                                                                                                                                                                                                                                                                                                                                                                |
+| ---------------- | ------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `orgType`        | string        | Yes      | `production` (signs in at login.salesforce.com) or `sandbox` (test.salesforce.com).                                                                                                                                                                                                                                                                                        |
+| `myDomain`       | string        | No       | The org's My Domain login host, for orgs that block the standard login hosts, e.g. `acme.my.salesforce.com` or `acme--uat.sandbox.my.salesforce.com`. Must match `orgType`.                                                                                                                                                                                                |
+| `returnTo`       | string        | No       | Web app path to come back to. Default `/settings/orgs`. Anything that isn't a plain path in the app becomes the default. Ignored when `projectDraftId` is sent.                                                                                                                                                                                                            |
+| `projectDraftId` | string (UUID) | No       | Connecting from the [New project wizard](/modules/projects#connecting-an-org-or-installing-the-app-from-the-wizard): the caller's own open draft. The new org is selected in it (a production org as the production org, a sandbox added to the validation sandboxes), a failure is saved as its `lastError`, and the browser returns to `/projects/new/{projectDraftId}`. |
 
 **200**
 
@@ -137,13 +140,14 @@ Cache-Control: no-store
 
 **Errors**
 
-| Status | `code`                      | When                                                                       |
-| ------ | --------------------------- | -------------------------------------------------------------------------- |
-| 400    | `bad_request`               | `orgType` missing or not `production` / `sandbox`.                         |
-| 400    | `my_domain_invalid`         | `myDomain` isn't a `*.my.salesforce.com` host.                             |
-| 400    | `my_domain_type_mismatch`   | `myDomain` is a sandbox host for a production org, or the other way round. |
-| 403    | `forbidden`                 | The role lacks `connections.manage`.                                       |
-| 503    | `salesforce_not_configured` | The server has no `SALESFORCE_CLIENT_ID`.                                  |
+| Status | `code`                      | When                                                                                    |
+| ------ | --------------------------- | --------------------------------------------------------------------------------------- |
+| 400    | `bad_request`               | `orgType` missing or not `production` / `sandbox`.                                      |
+| 400    | `my_domain_invalid`         | `myDomain` isn't a `*.my.salesforce.com` host.                                          |
+| 400    | `my_domain_type_mismatch`   | `myDomain` is a sandbox host for a production org, or the other way round.              |
+| 403    | `forbidden`                 | The role lacks `connections.manage`.                                                    |
+| 404    | `project_draft_not_found`   | `projectDraftId` isn't the caller's own open draft (expired, finished, someone else's). |
+| 503    | `salesforce_not_configured` | The server has no `SALESFORCE_CLIENT_ID`.                                               |
 
 ```json
 {
@@ -180,7 +184,7 @@ Register `API_PUBLIC_URL` + `/v1/org-connections/oauth/callback` as the callback
 | `error`             | Set by Salesforce instead of `code` when the user denies or it refuses. |
 | `error_description` | Salesforce's text for `error`.                                          |
 
-It always answers `302` to the web app, on the `returnTo` page from the start (default `/settings/orgs`), and clears the `sfdh_org_connect_flow` cookie.
+It always answers `302` to the web app, on the `returnTo` page from the start (default `/settings/orgs`; `/projects/new/{projectDraftId}` from the wizard), and clears the `sfdh_org_connect_flow` cookie. An approval that took longer than 10 minutes in the same browser also returns there, with `org_connect_flow_invalid`. If the wizard expired while the user was in Salesforce, the org is still connected and the browser goes to `/settings/orgs`.
 
 **Connected.** The new (or reconnected) org's ID; the worker is checking it.
 
@@ -191,7 +195,7 @@ It always answers `302` to the web app, on the `returnTo` page from the start (d
 **Failed.** `error`, `cause` and `fix`, to show on the page. Other query parameters of `returnTo` are kept.
 
 ```text
-302 Location: https://staging.felizen.com/projects/new?step=org&error=access_denied&cause=The+connection+was+not+approved+in+Salesforce.&fix=Click+Connect+org+again+and+choose+Allow+on+the+Salesforce+page.
+302 Location: https://staging.felizen.com/projects/new/01a27050-0af5-72ab-8c44-fed4418de83d?error=access_denied&cause=The+connection+was+not+approved+in+Salesforce.&fix=Click+Connect+org+again+and+choose+Allow+on+the+Salesforce+page.
 ```
 
 ### Callback errors

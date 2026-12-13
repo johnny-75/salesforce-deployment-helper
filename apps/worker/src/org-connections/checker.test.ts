@@ -30,6 +30,10 @@ interface FakeOrg {
 /** A session whose connection answers the org check's three queries from `org`. */
 function sessionFor(org: FakeOrg): OrgSession {
   const connection = {
+    request: async (path: string) => {
+      if (path !== '/services/data/') throw new Error(`unexpected request ${path}`);
+      return [{ version: '61.0' }, { version: '62.0' }];
+    },
     query: async (soql: string) => {
       if (soql.includes('FROM Organization')) {
         return {
@@ -153,6 +157,7 @@ describe.skipIf(!appUrl || !ownerUrl)('org connection checks', () => {
       username: 'sfdh-integration@acme.com',
       org_type: 'production',
       missing_permissions: ['PermissionsModifyMetadata'],
+      max_api_version: '62.0',
       last_error: null,
     });
     expect((await row(conn.id)).last_checked_at).toBeInstanceOf(Date);

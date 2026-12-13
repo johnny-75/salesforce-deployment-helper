@@ -200,6 +200,10 @@ In the web app, repositories are listed under **Settings → Repositories** (`/s
 
 Run them with `pnpm --filter @sfdh/api test`, `pnpm --filter @sfdh/git-client test` and `pnpm --filter @sfdh/worker test`.
 
+### From the New project wizard
+
+The [New project wizard](/modules/projects#connecting-an-org-or-installing-the-app-from-the-wizard) starts the installation with its draft's ID (`projectDraftId`) instead of `returnTo`. The callback then returns to the wizard, and the draft waits for the installation's repositories; once the sync has listed them, the only one is selected. A failed installation is saved on the draft, so the wizard shows the cause and fix even if the user comes back later.
+
 ## Limitations and next steps
 
 - **GitLab and Bitbucket** come after the MVP, behind the same `GitProvider` interface in `packages/git-client`.

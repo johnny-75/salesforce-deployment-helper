@@ -64,6 +64,8 @@ model Tenant {
   gitInstallations GitInstallation[]
   repoConnections  RepoConnection[]
   gitInstallFlows  GitInstallFlow[]
+  projects         Project[]
+  projectDrafts    ProjectDraft[]
 
   @@map("tenants")
 }
@@ -107,6 +109,7 @@ model User {
   recoveryCodes   MfaRecoveryCode[]
   orgOAuthFlows   OrgOAuthFlow[]
   gitInstallFlows GitInstallFlow[]
+  projectDrafts   ProjectDraft[]
 
   @@unique([tenantId, email])
   @@index([email])
@@ -488,39 +491,47 @@ model OrgConnection {
   /// The last check's problem: { code, cause, fix }. Null when the last check passed.
   lastError            Json?               @map("last_error")
   lastCheckedAt        DateTime?           @map("last_checked_at") @db.Timestamptz(3)
+  /// Newest Metadata API version the org supports (e.g. "62.0"), read by the worker's check.
+  maxApiVersion        String?             @map("max_api_version")
   connectedById        String?             @map("connected_by_id") @db.Uuid
   connectedAt          DateTime            @default(now()) @map("connected_at") @db.Timestamptz(3)
   createdAt            DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant       Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  refreshToken VaultSecret @relation(fields: [refreshTokenSecretId], references: [id], onDelete: Restrict)
+  tenant             Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  refreshToken       VaultSecret            @relation(fields: [refreshTokenSecretId], references: [id], onDelete: Restrict)
+  prodForProjects    Project[]
+  validationProjects ProjectValidationOrg[]
 
   @@unique([tenantId, sfOrgId])
   @@unique([refreshTokenSecretId])
+  @@unique([id, tenantId])
   @@map("org_connections")
 }
 
 /// A Salesforce OAuth approval in progress (10 minutes). Its ID is the OAuth `state`; consumed once
 /// by the callback.
 model OrgOAuthFlow {
-  id           String   @id @default(uuid(7)) @db.Uuid
-  tenantId     String   @map("tenant_id") @db.Uuid
+  id             String   @id @default(uuid(7)) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
   /// Who started it; the callback acts as this user.
-  userId       String   @map("user_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
   /// SHA-256 of the browser-binding cookie, so a flow started in one browser cannot finish in another.
-  bindingHash  String   @map("binding_hash")
+  bindingHash    String   @map("binding_hash")
   /// PKCE code verifier, sent with the authorization code.
-  codeVerifier String   @map("code_verifier")
-  orgType      OrgType  @map("org_type")
-  loginUrl     String   @map("login_url")
+  codeVerifier   String   @map("code_verifier")
+  orgType        OrgType  @map("org_type")
+  loginUrl       String   @map("login_url")
   /// Path in the web app to return to.
-  returnTo     String   @map("return_to")
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  expiresAt    DateTime @map("expires_at") @db.Timestamptz(3)
+  returnTo       String   @map("return_to")
+  /// Started from the New project wizard: the draft that gets the new org, or the failure.
+  projectDraftId String?  @map("project_draft_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt      DateTime @map("expires_at") @db.Timestamptz(3)
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectDraft ProjectDraft? @relation(fields: [projectDraftId], references: [id], onDelete: SetNull)
 
   @@index([tenantId])
   @@map("org_oauth_flows")
@@ -582,8 +593,9 @@ model GitInstallation {
   createdAt           DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant       Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  repositories RepoConnection[]
+  tenant        Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  repositories  RepoConnection[]
+  projectDrafts ProjectDraft[]
 
   /// Across workspaces: an installation cannot be connected to two workspaces.
   @@unique([provider, externalId])
@@ -616,8 +628,10 @@ model RepoConnection {
   tenant       Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   /// Includes tenant_id, so a repository can only belong to an installation of its own workspace.
   installation GitInstallation @relation(fields: [installationId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  projects     Project[]
 
   @@unique([installationId, externalId])
+  @@unique([id, tenantId])
   @@index([tenantId])
   @@map("repo_connections")
 }
@@ -625,20 +639,116 @@ model RepoConnection {
 /// A GitHub App installation in progress (10 minutes). Its ID is the `state` passed through GitHub;
 /// consumed once by the callback.
 model GitInstallFlow {
-  id          String   @id @default(uuid(7)) @db.Uuid
-  tenantId    String   @map("tenant_id") @db.Uuid
+  id             String   @id @default(uuid(7)) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
   /// Who started it; the callback acts as this user.
-  userId      String   @map("user_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
   /// SHA-256 of the browser-binding cookie, so a flow started in one browser cannot finish in another.
-  bindingHash String   @map("binding_hash")
+  bindingHash    String   @map("binding_hash")
   /// Path in the web app to return to.
-  returnTo    String   @map("return_to")
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  expiresAt   DateTime @map("expires_at") @db.Timestamptz(3)
+  returnTo       String   @map("return_to")
+  /// Started from the New project wizard: the draft that gets the new repository, or the failure.
+  projectDraftId String?  @map("project_draft_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt      DateTime @map("expires_at") @db.Timestamptz(3)
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectDraft ProjectDraft? @relation(fields: [projectDraftId], references: [id], onDelete: SetNull)
 
   @@index([tenantId])
   @@map("git_install_flows")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Projects: a repository tied to a production org, the sandboxes releases are validated in, and
+// the settings every release of the project follows.
+// ---------------------------------------------------------------------------------------------
+
+enum DeployMode {
+  /// Mode A: the app runs checks, a release manager approves, the app backs up and deploys.
+  self_deploy
+  /// Mode B: CI calls the API or CLI; failed checks fail the job; CI deploys and reports back.
+  ci_gate
+  both
+
+  @@map("deploy_mode")
+}
+
+/// A project. Orgs and repositories are workspace-wide connections several projects may share.
+model Project {
+  id                   String     @id @default(uuid(7)) @db.Uuid
+  tenantId             String     @map("tenant_id") @db.Uuid
+  /// Unique within the workspace, ignoring case (index in the migration).
+  name                 String
+  repoConnectionId     String     @map("repo_connection_id") @db.Uuid
+  /// Branches releases are cut from, e.g. "release/*". `*` matches any characters except `/`.
+  releaseBranchPattern String     @map("release_branch_pattern")
+  prodOrgConnectionId  String     @map("prod_org_connection_id") @db.Uuid
+  /// Metadata API version, e.g. "62.0". Null: the newest the production org supports.
+  apiVersion           String?    @map("api_version")
+  mode                 DeployMode
+  /// Typed JSON with a schema version: { version: 1, defaultTestLevel, overrideRoles }.
+  policy               Json
+  createdById          String?    @map("created_by_id") @db.Uuid
+  createdAt            DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant         Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  /// Tenant-scoped foreign keys: a project can only point at its own workspace's connections.
+  repoConnection RepoConnection         @relation(fields: [repoConnectionId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  prodOrg        OrgConnection          @relation(fields: [prodOrgConnectionId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  validationOrgs ProjectValidationOrg[]
+
+  @@unique([id, tenantId])
+  @@index([tenantId])
+  @@index([prodOrgConnectionId])
+  @@map("projects")
+}
+
+/// A sandbox a project validates releases in. Ordered: the first is the default.
+model ProjectValidationOrg {
+  tenantId        String @map("tenant_id") @db.Uuid
+  projectId       String @map("project_id") @db.Uuid
+  orgConnectionId String @map("org_connection_id") @db.Uuid
+  position        Int
+
+  project Project       @relation(fields: [projectId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  org     OrgConnection @relation(fields: [orgConnectionId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@id([projectId, orgConnectionId])
+  @@unique([projectId, position])
+  @@index([orgConnectionId])
+  @@index([tenantId])
+  @@map("project_validation_orgs")
+}
+
+/// The New project wizard's progress, kept on the server so connecting an org or installing the
+/// GitHub App can leave and come back without form data in URLs. Owned by one user; expires 24
+/// hours after the last change. Finishing the wizard creates the project and deletes the draft.
+model ProjectDraft {
+  id                     String   @id @default(uuid(7)) @db.Uuid
+  tenantId               String   @map("tenant_id") @db.Uuid
+  userId                 String   @map("user_id") @db.Uuid
+  /// name, repository, production_org, validation_orgs or settings.
+  step                   String
+  /// What has been entered so far (see ProjectDraftData in the API). References are re-checked on finish.
+  data                   Json     @default("{}")
+  /// Installed from the wizard: its repositories are listed first, and one is picked once synced.
+  awaitingInstallationId String?  @map("awaiting_installation_id") @db.Uuid
+  /// Why the last connect or install from the wizard failed: { code, cause, fix }.
+  lastError              Json?    @map("last_error")
+  createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  expiresAt              DateTime @map("expires_at") @db.Timestamptz(3)
+
+  tenant               Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user                 User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  awaitingInstallation GitInstallation? @relation(fields: [awaitingInstallationId], references: [id], onDelete: SetNull)
+  orgOAuthFlows        OrgOAuthFlow[]
+  gitInstallFlows      GitInstallFlow[]
+
+  @@index([tenantId])
+  @@index([userId])
+  @@map("project_drafts")
 }

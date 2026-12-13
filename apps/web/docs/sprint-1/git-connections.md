@@ -194,9 +194,10 @@ curl -X POST https://staging.felizen.com/api/v1/git-installations/github/start \
   -d '{ "returnTo": "/settings/repositories" }'
 ```
 
-| Field      | Type   | Required | Description                                                                                                                                                      |
-| ---------- | ------ | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `returnTo` | string | No       | Web app path to come back to, e.g. `/projects/new?step=repo`. Default `/settings/repositories`. Anything that isn't a plain path in the app becomes the default. |
+| Field            | Type          | Required | Description                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ---------------- | ------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `returnTo`       | string        | No       | Web app path to come back to. Default `/settings/repositories`. Anything that isn't a plain path in the app becomes the default. Ignored when `projectDraftId` is sent.                                                                                                                                                                                                                                                                 |
+| `projectDraftId` | string (UUID) | No       | Installing from the [New project wizard](/modules/projects#connecting-an-org-or-installing-the-app-from-the-wizard): the caller's own open draft. The draft waits for the installation's repositories (`awaitingInstallation`) and selects the only one once synced; a failure is saved as its `lastError`; the browser returns to `/projects/new/{projectDraftId}`. `404 project_draft_not_found` if it isn't the caller's open draft. |
 
 **200**
 
@@ -238,7 +239,7 @@ Set `API_PUBLIC_URL` + `/v1/git-installations/github/callback` as the GitHub App
 | `setup_action`    | `install` or `update`.                                                               |
 | `error`           | Set by GitHub when the user doesn't authorize.                                       |
 
-It always answers `302` to the web app, on the `returnTo` page from the start (default `/settings/repositories`), and clears the `sfdh_git_install_flow` cookie.
+It always answers `302` to the web app, on the `returnTo` page from the start (default `/settings/repositories`; `/projects/new/{projectDraftId}` from the wizard), and clears the `sfdh_git_install_flow` cookie. An installation that took longer than 10 minutes in the same browser also returns there, with `git_install_flow_invalid`.
 
 **Installed.** The installation's ID; the worker is listing its repositories.
 

@@ -39,6 +39,7 @@ The API logs a warning at start-up whenever the header is trusted. The Docker im
 | Permission           | Admin | Release manager | Developer | Viewer |
 | -------------------- | :---: | :-------------: | :-------: | :----: |
 | `connections.manage` |   ✓   |                 |           |        |
+| `projects.manage`    |   ✓   |        ✓        |           |        |
 | `releases.create`    |   ✓   |        ✓        |     ✓     |        |
 | `checks.run`         |   ✓   |        ✓        |     ✓     |        |
 | `blockers.override`  |   ✓   |        ✓        |           |        |
@@ -86,6 +87,6 @@ Users sign in through SSO or email + MFA; the header is ignored. See [Sign-in, M
 
 ## Testing
 
-- `packages/types/src/permissions.test.ts`: every role × permission pair (40 cases) against the matrix in the Security design.
+- `packages/types/src/permissions.test.ts`: every role × permission pair (44 cases) against the matrix in the Security design.
 - `apps/api/src/tenant-isolation.test.ts`: every endpoint × every role, plus unauthenticated, unknown, malformed and invited users.
 - `apps/api/src/auth/auth.test.ts`: sessions, the MFA step, idle timeout, forced sign-out and the origin check.
