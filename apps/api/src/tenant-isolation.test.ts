@@ -6,6 +6,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app.factory.js';
 import { DEV_USER_HEADER } from './auth/authenticator.js';
+import { EMAIL_QUEUE_TOKEN, type MemoryEmailQueue } from './email/email-queue.js';
 
 const appUrl = process.env.DATABASE_URL;
 const ownerUrl = process.env.MIGRATE_DATABASE_URL;
@@ -194,7 +195,37 @@ describe.skipIf(!appUrl || !ownerUrl)('API tenant isolation and RBAC', () => {
       expect(res.body).toMatchObject({
         user: { email: 'new.person@tenant-a.test', role: 'developer', status: 'invited' },
         inviteUrl: expect.stringMatching(/^https:\/\/app\.test\/invite\/[\w-]{43}$/),
+        email: 'queued',
       });
+      // The worker sends the email; the job carries the same token as the returned link.
+      const queue = app.get<MemoryEmailQueue>(EMAIL_QUEUE_TOKEN);
+      const token = String(res.body.inviteUrl).split('/invite/')[1];
+      expect(queue.jobs.at(-1)).toEqual({
+        template: 'invitation',
+        tenantId: a.tenantId,
+        userId: (res.body.user as { id: string }).id,
+        token,
+        requestId: expect.any(String),
+      });
+    });
+
+    it('still invites, and returns the link, when the email cannot be queued', async () => {
+      const queue = app.get<MemoryEmailQueue>(EMAIL_QUEUE_TOKEN);
+      queue.failing = true;
+      try {
+        const res = await call(a.users.admin, 'POST', '/v1/users/invitations', {
+          email: 'no-email@tenant-a.test',
+          role: 'viewer',
+        });
+        expect(res.status).toBe(201);
+        expect(res.body).toMatchObject({
+          user: { email: 'no-email@tenant-a.test', status: 'invited' },
+          inviteUrl: expect.stringMatching(/\/invite\/[\w-]{43}$/),
+          email: 'not_queued',
+        });
+      } finally {
+        queue.failing = false;
+      }
     });
 
     it('re-inviting replaces the previous link', async () => {
@@ -208,6 +239,9 @@ describe.skipIf(!appUrl || !ownerUrl)('API tenant isolation and RBAC', () => {
       });
       expect(second.status).toBe(201);
       expect(second.body.inviteUrl).not.toBe(first.body.inviteUrl);
+      // A new email goes out with the new link.
+      const queue = app.get<MemoryEmailQueue>(EMAIL_QUEUE_TOKEN);
+      expect(queue.jobs.at(-1)?.token).toBe(String(second.body.inviteUrl).split('/invite/')[1]);
       expect(second.body.user).toMatchObject({ id: a.users.invited, role: 'developer' });
     });
 

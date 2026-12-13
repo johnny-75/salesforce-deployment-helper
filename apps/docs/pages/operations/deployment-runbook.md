@@ -85,6 +85,27 @@ The worker copies each day's audit log to a bucket with Object Lock at 00:15 UTC
    ```
    Expect `Chain intact: N day(s) checked.` Anything else lists the broken days: treat it as a security incident.
 
+## One-time step: sending email
+
+The worker sends email (invitations first) over SMTP through Hostinger, from the mailbox `no-reply@felizen.com`. Do these steps once, **before merging** the release that adds email: the worker won't start without `SMTP_PASSWORD`, and the deploy stops at a missing variable.
+
+1. **Create the mailbox.** In Hostinger hPanel → **Emails**, create `no-reply@felizen.com` (or open it if it exists) and set a long random password (`openssl rand -base64 24`).
+2. **Add it to the server.** In `/opt/sfdh/.env`:
+   ```bash
+   SMTP_PASSWORD=<the mailbox password>
+   ```
+   The other settings default to Hostinger (`smtp.hostinger.com`, port 465 with TLS, `no-reply@felizen.com`). See [Environment variables](/reference/environment#server-settings).
+3. **Publish the sender DNS records** for `felizen.com`, so the emails don't land in spam. `felizen.com` already receives mail elsewhere (MX at hostedemail.com): **keep that MX** and don't add a second SPF record.
+   | Record                                                                     | Name                                                              | Value                                                                                                            |
+   | -------------------------------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+   | TXT (SPF, replace the existing one)                                        | `felizen.com`                                                     | `v=spf1 include:_spf.hostedemail.com include:_spf.mail.hostinger.com ~all`                                       |
+   | TXT or CNAME (DKIM)                                                        | as shown in hPanel → **Emails** → **Email authentication (DKIM)** | as shown there                                                                                                   |
+   | TXT (DMARC)                                                                | `_dmarc.felizen.com`                                              | `v=DMARC1; p=none; rua=mailto:<a mailbox you read>` (move to `p=quarantine` once reports show SPF and DKIM pass) |
+   | If a DMARC record already exists, keep it rather than adding a second one. |
+4. **Check after the deploy.** `dc logs worker | grep "email:"` shows `email: sending through smtp.hostinger.com:465 as …`. Invite yourself to a test workspace; the email arrives within a minute and its headers (in Gmail: **Show original**) show `SPF: PASS`, `DKIM: PASS` and `DMARC: PASS`.
+
+Hostinger limits how many emails one mailbox sends per day. If invitations ever come close to that, move to a bulk provider (for example Amazon SES): only the `SMTP_*` settings change.
+
 ## Deploy
 
 ### Automatic, on merge to `main`
@@ -134,6 +155,7 @@ Run these within 15 minutes. If any check fails, roll back.
 7. **The docs load.** Open `https://staging.felizen.com/docs/` and check the release notes show the feature you just shipped.
 8. **The audit export is scheduled.** `dc logs worker | grep "audit export"` shows `audit export scheduled daily at 00:15 UTC`, not `audit export is off`.
    **SSO domain checks are running.** `dc logs worker | grep "sso domain"` shows `sso domain verification: listening for checks, re-checking hourly`.
+   **Email is on.** `dc logs worker | grep "email:"` shows `email: sending through smtp.hostinger.com:465 …`, and no `ALERT email_sending_limit` lines.
 9. **The logs are clean.** `dc logs --since 15m api worker | grep -iE "error|unhandled"` shows no new errors.
 10. **There's enough memory.** In `docker stats --no-stream`, api stays under 384 MB and worker under 1 GB.
 11. **Record the deploy.** Post the SHA, the time and the results in the team channel.
@@ -150,6 +172,15 @@ The release that adds domain verification makes every existing SSO email domain 
 2. **Check.** `POST https://staging.felizen.com/api/v1/auth/sso/discover` with an email at one of those domains returns `"sso": true`.
 
 Locally, the same command is `pnpm --filter @sfdh/db exec tsx --env-file=../../.env src/cli.ts grandfather-sso-domains --staging`.
+
+## When invitation emails don't arrive
+
+The invitation itself always works: the admin can copy the link from the invite response and send it themselves. Then find out why the email didn't go:
+
+1. **Did the worker try?** `dc logs --since 24h worker | grep "invitation email"`. Each attempt logs `sent`, `failed, will retry: <reason>` or `failed, giving up: <reason>`. Links are never logged. Failed emails are retried 8 times over about 4 hours.
+2. **Was it the daily limit?** `dc logs --since 24h worker | grep "ALERT email_sending_limit"`. Hostinger refused mail because the mailbox's daily sending limit was reached. Emails go out again once the limit resets, if their retries haven't run out; tell the admins to send the links themselves until then, and plan the move to a bulk provider (see [sending email](#one-time-step-sending-email)).
+3. **Other reasons.** `EAUTH`: `SMTP_PASSWORD` is wrong or the mailbox password changed; update `.env` and run `dc up -d worker`. `ECONNECTION` / `ETIMEDOUT`: Hostinger SMTP is unreachable from the server. A `550` naming the recipient: the address doesn't exist; ask the admin to check it.
+4. **In the app.** A final failure is in the workspace's audit log as `user.invitation.email_failed`, with the reason. Sending the invitation again sends a new email.
 
 ## When the only admin forgets their password
 

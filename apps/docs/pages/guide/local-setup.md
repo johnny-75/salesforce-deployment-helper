@@ -23,7 +23,7 @@ Install pnpm with `npm install -g pnpm@10` if you don't have it.
    ```bash
    cp .env.example .env
    ```
-3. **Start Postgres, Redis and S3.**
+3. **Start Postgres, Redis, S3 and Mailpit.** Mailpit catches every email the worker sends, so nothing leaves your machine.
    ```bash
    docker compose up -d
    ```
@@ -40,11 +40,12 @@ Install pnpm with `npm install -g pnpm@10` if you don't have it.
    pnpm dev
    ```
 
-| App     | URL                         |
-| ------- | --------------------------- |
-| API     | http://localhost:3000       |
-| Web app | http://localhost:8080       |
-| Docs    | http://localhost:5175/docs/ |
+| App     | URL                                 |
+| ------- | ----------------------------------- |
+| API     | http://localhost:3000               |
+| Web app | http://localhost:8080               |
+| Docs    | http://localhost:5175/docs/         |
+| Mailpit | http://localhost:8025 (email inbox) |
 
 ## Try the API
 
