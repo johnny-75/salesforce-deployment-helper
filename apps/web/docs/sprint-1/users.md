@@ -130,30 +130,33 @@ x-sfdh-user-id: 01970000-0000-7000-8000-00000000a001
     "name": null,
     "role": "developer",
     "status": "invited",
-    "invitedAt": "2026-12-12T07:33:30.329Z",
-    "inviteExpiresAt": "2026-12-19T07:33:30.311Z",
+    "invitedAt": "2026-12-13T08:26:26.503Z",
+    "inviteExpiresAt": "2026-12-20T08:26:26.436Z",
     "lastLoginAt": null,
     "hasPassword": false,
     "mfaEnabled": false,
     "createdAt": "2026-12-12T07:33:30.329Z"
   },
-  "inviteUrl": "http://localhost:8080/invite/6fpzDGbEoD_o9Ngdhq7tuKf08PZk7wjbe0x1hfe2bg4",
-  "expiresAt": "2026-12-19T07:33:30.311Z"
+  "inviteUrl": "http://localhost:8080/invite/2ouyDTaRM-TWAhHmY6aihIXW1rYQ79GE4FmasUFEhS4",
+  "expiresAt": "2026-12-20T08:26:26.436Z",
+  "email": "queued"
 }
 ```
 
-| Field       | Type               | Description                                                                                                    |
-| ----------- | ------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `user`      | object             | The invited [user](#user-object), with `status: "invited"`.                                                    |
-| `inviteUrl` | string (URL)       | The link to send to the person: `<APP_URL>/invite/<token>`. **Shown only once**: the server keeps only a hash. |
-| `expiresAt` | string (date-time) | When the link stops working, 7 days after sending. Same as `user.inviteExpiresAt`.                             |
+| Field       | Type               | Description                                                                                                                                                                                                                           |
+| ----------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `user`      | object             | The invited [user](#user-object), with `status: "invited"`.                                                                                                                                                                           |
+| `inviteUrl` | string (URL)       | The invitation link, `<APP_URL>/invite/<token>`. The same link is emailed to the person; keep this one as a fallback if the email doesn't arrive. **Shown only once**: the server keeps only a hash.                                  |
+| `expiresAt` | string (date-time) | When the link stops working, 7 days after sending. Same as `user.inviteExpiresAt`.                                                                                                                                                    |
+| `email`     | string             | `queued`: the worker emails the link, retrying for about 4 hours if the mail server is down. `not_queued`: the job queue wasn't reachable, so no email goes out; send `inviteUrl` to the person yourself, or invite them again later. |
 
 ### Behaviour
 
-- **New email:** creates the user with `status: "invited"`.
-- **Already invited:** replaces the old link with a new one and applies the new `role`. The old link stops working.
-- **Already active or disabled:** returns `409 conflict`.
+- **New email:** creates the user with `status: "invited"` and emails them the link.
+- **Already invited:** replaces the old link with a new one, applies the new `role` and sends a new email. The old link stops working, including in the earlier email; an email with the old link that hasn't been sent yet is dropped.
+- **Already active or disabled:** returns `409 conflict`. No email.
 - **Member of another workspace:** creates a separate user in this workspace. The other workspace isn't affected or revealed.
+- **Email can't be queued, or finally fails to send:** the invitation still stands. A final failure is written to the [audit log](/modules/audit-log#what-is-recorded) as `user.invitation.email_failed`.
 
 ### Errors
 
