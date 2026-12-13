@@ -226,6 +226,7 @@ Run these within 15 minutes. If any check fails, roll back.
 8. **The audit export is scheduled.** `dc logs worker | grep "audit export"` shows `audit export scheduled daily at 00:15 UTC`, not `audit export is off`.
    **SSO domain checks are running.** `dc logs worker | grep "sso domain"` shows `sso domain verification: listening for checks, re-checking hourly`.
    **Email is on.** `dc logs worker | grep "email:"` shows `email: sending through smtp.hostinger.com:465 …`, and no `ALERT email_sending_limit` lines.
+   **Org API versions are known.** After the release that added projects, open **Settings → Salesforce orgs** in each workspace you look after and click **Check again** on every org once, or ask its admins to. The check records the newest API version the org supports; until then a project on that org can't choose an API version (`api_version_unknown`) and uses the newest one only once it is known.
 9. **The logs are clean.** `dc logs --since 15m api worker | grep -iE "error|unhandled"` shows no new errors.
 10. **There's enough memory.** In `docker stats --no-stream`, api stays under 384 MB and worker under 1 GB.
 11. **Record the deploy.** Post the SHA, the time and the results in the team channel.

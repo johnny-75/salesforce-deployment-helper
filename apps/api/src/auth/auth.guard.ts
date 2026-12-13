@@ -15,6 +15,7 @@ import { type AuthRequest, requestContext } from './principal.js';
 
 const PERMISSION_LABELS: Record<Permission, string> = {
   'connections.manage': 'manage org and repo connections',
+  'projects.manage': 'create projects and change their settings',
   'releases.create': 'create releases',
   'checks.run': 'run checks',
   'blockers.override': 'override blockers',

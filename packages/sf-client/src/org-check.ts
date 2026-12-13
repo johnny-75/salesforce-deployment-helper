@@ -101,3 +101,35 @@ export async function checkOrgAccess(client: SoqlClient, userId: string): Promis
     missingPermissions: missing,
   };
 }
+
+/** The one thing reading API versions needs: a GET on a REST path. */
+export interface RestClient {
+  request(path: string): PromiseLike<unknown>;
+}
+
+/**
+ * The newest API version the org supports (e.g. "62.0"), from `GET /services/data/`, which lists
+ * every version the org's instance serves. Null when the list cannot be read; that never fails a
+ * check, the version is simply unknown until the next one.
+ */
+export async function latestApiVersion(client: RestClient): Promise<string | null> {
+  let versions: unknown;
+  try {
+    versions = await client.request('/services/data/');
+  } catch {
+    return null;
+  }
+  return newestVersion(versions);
+}
+
+export function newestVersion(versions: unknown): string | null {
+  if (!Array.isArray(versions)) return null;
+  let newest: number | null = null;
+  for (const entry of versions) {
+    const version = (entry as { version?: unknown } | null)?.version;
+    if (typeof version !== 'string' || !/^[0-9]{2,3}\.0$/.test(version)) continue;
+    const n = Number.parseFloat(version);
+    if (newest === null || n > newest) newest = n;
+  }
+  return newest === null ? null : `${newest}.0`;
+}

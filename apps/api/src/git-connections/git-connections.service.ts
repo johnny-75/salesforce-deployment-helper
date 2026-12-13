@@ -35,6 +35,12 @@ import {
 } from '../auth/github-app.js';
 import type { Principal } from '../auth/principal.js';
 import { AppError } from '../errors/app-error.js';
+import {
+  awaitInstallation,
+  projectWizardPath,
+  recordDraftFailure,
+  requireOpenDraft,
+} from '../projects/wizard-link.js';
 import type { ListRepoConnectionsInput, StartGitInstallInput } from './git-connections.schemas.js';
 import { GIT_SYNC_QUEUE, type GitSyncQueue } from './sync-queue.js';
 
@@ -265,8 +271,12 @@ export class GitConnectionsService {
     const binding = randomToken();
     const now = Date.now();
     const expiresAt = new Date(now + GIT_INSTALL_FLOW_TTL_MS);
-    const returnTo = safeReturnTo(input.returnTo ?? DEFAULT_GIT_RETURN_TO);
+    const draftId = input.projectDraftId;
+    const returnTo = safeReturnTo(
+      draftId ? projectWizardPath(draftId) : (input.returnTo ?? DEFAULT_GIT_RETURN_TO),
+    );
     const flowId = await this.db.withTenant(principal.tenantId, async (tx) => {
+      if (draftId) await requireOpenDraft(tx, principal.userId, draftId);
       // Housekeeping: installations nobody finished.
       await tx.gitInstallFlow.deleteMany({ where: { expiresAt: { lt: new Date(now) } } });
       const flow = await tx.gitInstallFlow.create({
@@ -275,6 +285,7 @@ export class GitConnectionsService {
           userId: principal.userId,
           bindingHash: sha256(binding),
           returnTo: returnTo === '/' ? DEFAULT_GIT_RETURN_TO : returnTo,
+          projectDraftId: draftId ?? null,
           expiresAt,
         },
       });
@@ -313,6 +324,11 @@ export class GitConnectionsService {
       return this.errorRedirect(DEFAULT_GIT_RETURN_TO, flowInvalid());
     }
     const { tenantId, flow } = taken;
+    if (taken.expired) {
+      // This browser's own installation, too late: back to where it started, saying so.
+      await this.noteDraftFailure(tenantId, flow, flowInvalid());
+      return this.errorRedirect(flow.returnTo, flowInvalid());
+    }
     const user = await this.db.withTenant(tenantId, (tx) =>
       tx.user.findUnique({ where: { id: flow.userId } }),
     );
@@ -350,6 +366,14 @@ export class GitConnectionsService {
       const actor = { type: 'user' as const, id: user.id, email: user.email };
       const row = await this.saveInstallation(tenantId, verified, actor, request);
       await this.queueSync(tenantId, row.id, actor, request.requestId);
+      if (flow.projectDraftId) {
+        const draftId = flow.projectDraftId;
+        const waiting = await this.db.withTenant(tenantId, (tx) =>
+          awaitInstallation(tx, flow.userId, draftId, row.id),
+        );
+        // The wizard expired meanwhile: the app is installed; show it where repositories are listed.
+        if (!waiting) return this.appUrl(DEFAULT_GIT_RETURN_TO, { gitInstallationId: row.id });
+      }
       return this.appUrl(flow.returnTo, { gitInstallationId: row.id });
     } catch (err) {
       if (!(err instanceof GitConnectError)) throw err;
@@ -360,6 +384,7 @@ export class GitConnectionsService {
         metadata: { reason: err.code, provider: 'github', installationId: installationId || null },
         request,
       });
+      await this.noteDraftFailure(tenantId, flow, err);
       return this.errorRedirect(flow.returnTo, err);
     }
   }
@@ -414,7 +439,10 @@ export class GitConnectionsService {
     }
   }
 
-  /** Deletes the flow (so it is used once) and checks it belongs to this browser and is fresh. */
+  /**
+   * Deletes the flow (so it is used once) and checks it belongs to this browser. A flow of this
+   * browser that has expired comes back marked, so the user returns to where they started.
+   */
   private async consumeFlow(state: string | undefined, binding: string | undefined) {
     if (!state || !binding) return null;
     const tenantId = await this.db.findGitInstallFlowTenantId(state);
@@ -423,11 +451,19 @@ export class GitConnectionsService {
     const flow = await this.db
       .withTenant(tenantId, (tx) => tx.gitInstallFlow.delete({ where: { id: state } }))
       .catch(() => null);
-    if (!flow) return null;
-    if (flow.expiresAt.getTime() <= Date.now() || flow.bindingHash !== sha256(binding)) {
-      return null;
-    }
-    return { tenantId, flow };
+    if (!flow || flow.bindingHash !== sha256(binding)) return null;
+    return { tenantId, flow, expired: flow.expiresAt.getTime() <= Date.now() };
+  }
+
+  /** Started from the New project wizard: it shows the failure when the user is back. */
+  private async noteDraftFailure(
+    tenantId: string,
+    flow: { userId: string; projectDraftId: string | null },
+    err: GitConnectError,
+  ): Promise<void> {
+    const draftId = flow.projectDraftId;
+    if (!draftId) return;
+    await this.db.withTenant(tenantId, (tx) => recordDraftFailure(tx, flow.userId, draftId, err));
   }
 
   /**

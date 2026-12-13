@@ -6,6 +6,11 @@ export const gitInstallationIdSchema = z.uuid({ message: 'must be a Git installa
 export const startGitInstallSchema = z.object({
   /** Web app path to come back to after installing on GitHub. Unsafe values become the default. */
   returnTo: z.string().max(1000).optional(),
+  /**
+   * Installing from the New project wizard: the draft waits for the installation's repositories
+   * and the browser returns to the wizard.
+   */
+  projectDraftId: z.uuid({ message: 'must be a project draft ID' }).optional(),
 });
 
 export type StartGitInstallInput = z.infer<typeof startGitInstallSchema>;

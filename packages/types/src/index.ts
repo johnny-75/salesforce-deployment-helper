@@ -42,6 +42,7 @@ export type CheckRunResult = 'pass' | 'fail';
  */
 export const PERMISSIONS = [
   'connections.manage',
+  'projects.manage',
   'releases.create',
   'checks.run',
   'blockers.override',
@@ -57,6 +58,7 @@ export type Permission = (typeof PERMISSIONS)[number];
 export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
   admin: PERMISSIONS,
   release_manager: [
+    'projects.manage',
     'releases.create',
     'checks.run',
     'blockers.override',
@@ -82,3 +84,4 @@ export * from './sso-domains.js';
 export * from './email.js';
 export * from './org-connections.js';
 export * from './git-connections.js';
+export * from './projects.js';

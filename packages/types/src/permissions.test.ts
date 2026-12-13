@@ -5,6 +5,7 @@ import { PERMISSIONS, ROLES, can, type Permission, type Role } from './index.js'
 // security decision: update the design doc first.
 const MATRIX: Record<Permission, Record<Role, boolean>> = {
   'connections.manage': { admin: true, release_manager: false, developer: false, viewer: false },
+  'projects.manage': { admin: true, release_manager: true, developer: false, viewer: false },
   'releases.create': { admin: true, release_manager: true, developer: true, viewer: false },
   'checks.run': { admin: true, release_manager: true, developer: true, viewer: false },
   'blockers.override': { admin: true, release_manager: true, developer: false, viewer: false },

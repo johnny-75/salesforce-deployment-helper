@@ -511,4 +511,94 @@ describe.skipIf(!appUrl || !ownerUrl)('Salesforce org connections', () => {
     const list = await call(users.adminB, 'GET', '/v1/org-connections');
     expect(list.body.connections).toEqual([]);
   });
+
+  describe('from the New project wizard', () => {
+    async function wizard(as = users.admin): Promise<string> {
+      const res = await call(as, 'POST', '/v1/project-drafts', { name: 'Wizard project' });
+      expect(res.status).toBe(201);
+      return String(res.body.id);
+    }
+
+    async function draftOf(id: string, as = users.admin) {
+      const res = await call(as, 'GET', `/v1/project-drafts/${id}`);
+      expect(res.status).toBe(200);
+      return res.body as {
+        values: { prodOrgConnectionId: string | null; validationOrgConnectionIds: string[] };
+        lastError: { code: string; cause: string; fix: string } | null;
+      };
+    }
+
+    it('returns to the wizard with the new org selected, by org type (acceptance)', async () => {
+      const draftId = await wizard();
+      const prod = await connect(
+        users.admin,
+        {},
+        { orgType: 'production', projectDraftId: draftId },
+      );
+      expect(prod.location.pathname).toBe(`/projects/new/${draftId}`);
+      const prodId = prod.location.searchParams.get('orgConnectionId');
+      expect(prodId).toMatch(/^[0-9a-f-]{36}$/);
+      // Only the draft ID travelled: nothing entered in the wizard is in the URLs.
+      expect(prod.url.toString()).not.toContain('Wizard');
+      expect((await draftOf(draftId)).values.prodOrgConnectionId).toBe(prodId);
+
+      const sandbox = await connect(
+        users.admin,
+        {},
+        { orgType: 'sandbox', projectDraftId: draftId },
+      );
+      const sandboxId = sandbox.location.searchParams.get('orgConnectionId');
+      const after = await draftOf(draftId);
+      expect(after.values).toMatchObject({
+        prodOrgConnectionId: prodId,
+        validationOrgConnectionIds: [sandboxId],
+      });
+    });
+
+    it('shows why when the approval is cancelled, on return and when coming back later (acceptance)', async () => {
+      const draftId = await wizard();
+      const s = await start(users.admin, { orgType: 'production', projectDraftId: draftId });
+      const { location } = await callback(
+        {
+          error: 'access_denied',
+          error_description: 'end-user denied authorization',
+          state: s.state,
+        },
+        s.binding,
+      );
+      expect(location.pathname).toBe(`/projects/new/${draftId}`);
+      expect(location.searchParams.get('error')).toBe('access_denied');
+      const back = await draftOf(draftId);
+      expect(back.lastError).toEqual({
+        code: 'access_denied',
+        cause: 'The connection was not approved in Salesforce.',
+        fix: expect.stringContaining('Allow'),
+      });
+      expect(back.values.prodOrgConnectionId).toBeNull();
+    });
+
+    it('sends an approval that took too long back to the wizard, saying so', async () => {
+      const draftId = await wizard();
+      const s = await start(users.admin, { orgType: 'production', projectDraftId: draftId });
+      await owner.query(
+        `UPDATE org_oauth_flows SET expires_at = now() - interval '1 second' WHERE id = $1`,
+        [s.state],
+      );
+      const a = approve(s.url);
+      const { location } = await callback({ code: a.code, state: s.state }, s.binding);
+      expect(location.pathname).toBe(`/projects/new/${draftId}`);
+      expect(location.searchParams.get('error')).toBe('org_connect_flow_invalid');
+      expect((await draftOf(draftId)).lastError?.code).toBe('org_connect_flow_invalid');
+    });
+
+    it('refuses a wizard that is not the user’s own', async () => {
+      const others = await wizard(users.adminB);
+      const res = await call(users.admin, 'POST', '/v1/org-connections/oauth/start', {
+        orgType: 'production',
+        projectDraftId: others,
+      });
+      expect(res.status).toBe(404);
+      expect(res.body.error).toMatchObject({ code: 'project_draft_not_found' });
+    });
+  });
 });

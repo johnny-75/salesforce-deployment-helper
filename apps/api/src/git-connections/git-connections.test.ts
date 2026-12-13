@@ -604,4 +604,73 @@ describe.skipIf(!appUrl || !ownerUrl)('GitHub App installations and repositories
     expect(dump).not.toMatch(/gh[usr]_[A-Za-z0-9]{20,}/);
     for (const token of gh.revoked) expect(dump).not.toContain(token);
   });
+
+  describe('from the New project wizard', () => {
+    async function wizard(as = users.admin): Promise<string> {
+      const res = await call(as, 'POST', '/v1/project-drafts', {});
+      expect(res.status).toBe(201);
+      return String(res.body.id);
+    }
+
+    it('returns to the wizard and selects the repository once the sync has listed it (acceptance)', async () => {
+      const draftId = await wizard();
+      const installation = newInstallation();
+      const s = await start(users.admin, { projectDraftId: draftId });
+      const location = await callback(
+        {
+          code: githubUser('octocat', installation),
+          installation_id: String(installation.id),
+          setup_action: 'install',
+          state: s.state,
+        },
+        s.binding,
+      );
+      expect(location.pathname).toBe(`/projects/new/${draftId}`);
+      const id = location.searchParams.get('gitInstallationId') ?? '';
+      const waiting = await call(users.admin, 'GET', `/v1/project-drafts/${draftId}`);
+      expect(waiting.body).toMatchObject({
+        awaitingInstallation: { id, accountLogin: installation.account.login, synced: false },
+        values: { repoConnectionId: null },
+        lastError: null,
+      });
+
+      // The worker's sync lists the one repository chosen on GitHub.
+      await addRepos(tenantA, id, [`${installation.account.login}/force-app`]);
+      await owner.query(
+        `UPDATE git_installations SET last_synced_at = now() + interval '1 second' WHERE id = $1`,
+        [id],
+      );
+      const [repo] = await repos(users.admin, `?gitInstallationId=${id}`);
+      const picked = await call(users.admin, 'GET', `/v1/project-drafts/${draftId}`);
+      expect(picked.body).toMatchObject({
+        awaitingInstallation: null,
+        values: { repoConnectionId: repo?.id },
+      });
+    });
+
+    it('shows why the installation failed when the user is back in the wizard (acceptance)', async () => {
+      const draftId = await wizard();
+      const installation = newInstallation();
+      const s = await start(users.admin, { projectDraftId: draftId });
+      const location = await callback(
+        { installation_id: String(installation.id), setup_action: 'install', state: s.state },
+        s.binding,
+      );
+      expect(location.pathname).toBe(`/projects/new/${draftId}`);
+      expect(location.searchParams.get('error')).toBe('github_authorization_missing');
+      const back = await call(users.admin, 'GET', `/v1/project-drafts/${draftId}`);
+      expect(back.body.lastError).toMatchObject({
+        code: 'github_authorization_missing',
+        fix: expect.stringContaining('Request user authorization'),
+      });
+    });
+
+    it('refuses a wizard that is not the user’s own', async () => {
+      const others = await wizard(users.adminB);
+      const res = await call(users.admin, 'POST', '/v1/git-installations/github/start', {
+        projectDraftId: others,
+      });
+      expect(res.status).toBe(404);
+    });
+  });
 });

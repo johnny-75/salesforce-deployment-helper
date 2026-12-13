@@ -2,6 +2,7 @@ import { type Database, type OrgConnection, Prisma } from '@sfdh/db';
 import {
   checkOrgAccess,
   describeSalesforceError,
+  latestApiVersion,
   type OrgAccess,
   type OrgSession,
   type OrgSessionInput,
@@ -76,6 +77,7 @@ export class OrgConnectionChecker {
     const app = this.app;
 
     let access: OrgAccess;
+    let maxApiVersion: string | null = null;
     try {
       access = await this.reader.withSecret(tenantId, row.refreshTokenSecretId, async (token) => {
         const session = await this.open(app, {
@@ -85,6 +87,8 @@ export class OrgConnectionChecker {
           onRefreshTokenRotated: (rotated) => this.storeRotated(row, rotated),
         });
         const result = await checkOrgAccess(session.connection, row.sfUserId);
+        // Project settings refuse API versions above this.
+        maxApiVersion = await latestApiVersion(session.connection);
         await session.rotationsSettled();
         return result;
       });
@@ -118,6 +122,8 @@ export class OrgConnectionChecker {
       orgType: access.org.isSandbox ? 'sandbox' : 'production',
       username: access.user.username,
       missingPermissions: access.missingPermissions,
+      // Unreadable this time: keep what an earlier check found.
+      ...(maxApiVersion ? { maxApiVersion } : {}),
       lastError: Prisma.DbNull,
     });
     if (updated && access.missingPermissions.length > 0) {

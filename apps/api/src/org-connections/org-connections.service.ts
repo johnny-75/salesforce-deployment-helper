@@ -35,6 +35,12 @@ import {
   type SalesforceOAuthConfig,
 } from '../auth/salesforce-oauth.js';
 import { AppError } from '../errors/app-error.js';
+import {
+  projectWizardPath,
+  recordDraftFailure,
+  requireOpenDraft,
+  selectConnectedOrg,
+} from '../projects/wizard-link.js';
 import { ORG_CHECK_QUEUE, type OrgCheckQueue } from './check-queue.js';
 import type { StartOrgConnectionInput } from './org-connections.schemas.js';
 
@@ -72,6 +78,8 @@ export interface OrgConnectionDto {
   /** Why the last check failed; set when status is `error`. */
   lastError: OrgConnectionProblem | null;
   lastCheckedAt: string | null;
+  /** Newest API version the org supports, e.g. "62.0". Null until a check has read it. */
+  maxApiVersion: string | null;
   connectedById: string | null;
   connectedAt: string;
   createdAt: string;
@@ -127,6 +135,7 @@ export function toOrgConnectionDto(row: OrgConnection): OrgConnectionDto {
     warning,
     lastError: row.status === 'error' ? problemOf(row.lastError) : null,
     lastCheckedAt: row.lastCheckedAt?.toISOString() ?? null,
+    maxApiVersion: row.maxApiVersion,
     connectedById: row.connectedById,
     connectedAt: row.connectedAt.toISOString(),
     createdAt: row.createdAt.toISOString(),
@@ -197,8 +206,12 @@ export class OrgConnectionsService {
     const binding = randomToken();
     const now = Date.now();
     const expiresAt = new Date(now + ORG_OAUTH_FLOW_TTL_MS);
-    const returnTo = safeReturnTo(input.returnTo ?? DEFAULT_ORG_RETURN_TO);
+    const draftId = input.projectDraftId;
+    const returnTo = safeReturnTo(
+      draftId ? projectWizardPath(draftId) : (input.returnTo ?? DEFAULT_ORG_RETURN_TO),
+    );
     const flowId = await this.db.withTenant(principal.tenantId, async (tx) => {
+      if (draftId) await requireOpenDraft(tx, principal.userId, draftId);
       // Housekeeping: approvals nobody finished.
       await tx.orgOAuthFlow.deleteMany({ where: { expiresAt: { lt: new Date(now) } } });
       const flow = await tx.orgOAuthFlow.create({
@@ -210,6 +223,7 @@ export class OrgConnectionsService {
           orgType: input.orgType,
           loginUrl,
           returnTo: returnTo === '/' ? DEFAULT_ORG_RETURN_TO : returnTo,
+          projectDraftId: draftId ?? null,
           expiresAt,
         },
       });
@@ -240,6 +254,11 @@ export class OrgConnectionsService {
     const taken = await this.consumeFlow(query.state, binding);
     if (!taken) return this.errorRedirect(DEFAULT_ORG_RETURN_TO, flowInvalid());
     const { tenantId, flow } = taken;
+    if (taken.expired) {
+      // This browser's own approval, too late: back to where it started, saying so.
+      await this.noteDraftFailure(tenantId, flow, flowInvalid());
+      return this.errorRedirect(flow.returnTo, flowInvalid());
+    }
     const user = await this.db.withTenant(tenantId, (tx) =>
       tx.user.findUnique({ where: { id: flow.userId } }),
     );
@@ -257,6 +276,14 @@ export class OrgConnectionsService {
       const actor = { type: 'user' as const, id: user.id, email: user.email };
       const row = await this.saveConnection(tenantId, flow, grant, actor, request);
       await this.queueCheck(tenantId, row.id, actor, request.requestId);
+      if (flow.projectDraftId) {
+        const draftId = flow.projectDraftId;
+        const selected = await this.db.withTenant(tenantId, (tx) =>
+          selectConnectedOrg(tx, flow.userId, draftId, { id: row.id, orgType: flow.orgType }),
+        );
+        // The wizard expired meanwhile: the org is connected; show it where orgs are listed.
+        if (!selected) return this.successRedirect(DEFAULT_ORG_RETURN_TO, row.id);
+      }
       return this.successRedirect(flow.returnTo, row.id);
     } catch (err) {
       if (!(err instanceof OrgConnectError)) throw err;
@@ -267,6 +294,7 @@ export class OrgConnectionsService {
         metadata: { reason: err.code, orgType: flow.orgType, loginUrl: flow.loginUrl },
         request,
       });
+      await this.noteDraftFailure(tenantId, flow, err);
       return this.errorRedirect(flow.returnTo, err);
     }
   }
@@ -296,7 +324,10 @@ export class OrgConnectionsService {
     });
   }
 
-  /** Deletes the flow (so it is used once) and checks it belongs to this browser and is fresh. */
+  /**
+   * Deletes the flow (so it is used once) and checks it belongs to this browser. A flow of this
+   * browser that has expired comes back marked, so the user returns to where they started.
+   */
   private async consumeFlow(state: string | undefined, binding: string | undefined) {
     if (!state || !binding) return null;
     const tenantId = await this.db.findOrgOAuthFlowTenantId(state);
@@ -305,11 +336,19 @@ export class OrgConnectionsService {
     const flow = await this.db
       .withTenant(tenantId, (tx) => tx.orgOAuthFlow.delete({ where: { id: state } }))
       .catch(() => null);
-    if (!flow) return null;
-    if (flow.expiresAt.getTime() <= Date.now() || flow.bindingHash !== sha256(binding)) {
-      return null;
-    }
-    return { tenantId, flow };
+    if (!flow || flow.bindingHash !== sha256(binding)) return null;
+    return { tenantId, flow, expired: flow.expiresAt.getTime() <= Date.now() };
+  }
+
+  /** Started from the New project wizard: it shows the failure when the user is back. */
+  private async noteDraftFailure(
+    tenantId: string,
+    flow: { userId: string; projectDraftId: string | null },
+    err: OrgConnectError,
+  ): Promise<void> {
+    const draftId = flow.projectDraftId;
+    if (!draftId) return;
+    await this.db.withTenant(tenantId, (tx) => recordDraftFailure(tx, flow.userId, draftId, err));
   }
 
   /**

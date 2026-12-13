@@ -11,8 +11,11 @@ export {
 } from './session.js';
 export {
   checkOrgAccess,
+  latestApiVersion,
   missingPermissions,
+  newestVersion,
   type OrgAccess,
+  type RestClient,
   type SoqlClient,
 } from './org-check.js';
 export { describeSalesforceError, SalesforceError, type SalesforceProblem } from './errors.js';
