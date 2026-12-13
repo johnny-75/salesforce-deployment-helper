@@ -148,6 +148,71 @@ describe.skipIf(!appUrl || !ownerUrl)('row-level security', () => {
     ]);
   });
 
+  it('cannot create an operator or a tenant directly', async () => {
+    const app = new pg.Client({ connectionString: appUrl });
+    await app.connect();
+    try {
+      await expect(
+        app.query(
+          `INSERT INTO operators (id, email, updated_at) VALUES ($1, 'x@ops.test', now())`,
+          [randomUUID()],
+        ),
+      ).rejects.toThrow(/permission denied/);
+      await expect(
+        app.query(
+          `INSERT INTO tenants (id, name, slug, updated_at) VALUES ($1, 'x', 'x-rls', now())`,
+          [randomUUID()],
+        ),
+      ).rejects.toThrow(/permission denied/);
+    } finally {
+      await app.end();
+    }
+  });
+
+  it('creates a workspace only through operator_create_tenant, scoped to the new tenant', async () => {
+    const app = new pg.Client({ connectionString: appUrl });
+    await app.connect();
+    const scoped = randomUUID();
+    const other = randomUUID();
+    try {
+      // Not scoped to the ID it creates: refused.
+      await app.query('BEGIN');
+      await app.query(`SELECT set_config('app.tenant_id', $1, true)`, [scoped]);
+      await expect(
+        app.query('SELECT operator_create_tenant($1, $2, $3)', [
+          other,
+          'Other',
+          `rls-o-${other}`.slice(0, 40),
+        ]),
+      ).rejects.toThrow(/scoped to the new tenant/);
+      await app.query('ROLLBACK');
+
+      await app.query('BEGIN');
+      await app.query(`SELECT set_config('app.tenant_id', $1, true)`, [scoped]);
+      await expect(
+        app.query('SELECT operator_create_tenant($1, $2, $3)', [scoped, 'Bad', 'Bad Slug']),
+      ).rejects.toThrow(/invalid slug/);
+      await app.query('ROLLBACK');
+
+      const created = await db.createTenant(
+        { name: 'Made by an operator', slug: `rls-new-${scoped.slice(0, 8)}` },
+        async (tx, tenantId) => {
+          const tenants = await tx.tenant.findMany();
+          return { tenantId, tenants };
+        },
+      );
+      expect(created.tenants.map((t) => t.id)).toEqual([created.tenantId]);
+      const listed = await db.listTenantsForOperators();
+      expect(listed.find((t) => t.id === created.tenantId)).toMatchObject({
+        userCount: 0,
+        firstAdmin: null,
+      });
+      await owner.query('DELETE FROM tenants WHERE id = $1', [created.tenantId]);
+    } finally {
+      await app.end();
+    }
+  });
+
   it('has RLS enabled and a policy on every table with a tenant_id column', async () => {
     const { rows } = await owner.query<{ table: string; rls: boolean; policies: number }>(`
       SELECT c.relname AS table, c.relrowsecurity AS rls,

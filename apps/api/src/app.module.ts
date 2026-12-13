@@ -4,11 +4,20 @@ import { AuthModule } from './auth/auth.module.js';
 import { DbModule } from './db/db.module.js';
 import { EmailModule } from './email/email.module.js';
 import { HealthController } from './health.controller.js';
+import { OperatorModule } from './operator/operator.module.js';
 import { SsoConnectionsModule } from './sso-connections/sso-connections.module.js';
 import { UsersModule } from './users/users.module.js';
 
 @Module({
-  imports: [DbModule, AuditModule, EmailModule, AuthModule, UsersModule, SsoConnectionsModule],
+  imports: [
+    DbModule,
+    AuditModule,
+    EmailModule,
+    AuthModule,
+    UsersModule,
+    SsoConnectionsModule,
+    OperatorModule,
+  ],
   controllers: [HealthController],
 })
 export class AppModule {}

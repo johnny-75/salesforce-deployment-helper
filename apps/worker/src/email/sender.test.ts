@@ -201,3 +201,111 @@ describe.skipIf(!appUrl || !ownerUrl)('invitation emails', () => {
     expect(alerts[0]).toMatch(/sending limit/);
   });
 });
+
+describe.skipIf(!appUrl || !ownerUrl)('admin recovery notice emails', () => {
+  const run = randomUUID().slice(0, 8);
+  const tenantId = randomUUID();
+  const admins = [randomUUID(), randomUUID()];
+  const disabledAdmin = randomUUID();
+  const developer = randomUUID();
+  const eventId = randomUUID();
+  let owner: pg.Client;
+  let db: Database;
+  const now = new Date('2026-12-13T10:00:00Z');
+
+  beforeAll(async () => {
+    owner = new pg.Client({ connectionString: ownerUrl });
+    await owner.connect();
+    await owner.query(
+      `INSERT INTO tenants (id, slug, name, updated_at) VALUES ($1, $2, 'Locked Inc', now())`,
+      [tenantId, `notice-${run}`],
+    );
+    await owner.query(
+      `INSERT INTO users (id, tenant_id, email, role, status, created_at, updated_at) VALUES
+       ($1, $5, $6, 'admin', 'active', now() - interval '2 days', now()),
+       ($2, $5, $7, 'admin', 'active', now() - interval '1 day', now()),
+       ($3, $5, $8, 'admin', 'disabled', now(), now()),
+       ($4, $5, $9, 'developer', 'active', now(), now())`,
+      [
+        ...admins,
+        disabledAdmin,
+        developer,
+        tenantId,
+        `a1-${run}@locked.test`,
+        `a2-${run}@locked.test`,
+        `gone-${run}@locked.test`,
+        `dev-${run}@locked.test`,
+      ],
+    );
+    await owner.query(
+      `INSERT INTO audit_events (id, tenant_id, action, actor_type, actor_id, actor_email,
+                                 target_type, target_id, target_label, metadata)
+       VALUES ($1, $2, 'workspace.admin_recovery', 'operator', $3, 'ops@sfdh.test', 'user', $4, $5, $6)`,
+      [
+        eventId,
+        tenantId,
+        randomUUID(),
+        admins[0],
+        `a1-${run}@locked.test`,
+        JSON.stringify({ recovery: 'password_reset', confirmation: 'Ticket SUP-1234 <b>' }),
+      ],
+    );
+    db = new Database({ url: appUrl ?? '' });
+  });
+
+  afterAll(async () => {
+    await db?.close();
+    await owner?.query('DELETE FROM users WHERE tenant_id = $1', [tenantId]);
+    await owner?.query('DELETE FROM tenants WHERE id = $1', [tenantId]);
+    await owner?.end();
+  });
+
+  it('emails every active admin once, even when a retry follows a partial failure', async () => {
+    const job = { template: 'admin_recovery_notice', tenantId, auditEventId: eventId } as const;
+    // First try: the second admin's address fails.
+    const flaky = new (class extends FakeMailer {
+      override async send(email: Parameters<Mailer['send']>[0]) {
+        if (email.to.startsWith('a2-'))
+          throw Object.assign(new Error('mailbox busy'), { responseCode: 451 });
+        return super.send(email);
+      }
+    })();
+    const first = new EmailSender(
+      db,
+      flaky,
+      'https://app.test',
+      () => {},
+      () => {},
+      () => now,
+    );
+    await expect(first.send(job, { attempt: 1, maxAttempts: 8 })).rejects.toThrow(EmailSendError);
+    expect(flaky.sent.map((e) => e.to)).toEqual([`a1-${run}@locked.test`]);
+
+    const mailer = new FakeMailer();
+    const retry = new EmailSender(
+      db,
+      mailer,
+      'https://app.test',
+      () => {},
+      () => {},
+      () => now,
+    );
+    expect(await retry.send(job, { attempt: 2, maxAttempts: 8 })).toBe('sent');
+    expect(mailer.sent.map((e) => e.to)).toEqual([`a2-${run}@locked.test`]);
+
+    const [email] = mailer.sent;
+    expect(email?.subject).toBe('Emergency admin recovery on Locked Inc');
+    expect(email?.text).toContain('ops@sfdh.test');
+    expect(email?.text).toContain(`password reset link for a1-${run}@locked.test`);
+    expect(email?.text).toContain('Ticket SUP-1234 <b>');
+    expect(email?.html).toContain('Ticket SUP-1234 &lt;b&gt;');
+    expect(email?.text).toContain('https://app.test/users');
+
+    const { rows } = await owner.query(
+      `SELECT target_id FROM audit_events WHERE tenant_id = $1
+       AND action = 'workspace.admin_recovery.notice_sent' ORDER BY occurred_at`,
+      [tenantId],
+    );
+    expect(rows.map((r) => r.target_id)).toEqual(admins);
+  });
+});

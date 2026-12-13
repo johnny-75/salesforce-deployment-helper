@@ -65,16 +65,16 @@ const clip = (value: string | null | undefined, max: number) =>
 
 /**
  * Writes one audit event in the caller's tenant transaction, so the event and the change it
- * describes commit or roll back together. The database sets the timestamp.
+ * describes commit or roll back together. The database sets the timestamp. Returns the event ID.
  */
 export async function recordAuditEvent(
   tx: Prisma.TransactionClient,
   input: AuditEventInput,
-): Promise<void> {
+): Promise<string> {
   const before = json(input.before);
   const after = json(input.after);
   const metadata = json(input.metadata);
-  await tx.auditEvent.create({
+  const { id } = await tx.auditEvent.create({
     data: {
       tenantId: input.tenantId,
       action: input.action,
@@ -93,6 +93,7 @@ export async function recordAuditEvent(
     },
     select: { id: true },
   });
+  return id;
 }
 
 /** The fields of `after` whose values differ from `before`, as a before/after pair. */

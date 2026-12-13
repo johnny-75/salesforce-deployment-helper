@@ -40,10 +40,13 @@ export async function issuePasswordReset(
     actor: AuditActor;
     request?: AuditRequest;
     /** How the link was issued, kept on the audit event. */
-    via: 'api' | 'runbook';
+    via: 'api' | 'runbook' | 'operator_console';
+    /** Extra metadata for both audit events (emergency recovery adds its confirmation note). */
+    metadata?: Record<string, unknown>;
     /**
      * Also clear the authenticator enrolment and recovery codes (lost phone), with its own `user.mfa.reset` audit
-     * event. For the runbook only; in the app an admin resets MFA separately.
+     * event. For the runbook and emergency admin recovery; in the app an admin resets MFA
+     * separately.
      */
     resetMfa?: boolean;
   },
@@ -67,7 +70,7 @@ export async function issuePasswordReset(
       target: { type: 'user', id: target.id, label: target.email },
       before: { mfaEnabled: mfaWasEnabled },
       after: { mfaEnabled: false },
-      metadata: { via: input.via, unusedRecoveryCodes },
+      metadata: { ...input.metadata, via: input.via, unusedRecoveryCodes },
       ...(input.request && { request: input.request }),
     });
   }
@@ -88,6 +91,7 @@ export async function issuePasswordReset(
     actor: input.actor,
     target: { type: 'user', id: user.id, label: user.email },
     metadata: {
+      ...input.metadata,
       expiresAt,
       via: input.via,
       replacedEarlierLink: target.passwordResetTokenHash !== null,

@@ -56,6 +56,25 @@ describe('renderInvitation', () => {
     });
     expect(plain.text).toMatch(/^ada@acme\.test invited you/);
   });
+
+  it('names no inviter when the invitation came from the operator console', () => {
+    const fromOperator = renderInvitation({
+      workspaceName: 'Northwind Traders',
+      inviterName: null,
+      inviterEmail: null,
+      role: 'admin',
+      inviteUrl: 'https://app.test/invite/x',
+      expiresAt: new Date('2026-12-20T00:00:00Z'),
+    });
+    expect(fromOperator.subject).toBe(
+      "You're invited to Northwind Traders on Salesforce Prod Deployment Helper",
+    );
+    for (const body of [fromOperator.text, fromOperator.html]) {
+      expect(body).toContain("You've been invited to join");
+      expect(body).toContain('contact Salesforce Prod Deployment Helper support');
+      expect(body).not.toContain('null');
+    }
+  });
 });
 
 describe('formatUtc', () => {

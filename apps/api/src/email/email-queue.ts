@@ -17,9 +17,14 @@ export const EMAIL_QUEUE_TOKEN = Symbol('EMAIL_QUEUE');
 
 const ENQUEUE_TIMEOUT_MS = 5_000;
 
-/** Job IDs must not contain ':' in BullMQ. One job per template and user is enough to dedupe. */
+/** Job IDs must not contain ':' in BullMQ. Each ID names the one email it is, so retries dedupe. */
 function jobId(job: EmailJob): string {
-  return `${job.template}-${job.userId}-${job.token.slice(0, 12)}`;
+  switch (job.template) {
+    case 'invitation':
+      return `${job.template}-${job.userId}-${job.token.slice(0, 12)}`;
+    case 'admin_recovery_notice':
+      return `${job.template}-${job.auditEventId}`;
+  }
 }
 
 export class BullEmailQueue implements EmailQueue {

@@ -10,6 +10,13 @@
  *                            print a one-time password reset link for a user (runbook: the
  *                            only admin of a workspace forgot their password); --reset-mfa also
  *                            clears their authenticator app (lost phone)
+ *   sfdh-db create-operator <email> [--name "Full Name"] [--reset]
+ *                            create a platform operator for the operator console and print a
+ *                            one-time setup link (24 hours). Run again to print a new link until
+ *                            it is used; --reset clears an existing operator's password and
+ *                            authenticator (lost phone) and signs them out everywhere
+ *   sfdh-db disable-operator <email>
+ *                            stop an operator signing in and end their sessions
  *   sfdh-db grandfather-sso-domains --staging
  *                            mark every pending SSO email domain verified without a DNS check.
  *                            Staging only, once, right after the domain verification migration
@@ -22,6 +29,8 @@ import { fileURLToPath } from 'node:url';
 import { ensureAppRole } from './app-role.js';
 import { recordAuditEvent, SYSTEM_ACTOR } from './audit.js';
 import { Database } from './index.js';
+import { operatorSetupPath } from './operators.js';
+import { createOperator, disableOperator } from './operator-cli.js';
 import { issuePasswordReset, passwordResetPath } from './password-reset.js';
 import { seed } from './seed.js';
 
@@ -155,6 +164,45 @@ async function grandfatherSsoDomains(args: string[]): Promise<void> {
   }
 }
 
+/**
+ * Operators are created here and nowhere else: the app role cannot insert into `operators`, so
+ * this runs as the schema owner. The link is the only way to choose the first password.
+ */
+async function runCreateOperator(args: string[]): Promise<void> {
+  const nameAt = args.indexOf('--name');
+  const name = nameAt >= 0 ? args[nameAt + 1] : undefined;
+  const positional = args.filter((a, i) => !a.startsWith('--') && (nameAt < 0 || i !== nameAt + 1));
+  const [email] = positional;
+  if (!email) {
+    throw new Error('Usage: sfdh-db create-operator <email> [--name "Full Name"] [--reset]');
+  }
+  const appUrl = requireEnv('APP_URL').replace(/\/+$/, '');
+  const created = await createOperator(requireEnv('MIGRATE_DATABASE_URL'), {
+    email,
+    ...(name !== undefined && { name }),
+    reset: args.includes('--reset'),
+  });
+  const verb = { created: 'Created', link_replaced: 'New setup link for', reset: 'Reset' }[
+    created.outcome
+  ];
+  console.log(
+    `${verb} operator ${created.email} (valid until ${created.expiresAt.toISOString()}):`,
+  );
+  console.log(`${appUrl}${operatorSetupPath(created.token)}`);
+  console.log(
+    'They open the link, choose a password and set up an authenticator app. Share it with them only, over a trusted channel.',
+  );
+}
+
+async function runDisableOperator(args: string[]): Promise<void> {
+  const [email] = args.filter((a) => !a.startsWith('--'));
+  if (!email) throw new Error('Usage: sfdh-db disable-operator <email>');
+  const { revokedSessions } = await disableOperator(requireEnv('MIGRATE_DATABASE_URL'), email);
+  console.log(
+    `Disabled operator ${email.trim().toLowerCase()}; ended ${revokedSessions} session(s).`,
+  );
+}
+
 async function main(): Promise<void> {
   const [command, ...flags] = process.argv.slice(2);
   switch (command) {
@@ -168,6 +216,10 @@ async function main(): Promise<void> {
       return resetPassword(flags);
     case 'grandfather-sso-domains':
       return grandfatherSsoDomains(flags);
+    case 'create-operator':
+      return runCreateOperator(flags);
+    case 'disable-operator':
+      return runDisableOperator(flags);
     case 'setup':
       migrate();
       await appRole();
@@ -175,7 +227,7 @@ async function main(): Promise<void> {
       return;
     default:
       console.error(
-        'Usage: sfdh-db <migrate|ensure-app-role|seed|setup [--seed]|reset-password <workspace> <email> [--reset-mfa]|grandfather-sso-domains --staging>',
+        'Usage: sfdh-db <migrate|ensure-app-role|seed|setup [--seed]|reset-password <workspace> <email> [--reset-mfa]|create-operator <email> [--name "Full Name"] [--reset]|disable-operator <email>|grandfather-sso-domains --staging>',
       );
       process.exitCode = 1;
   }

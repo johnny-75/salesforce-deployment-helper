@@ -37,7 +37,7 @@ Read the workspace's audit log, page by page or as a CSV or JSON download. The l
 | `occurredAt`   | string (date-time)    | When it happened, by the database clock.                                                                            |
 | `action`       | string                | What happened. See [the catalogue](/modules/audit-log#what-is-recorded) or `GET /v1/audit-events/actions`.          |
 | `actionLabel`  | string                | Plain-language name of the action, for display.                                                                     |
-| `actor.type`   | string                | `user`, `system` (scheduled jobs) or `api_token` (CI).                                                              |
+| `actor.type`   | string                | `user`, `system` (scheduled jobs), `api_token` (CI) or `operator` (our staff, from the operator console).           |
 | `actor.id`     | string (UUID) \| null | User or token ID. `null` for `system`, and for a failed SSO sign-in by someone who isn't a member.                  |
 | `actor.email`  | string \| null        | The user's email **at the time**. `null` when not known.                                                            |
 | `target`       | object \| null        | What was acted on. `null` for sign-in, sign-out and export events.                                                  |
@@ -58,7 +58,7 @@ Read the workspace's audit log, page by page or as a CSV or JSON download. The l
 | Parameter    | Type               | Description                                                                         |
 | ------------ | ------------------ | ----------------------------------------------------------------------------------- |
 | `action`     | string             | One action, or several separated by commas: `auth.login.failed,auth.account.locked` |
-| `actorType`  | string             | `user`, `system` or `api_token`                                                     |
+| `actorType`  | string             | `user`, `system`, `api_token` or `operator`                                         |
 | `actorId`    | string (UUID)      | Events by this user or token                                                        |
 | `actorEmail` | string             | Events whose actor email contains this text, ignoring case                          |
 | `targetType` | string             | For example `user` or `sso_connection`                                              |

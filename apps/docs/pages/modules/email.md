@@ -28,7 +28,13 @@ The one channel every email the app sends goes through. The API never sends emai
 
 Subject: `<inviter> invited you to <workspace> on Salesforce Prod Deployment Helper`. It shows the workspace name, who invited them (name and email), the role and what it allows, the one-time link and when it expires (7 days, in UTC).
 
+Invitations from the [operator console](/modules/operator-console) (a new workspace's first admin, or a replacement admin) have no inviting admin. Their subject is `You're invited to <workspace> on Salesforce Prod Deployment Helper`, and an expired link points them to our support instead of an inviter.
+
 Before sending, the worker checks the link is still the user's current one. If the user accepted, or the admin sent a new invitation (which replaces the link), the old email is dropped rather than sent. An expired link isn't sent either.
+
+### The admin recovery notice
+
+When an operator uses [emergency admin recovery](/modules/operator-console#emergency-admin-recovery), every active admin of the workspace gets `Emergency admin recovery on <workspace>`: which operator did what, for which admin, when, and how the operator says they confirmed the request, plus what to do if nobody asked (contact support; deactivate the admin or cancel the invitation on the Users page). The job holds only the workspace audit event's ID, no link. Each admin gets their own email, and each delivery is audited (`workspace.admin_recovery.notice_sent`), so a retry after a partial failure skips the admins already emailed.
 
 ### Links and secrets
 
@@ -63,18 +69,18 @@ await this.emails.enqueue({ template: 'invitation', tenantId, userId, token, req
 
 To add an email: add a variant to `EmailJob` in `packages/types/src/email.ts`, a `render…` function in `apps/worker/src/email/templates.ts` (plain text and HTML), and a case in `EmailSender.send`.
 
-Audit events: `user.invitation.email_sent` and `user.invitation.email_failed` (see [Audit log](/modules/audit-log#what-is-recorded)).
+Audit events: `user.invitation.email_sent` and `user.invitation.email_failed`, and `workspace.admin_recovery.notice_sent` and `.notice_failed` (see [Audit log](/modules/audit-log#what-is-recorded)).
 
 ## Testing
 
 - `apps/worker/src/email/email.test.ts`: the invitation template (both versions, every field, HTML escaping, no secrets), UTC dates, token redaction, recognising the sending-limit refusal, readable failure reasons, and SMTP settings (Mailpit defaults, TLS on 465, required settings in production).
-- `apps/worker/src/email/sender.test.ts` (needs the database): sends with the right content and audits without the link; skips replaced, accepted and expired invitations; throws so the queue retries and audits only the last failure; raises the sending-limit alert; never logs the token.
+- `apps/worker/src/email/sender.test.ts` (needs the database): sends with the right content and audits without the link; skips replaced, accepted and expired invitations; throws so the queue retries and audits only the last failure; raises the sending-limit alert; never logs the token. The admin recovery notice reaches every active admin once, even across a retry.
 - `apps/api/src/tenant-isolation.test.ts`: inviting queues the email with the same link; re-inviting queues a new one; the invitation still succeeds when the email can't be queued.
 - By hand: with `docker compose up -d`, `pnpm dev` and the worker running, invite someone and open http://localhost:8025.
 
 ## Limitations and next steps
 
-- Only invitations are emailed so far. The self-service password reset and deploy notifications will use this channel.
+- Only invitations and the admin recovery notice are emailed so far. The self-service password reset and deploy notifications will use this channel.
 - The sending-limit alert is a log line; it becomes a real alert once the platform has alerting.
 - Emails are English only.
 - Bounces go to `no-reply@felizen.com`, which receives mail through the existing MX (hostedemail.com); nobody reads them yet.

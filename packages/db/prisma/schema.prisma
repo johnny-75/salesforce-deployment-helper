@@ -249,6 +249,8 @@ enum AuditActorType {
   user
   system
   api_token
+  /// Platform staff, through the operator console (workspace creation, emergency admin recovery).
+  operator
 
   @@map("audit_actor_type")
 }
@@ -303,4 +305,81 @@ model AuditExport {
 
   @@unique([tenantId, day])
   @@map("audit_exports")
+}
+
+// =====================================================================================
+// Operator console: our own staff, outside every workspace. No tenant_id on purpose: an
+// operator is not a member of any workspace, and no workspace admin can become one.
+// =====================================================================================
+
+/// A platform operator. Created only by `sfdh-db create-operator` as the schema owner: the app
+/// role cannot insert rows here, so there is no way to sign up.
+model Operator {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  /// Stored lower-cased.
+  email              String    @unique
+  name               String?
+  /// scrypt hash; null until the operator opens their setup link.
+  passwordHash       String?   @map("password_hash")
+  /// TOTP secret, AES-256-GCM encrypted by the API. Required: operators always use MFA.
+  mfaSecret          String?   @map("mfa_secret")
+  mfaEnabledAt       DateTime? @map("mfa_enabled_at") @db.Timestamptz(3)
+  mfaLastStep        BigInt?   @map("mfa_last_step")
+  failedLogins       Int       @default(0) @map("failed_logins")
+  lockedUntil        DateTime? @map("locked_until") @db.Timestamptz(3)
+  /// SHA-256 of the one-time setup link printed by `create-operator`.
+  setupTokenHash     String?   @unique @map("setup_token_hash")
+  setupExpiresAt     DateTime? @map("setup_expires_at") @db.Timestamptz(3)
+  lastLoginAt        DateTime? @map("last_login_at") @db.Timestamptz(3)
+  /// Set by `sfdh-db disable-operator`; a disabled operator cannot sign in.
+  disabledAt         DateTime? @map("disabled_at") @db.Timestamptz(3)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  sessions OperatorSession[]
+
+  @@map("operators")
+}
+
+/// A signed-in operator browser. Separate from customer sessions and their cookie.
+model OperatorSession {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  operatorId String    @map("operator_id") @db.Uuid
+  tokenHash  String    @unique @map("token_hash")
+  /// Password accepted but the TOTP step is not done yet.
+  mfaPending Boolean   @default(false) @map("mfa_pending")
+  ip         String?
+  userAgent  String?   @map("user_agent")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastSeenAt DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  operator Operator @relation(fields: [operatorId], references: [id], onDelete: Restrict)
+
+  @@index([operatorId])
+  @@map("operator_sessions")
+}
+
+/// What operators did, across all workspaces. Append-only like audit_events. Actions on a
+/// workspace are also written to that workspace's own audit log.
+model OperatorAuditEvent {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  /// One of OPERATOR_AUDIT_ACTIONS in @sfdh/types, e.g. `workspace.created`.
+  action        String
+  /// Null for failed sign-ins by an unknown email.
+  operatorId    String?  @map("operator_id") @db.Uuid
+  operatorEmail String?  @map("operator_email")
+  targetType    String?  @map("target_type")
+  targetId      String?  @map("target_id")
+  targetLabel   String?  @map("target_label")
+  metadata      Json?
+  ip            String?
+  userAgent     String?  @map("user_agent")
+  requestId     String?  @map("request_id")
+  occurredAt    DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
+
+  @@index([occurredAt(sort: Desc), id(sort: Desc)])
+  @@index([targetType, targetId])
+  @@map("operator_audit_events")
 }

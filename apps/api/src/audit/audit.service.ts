@@ -36,7 +36,7 @@ export class AuditService {
   constructor(@Inject(Database) private readonly db: Database) {}
 
   /** In the caller's transaction: the event commits or rolls back with the change. */
-  record(tx: TenantTx, event: AuditEventInput): Promise<void> {
+  record(tx: TenantTx, event: AuditEventInput): Promise<string> {
     return recordAuditEvent(tx, event);
   }
 

@@ -1,6 +1,7 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import type { Role } from '@sfdh/types';
 import { Prisma, PrismaClient } from './generated/prisma/client.js';
+import { uuidv7 } from './uuid.js';
 
 export { Prisma };
 export { hashPassword, verifyPassword } from './password.js';
@@ -24,12 +25,29 @@ export {
   redactAuditValue,
   SYSTEM_ACTOR,
 } from './audit.js';
+export {
+  type OperatorActor,
+  type OperatorAuditEventInput,
+  recordOperatorAuditEvent,
+} from './operator-audit.js';
+export {
+  isReservedSlug,
+  OPERATOR_SETUP_TTL_MS,
+  operatorSetupPath,
+  RESERVED_SLUGS,
+  SLUG_PATTERN,
+} from './operators.js';
+export { type CreatedOperator, createOperator, disableOperator } from './operator-cli.js';
+export { uuidv7 } from './uuid.js';
 export type {
   AuditEvent,
   AuditExport,
   AuthFlow,
   AuthMethod,
   MfaRecoveryCode,
+  Operator,
+  OperatorAuditEvent,
+  OperatorSession,
   Session,
   SsoConnection,
   SsoDomain,
@@ -43,6 +61,31 @@ export type {
 
 /** A Prisma client bound to one transaction in which `app.tenant_id` is set. */
 export type TenantTx = Prisma.TransactionClient;
+
+/**
+ * A transaction for the operator console's own tables. No tenant is set, so every workspace table
+ * is invisible (RLS); workspace data is reached only through {@link Database.withTenant} and the
+ * narrow operator functions.
+ */
+export type OperatorTx = Pick<
+  Prisma.TransactionClient,
+  'operator' | 'operatorSession' | 'operatorAuditEvent' | '$queryRaw'
+>;
+
+/** A workspace as the operator console lists it: details only, nothing from inside. */
+export interface OperatorTenantSummary {
+  id: string;
+  name: string;
+  slug: string;
+  createdAt: Date;
+  userCount: number;
+  firstAdmin: {
+    id: string;
+    email: string;
+    status: 'invited' | 'active' | 'disabled';
+    inviteExpiresAt: Date | null;
+  } | null;
+}
 
 /** What authentication needs to know about a user before their tenant is known. */
 export interface AuthUser {
@@ -99,6 +142,52 @@ export class Database {
       },
       { timeout: this.#timeout },
     );
+  }
+
+  /**
+   * Operator console only: creates a workspace and runs `fn` in the same transaction, scoped to
+   * it, so the workspace, its first admin and the audit events commit together. The tenant row is
+   * inserted by the `operator_create_tenant` database function, the app role's only way to create
+   * one. A taken slug fails with Prisma's unique-constraint error (P2010 / 23505).
+   */
+  async createTenant<T>(
+    input: { name: string; slug: string },
+    fn: (tx: TenantTx, tenantId: string) => Promise<T>,
+  ): Promise<T> {
+    const tenantId = uuidv7();
+    return this.withTenant(tenantId, async (tx) => {
+      await tx.$executeRaw`SELECT operator_create_tenant(${tenantId}::uuid, ${input.name}, ${input.slug})`;
+      return fn(tx, tenantId);
+    });
+  }
+
+  /** Operator console only: every workspace with its summary, newest first. */
+  async listTenantsForOperators(): Promise<OperatorTenantSummary[]> {
+    const rows = await this.#client.$queryRaw<OperatorTenantRow[]>`
+      SELECT tenant_id, name, slug, created_at, user_count, first_admin_id, first_admin_email,
+             first_admin_status::text AS first_admin_status, first_admin_invite_expires_at
+      FROM operator_list_tenants()`;
+    return rows.map((row) => ({
+      id: row.tenant_id,
+      name: row.name,
+      slug: row.slug,
+      createdAt: row.created_at,
+      userCount: Number(row.user_count),
+      firstAdmin:
+        row.first_admin_id && row.first_admin_email && row.first_admin_status
+          ? {
+              id: row.first_admin_id,
+              email: row.first_admin_email,
+              status: row.first_admin_status,
+              inviteExpiresAt: row.first_admin_invite_expires_at,
+            }
+          : null,
+    }));
+  }
+
+  /** Operator console only: a transaction on the operator tables, with no tenant set. */
+  async withOperators<T>(fn: (tx: OperatorTx) => Promise<T>): Promise<T> {
+    return this.#client.$transaction(async (tx) => fn(tx), { timeout: this.#timeout });
   }
 
   /** Cross-tenant lookup used only by authentication. */
@@ -218,6 +307,18 @@ interface AuthUserRow {
   email: string;
   role: Role;
   status: AuthUser['status'];
+}
+
+interface OperatorTenantRow {
+  tenant_id: string;
+  name: string;
+  slug: string;
+  created_at: Date;
+  user_count: bigint;
+  first_admin_id: string | null;
+  first_admin_email: string | null;
+  first_admin_status: 'invited' | 'active' | 'disabled' | null;
+  first_admin_invite_expires_at: Date | null;
 }
 
 interface TenantIdRow {

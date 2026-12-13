@@ -182,9 +182,42 @@ The invitation itself always works: the admin can copy the link from the invite 
 3. **Other reasons.** `EAUTH`: `SMTP_PASSWORD` is wrong or the mailbox password changed; update `.env` and run `dc up -d worker`. `ECONNECTION` / `ETIMEDOUT`: Hostinger SMTP is unreachable from the server. A `550` naming the recipient: the address doesn't exist; ask the admin to check it.
 4. **In the app.** A final failure is in the workspace's audit log as `user.invitation.email_failed`, with the reason. Sending the invitation again sends a new email.
 
+## One-time step: first operator
+
+The [operator console](/modules/operator-console) (`/operator`) is where we create customer workspaces. Operators are created only on the server; there is no signup.
+
+1. **Create yourself.** After the deploy that adds the operator console:
+   ```bash
+   dc exec api node node_modules/@sfdh/db/dist/cli.js create-operator <your email> --name "<Your Name>"
+   ```
+   It prints a setup link valid for 24 hours. Running it again before the link is used prints a new one (the old one stops working).
+2. **Set up.** Open the link, choose a password (at least 16 characters) and scan the QR code with an authenticator app. Sign-in always asks for a code; sessions end after 1 hour without activity.
+3. **Add colleagues** the same way, and send each their link over a trusted channel.
+
+Sample output (locally: `pnpm db:create-operator <email> --name "<Name>"`):
+
+```text
+Created operator olive@sfdh.local (valid until 2026-12-14T10:27:14.530Z):
+http://localhost:8080/operator/setup/6xwQSv09AGDA78LycLmMw8CWDcXU0NdJa5XeWnBa0Nw
+They open the link, choose a password and set up an authenticator app. Share it with them only, over a trusted channel.
+```
+
+**Operator lost their phone or password:** another operator runs `create-operator <email> --reset`. It clears the password and authenticator, ends their sessions and prints a new setup link. **Operator leaves:** `disable-operator <email>` ends their sessions and blocks sign-in at once. Both are in the operator audit log.
+
+## When a workspace's admins are all locked out
+
+Use **emergency admin recovery** in the operator console ([how it works](/modules/operator-console#emergency-admin-recovery)):
+
+1. **Confirm who is asking** through a channel you already trust (the customer's known contact, a ticket from their verified domain). Write down how, for example the ticket number: the console requires it, and every admin of the workspace sees it in an email.
+2. In the console, open the workspace's **Emergency admin recovery** and either reset an active admin's password and MFA, or invite a replacement admin (when no admin can be reached, or the only admin left the company).
+3. **Send the link shown to that person only,** over the channel from step 1. A replacement admin also gets the invitation by email.
+4. **Check it worked.** The workspace's audit log shows `auth.password_reset.completed` or `user.invitation.accepted`.
+
+If the console itself is unavailable, use the command below instead.
+
 ## When the only admin forgets their password
 
-Admins normally reset each other's passwords in the app. If a workspace's only admin is locked out, an operator issues the link from the server instead. The command applies the same rules as the app and writes a `user.password_reset.requested` audit event with the system as actor and `via: runbook`.
+Admins normally reset each other's passwords in the app, and operators use [emergency admin recovery](#when-a-workspace-s-admins-are-all-locked-out). This command is the fallback for when the operator console is unavailable: an operator issues the link from the server instead. The command applies the same rules as the app and writes a `user.password_reset.requested` audit event with the system as actor and `via: runbook`.
 
 1. **Confirm who is asking.** Check through a channel you already trust (the customer's known contact, a ticket from their verified domain) that the request really comes from that admin. The link lets whoever holds it set the password.
 2. **Issue the link.** On the server, with the workspace slug and the admin's email:

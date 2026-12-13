@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { type Database, recordAuditEvent, SYSTEM_ACTOR } from '@sfdh/db';
-import type { EmailJob, InvitationEmailJob } from '@sfdh/types';
+import type { AdminRecoveryNoticeEmailJob, EmailJob, InvitationEmailJob } from '@sfdh/types';
 import { describeSmtpError, type Mailer, smtpFailureReason } from './mailer.js';
 import { redactTokens } from './redact.js';
-import { renderInvitation } from './templates.js';
+import { renderAdminRecoveryNotice, renderInvitation } from './templates.js';
 
 /** Which try this is (1-based) and how many there are, from the queue. */
 export interface EmailAttempt {
@@ -46,6 +46,8 @@ export class EmailSender {
     switch (job.template) {
       case 'invitation':
         return this.sendInvitation(job, attempt);
+      case 'admin_recovery_notice':
+        return this.sendAdminRecoveryNotice(job, attempt);
     }
   }
 
@@ -76,7 +78,8 @@ export class EmailSender {
 
     const email = renderInvitation({
       workspaceName: tenant.name,
-      inviterName: inviter?.name?.trim() || inviter?.email || `The ${tenant.name} admins`,
+      // No inviter: the invitation came from the operator console (first or replacement admin).
+      inviterName: inviter ? inviter.name?.trim() || inviter.email : null,
       inviterEmail: inviter?.email ?? null,
       role: user.role,
       inviteUrl: `${this.appUrl}/invite/${job.token}`,
@@ -134,6 +137,106 @@ export class EmailSender {
       }),
     );
     this.log(`invitation email for user ${user.id}: sent (attempt ${attempt.attempt})`);
+    return 'sent';
+  }
+  /**
+   * One email to each active admin. Each delivery is audited, and a retry skips admins already
+   * emailed, so nobody gets the notice twice when one address fails.
+   */
+  private async sendAdminRecoveryNotice(
+    job: AdminRecoveryNoticeEmailJob,
+    attempt: EmailAttempt,
+  ): Promise<EmailOutcome> {
+    const found = await this.db.withTenant(job.tenantId, async (tx) => {
+      const event = await tx.auditEvent.findUnique({ where: { id: job.auditEventId } });
+      if (!event || event.action !== 'workspace.admin_recovery') return null;
+      const tenant = await tx.tenant.findUnique({ where: { id: job.tenantId } });
+      const admins = await tx.user.findMany({
+        where: { role: 'admin', status: 'active' },
+        orderBy: { createdAt: 'asc' },
+      });
+      const done = await tx.auditEvent.findMany({
+        where: {
+          action: 'workspace.admin_recovery.notice_sent',
+          metadata: { path: ['recoveryEventId'], equals: job.auditEventId },
+        },
+        select: { targetId: true },
+      });
+      return { event, tenant, admins, done: new Set(done.map((d) => d.targetId)) };
+    });
+    if (!found?.tenant) {
+      this.log(`admin recovery notice ${job.auditEventId}: skipped, the event was not found`);
+      return 'superseded';
+    }
+    const { event, tenant, admins, done } = found;
+    const meta = (event.metadata ?? {}) as Record<string, unknown>;
+    const email = renderAdminRecoveryNotice({
+      workspaceName: tenant.name,
+      operatorEmail: event.actorEmail,
+      occurredAt: event.occurredAt,
+      kind: meta.recovery === 'password_reset' ? 'password_reset' : 'admin_invited',
+      adminEmail: event.targetLabel ?? 'an admin',
+      confirmation: typeof meta.confirmation === 'string' ? meta.confirmation : '(not recorded)',
+      usersUrl: `${this.appUrl}/users`,
+    });
+    const request = { requestId: job.requestId };
+
+    const failures: string[] = [];
+    let sent = 0;
+    for (const admin of admins) {
+      if (done.has(admin.id)) continue;
+      const target = { type: 'user', id: admin.id, label: admin.email };
+      try {
+        const { messageId } = await this.mailer.send({ to: admin.email, ...email });
+        sent += 1;
+        await this.db.withTenant(job.tenantId, (tx) =>
+          recordAuditEvent(tx, {
+            tenantId: job.tenantId,
+            action: 'workspace.admin_recovery.notice_sent',
+            actor: SYSTEM_ACTOR,
+            request,
+            target,
+            metadata: { recoveryEventId: job.auditEventId, messageId, attempts: attempt.attempt },
+          }),
+        );
+      } catch (err) {
+        const failure = describeSmtpError(err);
+        const reason = smtpFailureReason(err).slice(0, 500);
+        failures.push(reason);
+        if (failure.sendingLimit) {
+          this.alert(
+            `email sending limit reached: the mail server refused an admin recovery notice (SMTP ${failure.responseCode}).`,
+          );
+        }
+        if (attempt.attempt >= attempt.maxAttempts) {
+          await this.db.withTenant(job.tenantId, (tx) =>
+            recordAuditEvent(tx, {
+              tenantId: job.tenantId,
+              action: 'workspace.admin_recovery.notice_failed',
+              actor: SYSTEM_ACTOR,
+              request,
+              target,
+              metadata: {
+                recoveryEventId: job.auditEventId,
+                attempts: attempt.attempt,
+                reason,
+                smtpCode: failure.responseCode,
+                errorCode: failure.code,
+              },
+            }),
+          );
+        }
+      }
+    }
+    if (failures.length > 0) {
+      const final = attempt.attempt >= attempt.maxAttempts;
+      this.log(
+        `admin recovery notice ${job.auditEventId}: ${failures.length} of ${admins.length - done.size} failed on attempt ${attempt.attempt}/${attempt.maxAttempts}` +
+          `${final ? ', giving up' : ', will retry'}: ${failures[0]}`,
+      );
+      throw new EmailSendError(failures[0] ?? 'send failed');
+    }
+    this.log(`admin recovery notice ${job.auditEventId}: sent to ${sent} admin(s)`);
     return 'sent';
   }
 }
