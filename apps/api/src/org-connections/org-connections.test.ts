@@ -140,7 +140,7 @@ describe.skipIf(!appUrl || !ownerUrl)('Salesforce org connections', () => {
     const res = await call(as, 'POST', '/v1/org-connections/oauth/start', body);
     expect(res.status).toBe(200);
     const url = new URL(res.body.authorizeUrl as string);
-    const binding = res.cookies.find((c) => c.name === 'sfdh_org_oauth')?.value ?? '';
+    const binding = res.cookies.find((c) => c.name === 'sfdh_org_connect_flow')?.value ?? '';
     return { res, url, state: url.searchParams.get('state') ?? '', binding };
   }
 
@@ -164,7 +164,7 @@ describe.skipIf(!appUrl || !ownerUrl)('Salesforce org connections', () => {
     const res = await app.inject({
       method: 'GET',
       url: `/v1/org-connections/oauth/callback?${new URLSearchParams(query).toString()}`,
-      ...(binding !== undefined && { cookies: { sfdh_org_oauth: binding } }),
+      ...(binding !== undefined && { cookies: { sfdh_org_connect_flow: binding } }),
     });
     expect(res.statusCode).toBe(302);
     return { location: new URL(String(res.headers.location)), headers: res.headers };

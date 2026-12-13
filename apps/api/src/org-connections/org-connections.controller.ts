@@ -10,7 +10,7 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import { ORG_OAUTH_COOKIE, parseCookies } from '../auth/cookies.js';
+import { ORG_CONNECT_FLOW_COOKIE, parseCookies } from '../auth/cookies.js';
 import { CurrentPrincipal, Public, RequirePermission } from '../auth/decorators.js';
 import {
   type AuthReply,
@@ -76,7 +76,7 @@ export class OrgConnectionsController {
     @Req() request: AuthRequest,
     @Res() reply: AuthReply,
   ): Promise<void> {
-    const binding = parseCookies(request.headers.cookie)[ORG_OAUTH_COOKIE];
+    const binding = parseCookies(request.headers.cookie)[ORG_CONNECT_FLOW_COOKIE];
     const location = await this.orgs.callback(strings(query), binding, requestContext(request));
     reply
       .status(302)

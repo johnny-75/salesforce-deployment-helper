@@ -19,7 +19,7 @@ import {
 import { AuditService } from '../audit/audit.service.js';
 import { AUTH_CONFIG, type AuthConfig } from '../auth/auth.config.js';
 import { safeReturnTo } from '../auth/auth.schemas.js';
-import { ORG_OAUTH_COOKIE, clearCookie, serializeCookie } from '../auth/cookies.js';
+import { ORG_CONNECT_FLOW_COOKIE, clearCookie, serializeCookie } from '../auth/cookies.js';
 import { randomToken, sha256 } from '../auth/crypto.js';
 import type { Principal } from '../auth/principal.js';
 import {
@@ -216,7 +216,7 @@ export class OrgConnectionsService {
       return flow.id;
     });
     // Lax: Salesforce sends the browser back with a top-level GET, which carries Lax cookies.
-    const cookie = serializeCookie(ORG_OAUTH_COOKIE, binding, {
+    const cookie = serializeCookie(ORG_CONNECT_FLOW_COOKIE, binding, {
       maxAgeSeconds: ORG_OAUTH_FLOW_TTL_MS / 1000,
       secure: this.authConfig.secureCookies,
       sameSite: 'Lax',
@@ -290,7 +290,7 @@ export class OrgConnectionsService {
   }
 
   cookieCleared(): string {
-    return clearCookie(ORG_OAUTH_COOKIE, {
+    return clearCookie(ORG_CONNECT_FLOW_COOKIE, {
       secure: this.authConfig.secureCookies,
       sameSite: 'Lax',
     });

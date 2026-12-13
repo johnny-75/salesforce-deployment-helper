@@ -102,7 +102,7 @@ Returns one [org connection object](#org-connection-object). `404 not_found` if 
 
 `POST /v1/org-connections/oauth/start` · `connections.manage`
 
-Saves an approval for 10 minutes and answers with the Salesforce URL to send the browser to (a full-page navigation, not `fetch`). Sets the `sfdh_org_oauth` cookie, which ties the approval to this browser.
+Saves an approval for 10 minutes and answers with the Salesforce URL to send the browser to (a full-page navigation, not `fetch`). Sets the `sfdh_org_connect_flow` cookie, which ties the approval to this browser.
 
 ```bash
 curl -X POST https://staging.felizen.com/api/v1/org-connections/oauth/start \
@@ -119,7 +119,7 @@ curl -X POST https://staging.felizen.com/api/v1/org-connections/oauth/start \
 **200**
 
 ```http
-Set-Cookie: sfdh_org_oauth=QnVgVOMP8Iy7XFmidOp5UjrqK7ut3tytnwo9f-RDdYs; Path=/; HttpOnly; Max-Age=600; Secure; SameSite=Lax
+Set-Cookie: sfdh_org_connect_flow=QnVgVOMP8Iy7XFmidOp5UjrqK7ut3tytnwo9f-RDdYs; Path=/; HttpOnly; Max-Age=600; Secure; SameSite=Lax
 Cache-Control: no-store
 ```
 
@@ -180,7 +180,7 @@ Register `API_PUBLIC_URL` + `/v1/org-connections/oauth/callback` as the callback
 | `error`             | Set by Salesforce instead of `code` when the user denies or it refuses. |
 | `error_description` | Salesforce's text for `error`.                                          |
 
-It always answers `302` to the web app, on the `returnTo` page from the start (default `/settings/orgs`), and clears the `sfdh_org_oauth` cookie.
+It always answers `302` to the web app, on the `returnTo` page from the start (default `/settings/orgs`), and clears the `sfdh_org_connect_flow` cookie.
 
 **Connected.** The new (or reconnected) org's ID; the worker is checking it.
 

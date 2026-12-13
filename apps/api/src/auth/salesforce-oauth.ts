@@ -41,8 +41,11 @@ export class OrgConnectError extends Error {
   }
 }
 
+/** Drops trailing slashes. A loop, not /\/+$/, which is quadratic on long runs of slashes. */
 function trimUrl(value: string): string {
-  return value.replace(/\/+$/, '');
+  let end = value.length;
+  while (end > 0 && value[end - 1] === '/') end -= 1;
+  return value.slice(0, end);
 }
 
 export function loadSalesforceOAuthConfig(
@@ -106,11 +109,12 @@ export function resolveLoginUrl(
   if (!myDomain) {
     return orgType === 'sandbox' ? config.sandboxLoginUrl : config.productionLoginUrl;
   }
-  const host = myDomain
-    .trim()
-    .toLowerCase()
-    .replace(/^https:\/\//, '')
-    .replace(/\/+$/, '');
+  const host = trimUrl(
+    myDomain
+      .trim()
+      .toLowerCase()
+      .replace(/^https:\/\//, ''),
+  );
   const match = MY_DOMAIN_HOST.exec(host);
   if (!match) {
     throw new OrgConnectError(

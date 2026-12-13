@@ -85,6 +85,25 @@ describe('Salesforce OAuth', () => {
     );
   });
 
+  it('trims trailing slashes in linear time, whatever the input', async () => {
+    expect(resolveLoginUrl(config(), 'production', 'acme.my.salesforce.com///')).toBe(
+      'https://acme.my.salesforce.com',
+    );
+    // Many slashes not at the end: a /\/+$/ regex would take quadratic time here.
+    const slashes = `https://acme.my.salesforce.com${'/'.repeat(100_000)}x`;
+    const started = Date.now();
+    await expect(
+      exchangeCode(
+        config(),
+        'https://login.salesforce.com',
+        'c',
+        'v',
+        fakeFetch(200, tokenBody({ instance_url: slashes })),
+      ),
+    ).rejects.toMatchObject({ code: 'salesforce_response_invalid' });
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
   it('only treats https Salesforce hosts as Salesforce', () => {
     expect(isSalesforceHost('https://login.salesforce.com')).toBe(true);
     expect(isSalesforceHost('https://acme.my.salesforce.com')).toBe(true);
