@@ -131,6 +131,8 @@ services:
     environment:
       MIGRATE_DATABASE_URL: postgresql://sfdh:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/sfdh
       DATABASE_URL: postgresql://sfdh_api:${APP_DB_PASSWORD}@postgres:5432/sfdh
+      # create-operator prints a setup link built from this.
+      APP_URL: https://${SITE_DOMAIN}
     depends_on:
       postgres:
         condition: service_healthy
