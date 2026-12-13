@@ -1,4 +1,14 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, Patch, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  Patch,
+  Post,
+} from '@nestjs/common';
 import { CurrentPrincipal, RequirePermission } from '../auth/decorators.js';
 import type { Principal } from '../auth/principal.js';
 import { parse } from '../errors/validation.js';
@@ -77,5 +87,32 @@ export class UsersController {
     @Param('id') id: string,
   ): Promise<PasswordResetDto> {
     return this.users.requestPasswordReset(principal, parse(userIdSchema, id));
+  }
+
+  /** Ends access for someone who left: no sign-in of any kind, every session ends. */
+  @Post(':id/deactivate')
+  @HttpCode(200)
+  @RequirePermission('users.manage')
+  deactivate(@CurrentPrincipal() principal: Principal, @Param('id') id: string): Promise<UserDto> {
+    return this.users.deactivate(principal, parse(userIdSchema, id));
+  }
+
+  /** Lets a deactivated user sign in again with their existing password, authenticator or SSO. */
+  @Post(':id/reactivate')
+  @HttpCode(200)
+  @RequirePermission('users.manage')
+  reactivate(@CurrentPrincipal() principal: Principal, @Param('id') id: string): Promise<UserDto> {
+    return this.users.reactivate(principal, parse(userIdSchema, id));
+  }
+
+  /** Cancels an invitation that was never accepted; the link stops working. */
+  @Delete(':id/invitation')
+  @HttpCode(204)
+  @RequirePermission('users.manage')
+  cancelInvitation(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id') id: string,
+  ): Promise<void> {
+    return this.users.cancelInvitation(principal, parse(userIdSchema, id));
   }
 }

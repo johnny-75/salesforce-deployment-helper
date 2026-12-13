@@ -485,6 +485,58 @@ describe.skipIf(!appUrl || !ownerUrl)('sign-in, MFA, sessions and SSO', () => {
     });
   });
 
+  describe('deactivation', () => {
+    it('ends every way in for a deactivated user, and reactivation restores their sign-in', async () => {
+      const cookie = await signIn(emails.dev);
+      const reset = await call('POST', `/v1/users/${ids.dev}/password-reset`, { as: ids.admin });
+      expect(reset.status).toBe(201);
+      const resetToken = String(reset.body.resetUrl).split('/reset-password/')[1];
+
+      const res = await call('POST', `/v1/users/${ids.dev}/deactivate`, { as: ids.admin });
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ id: ids.dev, status: 'disabled' });
+
+      // The session ends at its next request.
+      const me = await call('GET', '/v1/me', { cookies: { sfdh_session: cookie } });
+      expect(me.status).toBe(401);
+      // No password sign-in (same answer as a wrong password, so it reveals nothing).
+      const login = await call('POST', '/v1/auth/login', {
+        payload: { email: emails.dev, password: PASSWORD },
+      });
+      expect(login.status).toBe(401);
+      expect(login.cookies.sfdh_session).toBeUndefined();
+      // The open reset link stopped working, and stays dead after reactivation.
+      const check = await call('POST', '/v1/auth/password-reset/check', {
+        payload: { token: resetToken },
+      });
+      expect(check.status).toBe(404);
+
+      const back = await call('POST', `/v1/users/${ids.dev}/reactivate`, { as: ids.admin });
+      expect(back.status).toBe(200);
+      expect(back.body).toMatchObject({ status: 'active', hasPassword: true, mfaEnabled: true });
+      expect(
+        (await call('POST', '/v1/auth/password-reset/check', { payload: { token: resetToken } }))
+          .status,
+      ).toBe(404);
+      // Existing password and authenticator work again: straight to the code, no re-enrolment.
+      await owner.query('UPDATE users SET mfa_last_step = NULL WHERE id = $1', [ids.dev]);
+      const again = await call('POST', '/v1/auth/login', {
+        payload: { email: emails.dev, password: PASSWORD },
+      });
+      expect(again.body.status).toBe('mfa_required');
+      expect(await signIn(emails.dev)).not.toBe('');
+    });
+
+    it('only admins can deactivate, and never another workspace’s user', async () => {
+      const denied = await call('POST', `/v1/users/${ids.victim}/deactivate`, { as: ids.dev });
+      expect(denied.status).toBe(403);
+      const other = await call('POST', `/v1/users/${ids.bAdmin}/deactivate`, { as: ids.admin });
+      expect(other.status).toBe(404);
+      const { rows } = await owner.query('SELECT status FROM users WHERE id = $1', [ids.bAdmin]);
+      expect(rows[0].status).toBe('active');
+    });
+  });
+
   describe('invitations', () => {
     it('accepts an invitation with a password and goes straight to MFA enrolment', async () => {
       const invite = await call('POST', '/v1/users/invitations', {
@@ -825,6 +877,35 @@ describe.skipIf(!appUrl || !ownerUrl)('sign-in, MFA, sessions and SSO', () => {
       );
       expect(String(cb.headers.location)).toContain('error=sso_user_not_found');
       expect(cb.cookies.sfdh_session).toBeUndefined();
+    });
+
+    it('refuses SSO for a deactivated user until they are reactivated', async () => {
+      const callback = async (code: string) => {
+        const { location, binding } = await startOidc(emails.oidcUser);
+        idp.codes.set(code, {
+          nonce: location.searchParams.get('nonce') ?? '',
+          challenge: location.searchParams.get('code_challenge') ?? '',
+          email: emails.oidcUser,
+        });
+        return call(
+          'GET',
+          `/v1/auth/sso/oidc/callback?code=${code}&state=${location.searchParams.get('state')}`,
+          { cookies: { sfdh_sso_flow: binding } },
+        );
+      };
+      expect(
+        (await call('POST', `/v1/users/${ids.oidcUser}/deactivate`, { as: ids.admin })).status,
+      ).toBe(200);
+      const refused = await callback('code-deactivated');
+      expect(String(refused.headers.location)).toContain('error=account_disabled');
+      expect(refused.cookies.sfdh_session).toBeUndefined();
+
+      expect(
+        (await call('POST', `/v1/users/${ids.oidcUser}/reactivate`, { as: ids.admin })).status,
+      ).toBe(200);
+      const ok = await callback('code-reactivated');
+      expect(ok.headers.location).toBe('https://app.test/releases');
+      expect(ok.cookies.sfdh_session?.value).toBeTruthy();
     });
 
     it('sends unknown domains back to the login page', async () => {

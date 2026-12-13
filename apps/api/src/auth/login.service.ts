@@ -402,7 +402,7 @@ export class LoginService {
       new AppError(
         404,
         'invitation_invalid',
-        'This invitation link is not valid. It may have expired or already been used.',
+        'This invitation link is not valid. It may have expired, been cancelled, or already been used.',
         'Ask an admin in your workspace to send you a new invitation.',
       );
     const tokenHash = sha256(input.token);

@@ -102,7 +102,7 @@ One row per person per tenant. The same email can exist in several tenants, for 
 | `created_at`                | timestamptz            | When the row was created                                                      |
 | `updated_at`                | timestamptz            | Last change                                                                   |
 
-**RLS:** rows of the current tenant only, for both reading and writing. A row can't be inserted into, or moved to, another tenant. **App role rights:** `SELECT`, `INSERT`, `UPDATE`. There is no `DELETE`: users are disabled, never removed, so audit history stays intact.
+**RLS:** rows of the current tenant only, for both reading and writing. A row can't be inserted into, or moved to, another tenant. **App role rights:** `SELECT`, `INSERT`, `UPDATE`, and `DELETE` of `invited` rows only (a restrictive RLS policy), so an admin can cancel an invitation. Anyone who accepted is deactivated, never removed, so audit history stays intact.
 
 #### Sign-in tables
 

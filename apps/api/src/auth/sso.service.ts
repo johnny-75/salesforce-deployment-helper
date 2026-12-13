@@ -408,8 +408,8 @@ export class SsoService {
       if (user.status === 'disabled') {
         const error = new SsoError(
           'account_disabled',
-          'Your account is disabled.',
-          'Ask an admin in your workspace to re-enable your account.',
+          'Your account has been deactivated.',
+          'Ask an admin in your workspace to reactivate your account.',
         );
         error.subject = { id: user.id, email: user.email };
         throw error;

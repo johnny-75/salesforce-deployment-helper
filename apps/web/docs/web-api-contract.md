@@ -7,6 +7,7 @@ Pulled from `johnny-75/salesforce-deployment-helper` main at `bab130177e1320e688
 - `GET /api/v1/me`: `{ user, tenant: { id, name, slug }, permissions: string[], recoveryCodesRemaining: number }` (0–10; 0 for SSO-only users).
 - `GET /api/v1/users`: `{ users: User[] }`. User fields consumed: `id`, `email`, nullable `name`, `role`, `status`, `hasPassword`, `mfaEnabled`.
 - `POST /api/v1/users/{id}/password-reset`, no body: `{ user, resetUrl, expiresAt, mfaRequired }`. Only `users.manage` can issue links; only active users. Links last 1 hour and are shown once. SSO enforcement can refuse issuance; display the API cause and fix.
+- `POST /api/v1/users/{id}/deactivate` and `POST /api/v1/users/{id}/reactivate`, no body: the updated `User` (`status` becomes `disabled` / `active`). `DELETE /api/v1/users/{id}/invitation`, no body: `204`, only for `invited` users; drop them from the list. Only `users.manage`. `409` refusals (last active admin, deactivating yourself, wrong status) carry a cause and fix to display.
 - `POST /api/v1/auth/password-reset/check`, `{ token }`: `{ email, workspace: { name, slug }, mfaRequired, recoveryCodesAvailable, expiresAt }`.
 - `POST /api/v1/auth/password-reset/complete`, `{ token, password, code? , recoveryCode? }`: `{ status: "password_changed", email, workspace }`. Password is 12–1024 characters; MFA requires either a six-digit code or a recovery code, never both. Does not sign the user in.
 
