@@ -40,19 +40,21 @@ Every endpoint needs authentication unless its page says otherwise.
 
 ## Status codes
 
-| Code | Meaning                                                                |
-| ---- | ---------------------------------------------------------------------- |
-| 200  | Success                                                                |
-| 201  | Created                                                                |
-| 400  | The request is invalid; the error says which fields                    |
-| 204  | Success, no body                                                       |
-| 302  | Redirect (SSO browser navigations only)                                |
-| 401  | Not signed in, session ended, MFA step not done, or account not active |
-| 403  | Signed in, but the role doesn't allow this                             |
-| 404  | Not found, or it belongs to another workspace                          |
-| 409  | Conflicts with the current state, such as removing the last admin      |
-| 429  | Too many failed sign-in attempts; the account is locked for 15 minutes |
-| 500  | Server error; quote the `requestId` to support                         |
+| Code | Meaning                                                                    |
+| ---- | -------------------------------------------------------------------------- |
+| 200  | Success                                                                    |
+| 201  | Created                                                                    |
+| 202  | Accepted: a worker job was queued; read the record for the result          |
+| 400  | The request is invalid; the error says which fields                        |
+| 204  | Success, no body                                                           |
+| 302  | Redirect (SSO and Salesforce OAuth browser navigations only)               |
+| 401  | Not signed in, session ended, MFA step not done, or account not active     |
+| 403  | Signed in, but the role doesn't allow this                                 |
+| 404  | Not found, or it belongs to another workspace                              |
+| 409  | Conflicts with the current state, such as removing the last admin          |
+| 429  | Too many failed sign-in attempts; the account is locked for 15 minutes     |
+| 500  | Server error; quote the `requestId` to support                             |
+| 503  | Not available right now (job queue down, feature not set up on the server) |
 
 Every error uses the same body. See [Errors](/api/errors).
 

@@ -1,6 +1,8 @@
 import { Database } from '@sfdh/db';
 import { installLogRedaction } from '@sfdh/token-vault/redact';
-import type { EmailJob, SsoDomainVerifyJob } from '@sfdh/types';
+import { keyProviderFromEnv, TokenVault } from '@sfdh/token-vault';
+import { SecretReader } from '@sfdh/token-vault/reveal';
+import type { EmailJob, OrgConnectionCheckJob, SsoDomainVerifyJob } from '@sfdh/types';
 import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { AuditExporter } from './audit-export/export.js';
@@ -9,6 +11,8 @@ import { smtpConfigFromEnv } from './email/config.js';
 import { SmtpMailer } from './email/mailer.js';
 import { redactTokens } from './email/redact.js';
 import { EmailSender } from './email/sender.js';
+import { OrgConnectionChecker } from './org-connections/checker.js';
+import { salesforceAppFromEnv } from './org-connections/config.js';
 import { QUEUES } from './queues.js';
 import { dnsOptionsFromEnv, dnsTxtResolver } from './sso-domains/dns.js';
 import { SsoDomainVerifier } from './sso-domains/verifier.js';
@@ -105,6 +109,39 @@ if (db) {
   console.log('sso domain verification: listening for checks, re-checking hourly');
 } else {
   console.warn('sso domain verification is off: set DATABASE_URL.');
+}
+
+// Salesforce org connections: after an org is connected (or someone asks for a re-check), sign in
+// with the stored refresh token and record the org, the connected user and missing permissions.
+if (db) {
+  const keys = keyProviderFromEnv();
+  const salesforceApp = salesforceAppFromEnv();
+  const checker = new OrgConnectionChecker(
+    db,
+    new SecretReader(db, keys),
+    new TokenVault(keys),
+    salesforceApp,
+    (m) => console.log(m),
+  );
+  const orgWorker = new Worker(
+    QUEUES.orgConnections,
+    async (job) => {
+      const data = job.data as OrgConnectionCheckJob;
+      const final = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
+      return { outcome: await checker.check(data.tenantId, data.orgConnectionId, { final }) };
+    },
+    { connection, concurrency: 4 },
+  );
+  orgWorker.on('failed', (job, err) =>
+    console.error(`org check ${job?.id ?? 'job'} failed: ${err.message}`),
+  );
+  workers.push(orgWorker);
+  if (!salesforceApp) {
+    console.warn('org checks: SALESFORCE_CLIENT_ID is not set; checks will report it on each org.');
+  }
+  console.log('org connections: listening for org checks');
+} else {
+  console.warn('org checks are off: set DATABASE_URL.');
 }
 
 // Email: every email the app sends (invitations first). The API queues jobs; this worker sends

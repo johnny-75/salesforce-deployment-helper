@@ -59,6 +59,8 @@ model Tenant {
   recoveryCodes  MfaRecoveryCode[]
   tenantKey      TenantKey?
   vaultSecrets   VaultSecret[]
+  orgConnections OrgConnection[]
+  orgOAuthFlows  OrgOAuthFlow[]
 
   @@map("tenants")
 }
@@ -95,11 +97,12 @@ model User {
   createdAt              DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  invitedBy User?     @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
-  invitees  User[]    @relation("InvitedBy")
+  tenant        Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  invitedBy     User?             @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
+  invitees      User[]            @relation("InvitedBy")
   sessions      Session[]
   recoveryCodes MfaRecoveryCode[]
+  orgOAuthFlows OrgOAuthFlow[]
 
   @@unique([tenantId, email])
   @@index([email])
@@ -317,26 +320,26 @@ model AuditExport {
 /// A platform operator. Created only by `sfdh-db create-operator` as the schema owner: the app
 /// role cannot insert rows here, so there is no way to sign up.
 model Operator {
-  id                 String    @id @default(uuid(7)) @db.Uuid
+  id             String    @id @default(uuid(7)) @db.Uuid
   /// Stored lower-cased.
-  email              String    @unique
-  name               String?
+  email          String    @unique
+  name           String?
   /// scrypt hash; null until the operator opens their setup link.
-  passwordHash       String?   @map("password_hash")
+  passwordHash   String?   @map("password_hash")
   /// TOTP secret, AES-256-GCM encrypted by the API. Required: operators always use MFA.
-  mfaSecret          String?   @map("mfa_secret")
-  mfaEnabledAt       DateTime? @map("mfa_enabled_at") @db.Timestamptz(3)
-  mfaLastStep        BigInt?   @map("mfa_last_step")
-  failedLogins       Int       @default(0) @map("failed_logins")
-  lockedUntil        DateTime? @map("locked_until") @db.Timestamptz(3)
+  mfaSecret      String?   @map("mfa_secret")
+  mfaEnabledAt   DateTime? @map("mfa_enabled_at") @db.Timestamptz(3)
+  mfaLastStep    BigInt?   @map("mfa_last_step")
+  failedLogins   Int       @default(0) @map("failed_logins")
+  lockedUntil    DateTime? @map("locked_until") @db.Timestamptz(3)
   /// SHA-256 of the one-time setup link printed by `create-operator`.
-  setupTokenHash     String?   @unique @map("setup_token_hash")
-  setupExpiresAt     DateTime? @map("setup_expires_at") @db.Timestamptz(3)
-  lastLoginAt        DateTime? @map("last_login_at") @db.Timestamptz(3)
+  setupTokenHash String?   @unique @map("setup_token_hash")
+  setupExpiresAt DateTime? @map("setup_expires_at") @db.Timestamptz(3)
+  lastLoginAt    DateTime? @map("last_login_at") @db.Timestamptz(3)
   /// Set by `sfdh-db disable-operator`; a disabled operator cannot sign in.
-  disabledAt         DateTime? @map("disabled_at") @db.Timestamptz(3)
-  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  disabledAt     DateTime? @map("disabled_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   sessions OperatorSession[]
 
@@ -425,8 +428,96 @@ model VaultSecret {
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  orgConnections OrgConnection[]
 
   @@index([tenantId])
   @@map("vault_secrets")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Salesforce org connections (OAuth 2.0 web server flow with PKCE).
+// ---------------------------------------------------------------------------------------------
+
+enum OrgType {
+  production
+  sandbox
+
+  @@map("org_type")
+}
+
+enum OrgConnectionStatus {
+  /// Connected; the worker has not finished checking the org yet.
+  checking
+  /// The worker signed in and read the org. Missing permissions are a warning, not an error.
+  connected
+  /// The worker could not use the connection; see last_error.
+  error
+
+  @@map("org_connection_status")
+}
+
+/// A Salesforce org connected through OAuth. One row per org per workspace: connecting the same
+/// org again replaces its token. The refresh token lives only in the token vault.
+model OrgConnection {
+  id                   String              @id @default(uuid(7)) @db.Uuid
+  tenantId             String              @map("tenant_id") @db.Uuid
+  /// 18-character Salesforce org ID (00D�).
+  sfOrgId              String              @map("sf_org_id")
+  /// Production or sandbox. Chosen at connect time; the worker corrects it from Organization.IsSandbox.
+  orgType              OrgType             @map("org_type")
+  /// The OAuth host used to connect: login.salesforce.com, test.salesforce.com or a My Domain.
+  loginUrl             String              @map("login_url")
+  /// The org's API host, from the token response (https://�.my.salesforce.com).
+  instanceUrl          String              @map("instance_url")
+  /// Organization.Name, read by the worker.
+  orgName              String?             @map("org_name")
+  /// The connected (integration) user's 18-character ID (005�).
+  sfUserId             String              @map("sf_user_id")
+  /// The connected user's Salesforce username, read by the worker.
+  username             String?
+  /// The vault secret holding the refresh token (purpose salesforce.refresh_token).
+  refreshTokenSecretId String              @map("refresh_token_secret_id") @db.Uuid
+  status               OrgConnectionStatus @default(checking)
+  /// Required user permissions the connected user lacks (PermissionSet field names). Empty when all are there.
+  missingPermissions   String[]            @default([]) @map("missing_permissions")
+  /// The last check's problem: { code, cause, fix }. Null when the last check passed.
+  lastError            Json?               @map("last_error")
+  lastCheckedAt        DateTime?           @map("last_checked_at") @db.Timestamptz(3)
+  connectedById        String?             @map("connected_by_id") @db.Uuid
+  connectedAt          DateTime            @default(now()) @map("connected_at") @db.Timestamptz(3)
+  createdAt            DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant       Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  refreshToken VaultSecret @relation(fields: [refreshTokenSecretId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, sfOrgId])
+  @@unique([refreshTokenSecretId])
+  @@map("org_connections")
+}
+
+/// A Salesforce OAuth approval in progress (10 minutes). Its ID is the OAuth `state`; consumed once
+/// by the callback.
+model OrgOAuthFlow {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  /// Who started it; the callback acts as this user.
+  userId       String   @map("user_id") @db.Uuid
+  /// SHA-256 of the browser-binding cookie, so a flow started in one browser cannot finish in another.
+  bindingHash  String   @map("binding_hash")
+  /// PKCE code verifier, sent with the authorization code.
+  codeVerifier String   @map("code_verifier")
+  orgType      OrgType  @map("org_type")
+  loginUrl     String   @map("login_url")
+  /// Path in the web app to return to.
+  returnTo     String   @map("return_to")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt    DateTime @map("expires_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("org_oauth_flows")
 }

@@ -74,6 +74,19 @@ Current references: `docs/sprint-1/operator.md` (endpoints) and `docs/sprint-1/o
 
 Pages: `/operator/setup/{token}`, `/operator/login`, `/operator` (workspace list, Create workspace, Send again, Emergency admin recovery with the required "How did you confirm this request?" note and exactly two actions) and `/operator/audit`. Invitation and reset links are kept in page state and shown once with a copy button. The customer audit log's actor type gains `operator`.
 
+## SFDH-202: Salesforce org connections
+
+References: `docs/sprint-1/org-connections.md` (endpoints) and `docs/sprint-1/salesforce-orgs.md` (module). Put the calls and zod schemas in `src/lib/orgs-api.ts`. The API owns permissions, the OAuth state, PKCE, token storage and audit events; the browser never sees a Salesforce token.
+
+- `GET /api/v1/org-connections`: `{ connections: OrgConnection[] }`. OrgConnection: `id`, `orgId`, `orgType` (`production` | `sandbox`), nullable `orgName`, `instanceUrl`, `loginUrl`, nullable `username`, `salesforceUserId`, `status` (`checking` | `connected` | `error`), `missingPermissions: [{ permission, label }]`, nullable `warning: { code, cause, fix }`, nullable `lastError: { code, cause, fix }`, nullable `lastCheckedAt`, nullable `connectedById`, `connectedAt`, `createdAt`, `updatedAt`. Any signed-in user.
+- `GET /api/v1/org-connections/{id}`: one OrgConnection.
+- `POST /api/v1/org-connections/oauth/start`, `{ orgType, myDomain?, returnTo? }`: `200 { authorizeUrl, expiresAt }`. Then **navigate the whole page** to `authorizeUrl` (`window.location.assign`), never fetch it. `returnTo` is a plain in-app path (default `/settings/orgs`; the project wizard passes its own step). `400 my_domain_invalid | my_domain_type_mismatch`, `403 forbidden`, `503 salesforce_not_configured`: show cause and fix.
+- Salesforce returns the browser to the API, which redirects to `returnTo` with either `?orgConnectionId=<id>` (success) or `?error=<code>&cause=<text>&fix=<text>` (show both; codes in `org-connections.md` → Callback errors). Remove these parameters from the URL once read.
+- `POST /api/v1/org-connections/{id}/check`, no body: `202 { connection, check: "queued" }`. `503 org_check_unavailable` keeps cause and fix.
+- After a connect (`orgConnectionId` in the URL) or a check, re-read `GET /api/v1/org-connections/{id}` every 2 seconds for up to one minute, until `status` is not `checking` (connect) or `lastCheckedAt` changes (check).
+
+Page: `/settings/orgs` (**Settings → Salesforce orgs**), visible to everyone; **Connect org** and **Check again** only with `connections.manage` from `/api/v1/me`. Connect org opens a small form: org type (Production / Sandbox, required), an optional "My Domain (only if your org blocks login.salesforce.com)" field, and the copy "We recommend connecting as a dedicated integration user with API Enabled, Modify Metadata Through Metadata API Functions and View Setup and Configuration, so the connection doesn't depend on one person's account." Each org shows name (or org ID while checking), a Production/Sandbox badge, org ID, username, status (`checking` spinner, `connected`, `error`), `warning` (amber, with the missing permission labels) and `lastError` (red), each with cause and fix, and "Last checked" time. No disconnect yet (it comes with connection health).
+
 The PRD and architecture define the Mode B endpoints (`/v1/...`) but not the endpoints the web app reads. The web app currently expects the endpoints below. They are an assumption made while building the UI: change this file and `src/lib/releases-api.ts` together when the real API differs.
 
 All fields are camelCase JSON. Fields marked optional may be missing or `null`.

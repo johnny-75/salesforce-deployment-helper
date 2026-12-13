@@ -116,6 +116,10 @@ One row per person per tenant. The same email can exist in several tenants, for 
 
 `tenant_keys` holds each workspace's key reference and `vault_secrets` its encrypted tokens (ciphertext only). Both have `tenant_id` and a `tenant_isolation` policy. The app role can't delete a key, only mark it destroyed, and can change only a secret's ciphertext, never its owner or purpose. See [Token vault](/modules/token-vault#what-the-database-holds).
 
+#### Org connection tables
+
+`org_connections` holds each connected Salesforce org (one row per org per workspace) and `org_oauth_flows` the OAuth approvals in progress. The refresh token stays in the token vault; `org_connections.refresh_token_secret_id` points at it. The app role can't delete a connection or change its workspace or org ID. `auth_find_org_oauth_flow_tenant(state)` is the callback's one cross-tenant lookup. See [Salesforce org connections](/modules/salesforce-orgs#data).
+
 #### Operator tables
 
 `operators`, `operator_sessions` and `operator_audit_events` belong to the [operator console](/modules/operator-console#data). They have no `tenant_id`: operators are our staff, outside every workspace. The app role can't insert into `operators` (only `sfdh-db create-operator`, as the owner, can), and `operator_audit_events` is append-only like `audit_events`.

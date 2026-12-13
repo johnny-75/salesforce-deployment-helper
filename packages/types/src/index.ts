@@ -80,3 +80,4 @@ export function isRole(value: unknown): value is Role {
 export * from './audit.js';
 export * from './sso-domains.js';
 export * from './email.js';
+export * from './org-connections.js';

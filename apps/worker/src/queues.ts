@@ -1,4 +1,4 @@
-import { EMAIL_QUEUE, SSO_DOMAIN_QUEUE } from '@sfdh/types';
+import { EMAIL_QUEUE, ORG_CONNECTION_QUEUE, SSO_DOMAIN_QUEUE } from '@sfdh/types';
 
 /** Queue names shared by the API (producer) and the worker (consumer). */
 export const QUEUES = {
@@ -6,4 +6,5 @@ export const QUEUES = {
   auditExport: 'audit-export',
   ssoDomains: SSO_DOMAIN_QUEUE,
   email: EMAIL_QUEUE,
+  orgConnections: ORG_CONNECTION_QUEUE,
 } as const;

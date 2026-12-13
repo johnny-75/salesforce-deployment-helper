@@ -2,6 +2,8 @@
 
 export const SESSION_COOKIE = 'sfdh_session';
 export const SSO_FLOW_COOKIE = 'sfdh_sso_flow';
+/** Binds a Salesforce org approval to the browser that started it. */
+export const ORG_CONNECT_FLOW_COOKIE = 'sfdh_org_connect_flow';
 
 export function parseCookies(header: string | string[] | undefined): Record<string, string> {
   const raw = Array.isArray(header) ? header.join('; ') : (header ?? '');

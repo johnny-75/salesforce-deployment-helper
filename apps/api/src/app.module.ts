@@ -5,6 +5,7 @@ import { DbModule } from './db/db.module.js';
 import { EmailModule } from './email/email.module.js';
 import { HealthController } from './health.controller.js';
 import { OperatorModule } from './operator/operator.module.js';
+import { OrgConnectionsModule } from './org-connections/org-connections.module.js';
 import { SsoConnectionsModule } from './sso-connections/sso-connections.module.js';
 import { UsersModule } from './users/users.module.js';
 
@@ -16,6 +17,7 @@ import { UsersModule } from './users/users.module.js';
     AuthModule,
     UsersModule,
     SsoConnectionsModule,
+    OrgConnectionsModule,
     OperatorModule,
   ],
   controllers: [HealthController],
