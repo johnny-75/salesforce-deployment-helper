@@ -79,12 +79,18 @@ export type AcceptInvitationInput = z.infer<typeof acceptInvitationSchema>;
 
 export const passwordResetCheckSchema = z.object({ token: linkToken });
 
-export const passwordResetCompleteSchema = z.object({
-  token: linkToken,
-  password: newPassword,
-  /** Required when the user has set up an authenticator app. */
-  code: totpCode.optional(),
-});
+export const passwordResetCompleteSchema = z
+  .object({
+    token: linkToken,
+    password: newPassword,
+    /** When the user has set up an authenticator app, this or `recoveryCode` is required. */
+    code: totpCode.optional(),
+    recoveryCode: recoveryCode.optional(),
+  })
+  .refine(
+    (v) => v.code === undefined || v.recoveryCode === undefined,
+    'give either code (from your authenticator app) or recoveryCode, not both',
+  );
 export type PasswordResetCompleteInput = z.infer<typeof passwordResetCompleteSchema>;
 
 export const discoverSchema = z.object({ email });

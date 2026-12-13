@@ -378,18 +378,20 @@ Content-Type: application/json
 {
   "email": "dev@acme.test",
   "workspace": { "name": "Acme Corp", "slug": "acme" },
-  "mfaRequired": false,
+  "mfaRequired": true,
+  "recoveryCodesAvailable": true,
   "expiresAt": "2026-12-13T03:04:37.711Z"
 }
 ```
 
-| Field            | Type              | Description                                                               |
-| ---------------- | ----------------- | ------------------------------------------------------------------------- |
-| `email`          | string            | The account whose password will change. Show it so the user can check it. |
-| `workspace.name` | string            | The workspace's display name.                                             |
-| `workspace.slug` | string            | The workspace slug.                                                       |
-| `mfaRequired`    | boolean           | Show a field for the 6-digit code from the authenticator app.             |
-| `expiresAt`      | string (ISO 8601) | When the link stops working.                                              |
+| Field                    | Type              | Description                                                                                                                                                                         |
+| ------------------------ | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `email`                  | string            | The account whose password will change. Show it so the user can check it.                                                                                                           |
+| `workspace.name`         | string            | The workspace's display name.                                                                                                                                                       |
+| `workspace.slug`         | string            | The workspace slug.                                                                                                                                                                 |
+| `mfaRequired`            | boolean           | Show a field for the 6-digit code from the authenticator app.                                                                                                                       |
+| `recoveryCodesAvailable` | boolean           | The user has unused [recovery codes](/modules/sign-in#recovery-codes): offer "Use a recovery code" instead of the authenticator code. Always `false` when `mfaRequired` is `false`. |
+| `expiresAt`              | string (ISO 8601) | When the link stops working.                                                                                                                                                        |
 
 ### Errors
 
@@ -409,6 +411,8 @@ The `fix` for `password_reset_invalid` is `Ask an admin in your workspace for a 
 - every session of the user is ended, in every browser;
 - an `auth.password_reset.completed` [audit event](/modules/audit-log#what-is-recorded) is written.
 
+When the user has an authenticator app, they confirm it's them with either a current authenticator `code` or one of their `recoveryCode`s. A recovery code used here is spent, as at sign-in, and an `auth.mfa.recovery_code.used` audit event is written. If the request fails (wrong code, expired link), the recovery code isn't spent.
+
 It doesn't sign the user in and sets no cookie. Send them to the login page (prefill `email` and `workspace`) to sign in with the new password and their MFA code.
 
 ### Request
@@ -424,11 +428,22 @@ Content-Type: application/json
 }
 ```
 
-| Field      | Type   | Required                     | Rules                                     | Description                                                                              |
-| ---------- | ------ | ---------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `token`    | string | Yes                          | From the reset URL                        | The part after `/reset-password/`.                                                       |
-| `password` | string | Yes                          | 12–1024 characters                        | The new password. Same rules as when accepting an invitation.                            |
-| `code`     | string | When `mfaRequired` is `true` | 6 digits, an optional space in the middle | The current code from the user's authenticator app. Each code works once, as at sign-in. |
+Or, with a recovery code:
+
+```json
+{
+  "token": "mW3fLm5NLBur6YgIVAxOyeth_sG83Gwaxm0nrs2sGGY",
+  "password": "a brand new passphrase 42",
+  "recoveryCode": "m4kft-ndfz3"
+}
+```
+
+| Field          | Type   | Required                                             | Rules                                                     | Description                                                                                                |
+| -------------- | ------ | ---------------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `token`        | string | Yes                                                  | From the reset URL                                        | The part after `/reset-password/`.                                                                         |
+| `password`     | string | Yes                                                  | 12–1024 characters                                        | The new password. Same rules as when accepting an invitation.                                              |
+| `code`         | string | When `mfaRequired` is `true`, this or `recoveryCode` | 6 digits, an optional space in the middle                 | The current code from the user's authenticator app. Each code works once, as at sign-in.                   |
+| `recoveryCode` | string | When `mfaRequired` is `true`, this or `code`         | 10 letters and digits, with or without the dash, any case | One of the user's unused recovery codes. Spent on success. Ignored for users without an authenticator app. |
 
 ### Response: 200 OK
 
@@ -444,16 +459,17 @@ Content-Type: application/json
 
 ### Errors
 
-| Status | `code`                     | When                                                                                  | `cause`                                                                                                            |
-| ------ | -------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| 400    | `bad_request`              | Password shorter than 12 characters, or the code isn't 6 digits                       | `The request was not valid (password: must be at least 12 characters).`                                            |
-| 400    | `mfa_code_required`        | The user has an authenticator app and `code` is missing                               | `A code from your authenticator app is needed to confirm it is you.`                                               |
-| 401    | `invalid_mfa_code`         | Wrong or already-used code. The link keeps working.                                   | `The code is not correct or has already been used.`                                                                |
-| 403    | `sso_required`             | As for [opening the link](#open-a-password-reset-link)                                | `Your workspace requires single sign-on, so you sign in through your identity provider and have no password here.` |
-| 404    | `password_reset_invalid`   | As for [opening the link](#open-a-password-reset-link)                                | `This password reset link is not valid. It has expired, has already been used, or was replaced by a newer link.`   |
-| 410    | `password_reset_cancelled` | The 5th wrong code on this link. The link is cancelled, so the code can't be guessed. | `A wrong code was entered 5 times, so this password reset link no longer works.`                                   |
+| Status | `code`                     | When                                                                                                                            | `cause`                                                                                                            |
+| ------ | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| 400    | `bad_request`              | Password shorter than 12 characters, the code isn't 6 digits, the recovery code can't be one, or both `code` and `recoveryCode` | `The request was not valid (password: must be at least 12 characters).`                                            |
+| 400    | `mfa_code_required`        | The user has an authenticator app and both `code` and `recoveryCode` are missing                                                | `A code from your authenticator app, or one of your recovery codes, is needed to confirm it is you.`               |
+| 401    | `invalid_mfa_code`         | Wrong or already-used code. The link keeps working.                                                                             | `The code is not correct or has already been used.`                                                                |
+| 401    | `invalid_recovery_code`    | Wrong, already-used or replaced recovery code. The link keeps working.                                                          | `The recovery code is not correct or has already been used.`                                                       |
+| 403    | `sso_required`             | As for [opening the link](#open-a-password-reset-link)                                                                          | `Your workspace requires single sign-on, so you sign in through your identity provider and have no password here.` |
+| 404    | `password_reset_invalid`   | As for [opening the link](#open-a-password-reset-link)                                                                          | `This password reset link is not valid. It has expired, has already been used, or was replaced by a newer link.`   |
+| 410    | `password_reset_cancelled` | The 5th wrong code (authenticator or recovery) on this link. The link is cancelled, so codes can't be guessed.                  | `A wrong code was entered 5 times, so this password reset link no longer works.`                                   |
 
-Wrong codes on a reset link don't count towards the sign-in lockout; the link has its own limit of 5.
+Wrong codes (authenticator or recovery) on a reset link don't count towards the sign-in lockout; the link has its own limit of 5.
 
 ## Find out whether an email uses SSO
 
