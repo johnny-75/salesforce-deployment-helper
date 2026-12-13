@@ -39,7 +39,7 @@ describe.skipIf(!appUrl || !ownerUrl)('API tenant isolation and RBAC', () => {
 
   async function call(
     as: string | undefined,
-    method: 'GET' | 'POST' | 'PATCH',
+    method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
     url: string,
     payload?: object,
   ) {
@@ -49,7 +49,10 @@ describe.skipIf(!appUrl || !ownerUrl)('API tenant isolation and RBAC', () => {
       headers: as ? { [DEV_USER_HEADER]: as } : {},
       ...(payload && { payload }),
     });
-    return { status: res.statusCode, body: res.json() as Record<string, unknown> };
+    return {
+      status: res.statusCode,
+      body: (res.body ? res.json() : {}) as Record<string, unknown>,
+    };
   }
 
   beforeAll(async () => {
@@ -288,6 +291,197 @@ describe.skipIf(!appUrl || !ownerUrl)('API tenant isolation and RBAC', () => {
       await call(a.users.admin, 'PATCH', `/v1/users/${a.users.release_manager}`, {
         role: 'release_manager',
       });
+    });
+    it.each(['release_manager', 'developer', 'viewer'] as const)(
+      '%s cannot deactivate, reactivate or cancel invitations',
+      async (role) => {
+        for (const [method, url] of [
+          ['POST', `/v1/users/${a.users.developer}/deactivate`],
+          ['POST', `/v1/users/${a.users.developer}/reactivate`],
+          ['DELETE', `/v1/users/${a.users.invited}/invitation`],
+        ] as const) {
+          const res = await call(a.users[role], method, url);
+          expect(res.status).toBe(403);
+          expect(res.body.error).toMatchObject({ code: 'forbidden', fix: expect.any(String) });
+        }
+      },
+    );
+
+    describe('deactivation', () => {
+      async function status(id: string): Promise<string | undefined> {
+        const { rows } = await owner.query('SELECT status FROM users WHERE id = $1', [id]);
+        return rows[0]?.status;
+      }
+
+      it('deactivates and reactivates a user, keeping them in the list', async () => {
+        const off = await call(a.users.admin, 'POST', `/v1/users/${a.users.viewer}/deactivate`);
+        expect(off.status).toBe(200);
+        expect(off.body).toMatchObject({ id: a.users.viewer, status: 'disabled' });
+        // Deactivating twice is harmless.
+        expect(
+          (await call(a.users.admin, 'POST', `/v1/users/${a.users.viewer}/deactivate`)).body,
+        ).toMatchObject({ status: 'disabled' });
+
+        const blocked = await call(a.users.viewer, 'GET', '/v1/me');
+        expect(blocked.status).toBe(401);
+        expect((blocked.body.error as { fix: string }).fix).toMatch(/reactivate/);
+        const list = await call(a.users.admin, 'GET', '/v1/users');
+        expect(list.body.users).toContainEqual(
+          expect.objectContaining({ id: a.users.viewer, status: 'disabled' }),
+        );
+
+        const reinvite = await call(a.users.admin, 'POST', '/v1/users/invitations', {
+          email: a.emails.viewer,
+          role: 'viewer',
+        });
+        expect(reinvite.status).toBe(409);
+        expect((reinvite.body.error as { fix: string }).fix).toMatch(/Reactivate the user instead/);
+
+        const on = await call(a.users.admin, 'POST', `/v1/users/${a.users.viewer}/reactivate`);
+        expect(on.status).toBe(200);
+        expect(on.body).toMatchObject({ status: 'active' });
+        expect((await call(a.users.viewer, 'GET', '/v1/me')).status).toBe(200);
+      });
+
+      it('never deactivates the last active admin, even by themselves', async () => {
+        const res = await call(a.users.admin, 'POST', `/v1/users/${a.users.admin}/deactivate`);
+        expect(res.status).toBe(409);
+        expect(res.body.error).toMatchObject({
+          cause: expect.stringMatching(/only active admin/),
+          fix: expect.stringMatching(/^Make another user an admin first/),
+        });
+        expect(await status(a.users.admin)).toBe('active');
+      });
+
+      it('refuses self-deactivation; another admin must do it', async () => {
+        await call(a.users.admin, 'PATCH', `/v1/users/${a.users.release_manager}`, {
+          role: 'admin',
+        });
+        try {
+          const self = await call(a.users.admin, 'POST', `/v1/users/${a.users.admin}/deactivate`);
+          expect(self.status).toBe(409);
+          expect((self.body.error as { fix: string }).fix).toMatch(/another admin/);
+
+          // Another admin may deactivate them, and the last remaining admin is then protected.
+          const other = await call(
+            a.users.release_manager,
+            'POST',
+            `/v1/users/${a.users.admin}/deactivate`,
+          );
+          expect(other.status).toBe(200);
+          const last = await call(
+            a.users.release_manager,
+            'POST',
+            `/v1/users/${a.users.release_manager}/deactivate`,
+          );
+          expect(last.status).toBe(409);
+          expect((last.body.error as { fix: string }).fix).toMatch(/Make another user an admin/);
+        } finally {
+          await call(a.users.release_manager, 'POST', `/v1/users/${a.users.admin}/reactivate`);
+          await call(a.users.admin, 'PATCH', `/v1/users/${a.users.release_manager}`, {
+            role: 'release_manager',
+          });
+        }
+        expect(await status(a.users.admin)).toBe('active');
+      });
+
+      it('cannot deactivate a user of another workspace', async () => {
+        const res = await call(a.users.admin, 'POST', `/v1/users/${b.users.viewer}/deactivate`);
+        expect(res.status).toBe(404);
+        expect(await status(b.users.viewer)).toBe('active');
+      });
+
+      it('points invited users at cancelling instead', async () => {
+        const res = await call(a.users.admin, 'POST', `/v1/users/${a.users.invited}/deactivate`);
+        expect(res.status).toBe(409);
+        expect((res.body.error as { fix: string }).fix).toMatch(/Cancel the invitation/);
+      });
+    });
+
+    describe('cancelling invitations', () => {
+      it('removes the invitation, kills the link, and allows a fresh invitation later', async () => {
+        const email = `cancel-${randomUUID().slice(0, 8)}@tenant-a.test`;
+        const invite = await call(a.users.admin, 'POST', '/v1/users/invitations', {
+          email,
+          role: 'developer',
+        });
+        const id = (invite.body.user as { id: string }).id;
+        const token = String(invite.body.inviteUrl).split('/invite/')[1];
+
+        const res = await call(a.users.admin, 'DELETE', `/v1/users/${id}/invitation`);
+        expect(res.status).toBe(204);
+        const list = await call(a.users.admin, 'GET', '/v1/users');
+        expect((list.body.users as { id: string }[]).map((u) => u.id)).not.toContain(id);
+
+        const accept = await app.inject({
+          method: 'POST',
+          url: '/v1/auth/invitations/accept',
+          payload: { token, password: 'correct horse battery staple', name: 'Late' },
+        });
+        expect(accept.statusCode).toBe(404);
+
+        const again = await call(a.users.admin, 'POST', '/v1/users/invitations', {
+          email,
+          role: 'viewer',
+        });
+        expect(again.status).toBe(201);
+        expect(again.body.user).toMatchObject({ email, role: 'viewer', status: 'invited' });
+        expect((again.body.user as { id: string }).id).not.toBe(id);
+
+        const { rows } = await owner.query(
+          `SELECT actor_id, before, after FROM audit_events
+           WHERE tenant_id = $1 AND action = 'user.invitation.cancelled' AND target_id = $2`,
+          [a.tenantId, id],
+        );
+        expect(rows).toEqual([
+          {
+            actor_id: a.users.admin,
+            before: { email, role: 'developer', status: 'invited' },
+            after: { status: 'cancelled' },
+          },
+        ]);
+      });
+
+      it('refuses to cancel for someone who already accepted', async () => {
+        const res = await call(
+          a.users.admin,
+          'DELETE',
+          `/v1/users/${a.users.developer}/invitation`,
+        );
+        expect(res.status).toBe(409);
+        expect((res.body.error as { fix: string }).fix).toMatch(/Deactivate the user instead/);
+        expect((await call(a.users.admin, 'GET', '/v1/users')).body.users).toContainEqual(
+          expect.objectContaining({ id: a.users.developer }),
+        );
+      });
+
+      it('cannot cancel an invitation in another workspace', async () => {
+        const res = await call(a.users.admin, 'DELETE', `/v1/users/${b.users.invited}/invitation`);
+        expect(res.status).toBe(404);
+      });
+    });
+
+    it('audits deactivation and reactivation with before and after status', async () => {
+      const { rows } = await owner.query(
+        `SELECT action, actor_id, before, after FROM audit_events
+         WHERE tenant_id = $1 AND target_id = $2 AND action IN ('user.deactivated', 'user.reactivated')
+         ORDER BY occurred_at, id`,
+        [a.tenantId, a.users.viewer],
+      );
+      expect(rows.slice(0, 2)).toEqual([
+        {
+          action: 'user.deactivated',
+          actor_id: a.users.admin,
+          before: { status: 'active' },
+          after: { status: 'disabled' },
+        },
+        {
+          action: 'user.reactivated',
+          actor_id: a.users.admin,
+          before: { status: 'disabled' },
+          after: { status: 'active' },
+        },
+      ]);
     });
   });
 });

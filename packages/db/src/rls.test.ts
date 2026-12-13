@@ -97,10 +97,33 @@ describe.skipIf(!appUrl || !ownerUrl)('row-level security', () => {
     ).rejects.toThrow();
   });
 
-  it('cannot delete users at all', async () => {
-    await expect(
-      db.withTenant(tenantA, (tx) => tx.user.delete({ where: { id: userA } })),
-    ).rejects.toThrow(/permission denied/i);
+  it('can delete only invitations that were never accepted, and only in its own tenant', async () => {
+    const invitedA = randomUUID();
+    const invitedB = randomUUID();
+    await owner.query(
+      `INSERT INTO users (id, tenant_id, email, role, status, updated_at) VALUES
+       ($1, $2, 'invited-a@rls.test', 'viewer', 'invited', now()),
+       ($3, $4, 'invited-b@rls.test', 'viewer', 'invited', now())`,
+      [invitedA, tenantA, invitedB, tenantB],
+    );
+    // Active (and disabled) users are never removed, even by a matching tenant.
+    const active = await db.withTenant(tenantA, (tx) =>
+      tx.user.deleteMany({ where: { id: userA } }),
+    );
+    expect(active.count).toBe(0);
+    const otherTenant = await db.withTenant(tenantA, (tx) =>
+      tx.user.deleteMany({ where: { id: invitedB } }),
+    );
+    expect(otherTenant.count).toBe(0);
+    const invited = await db.withTenant(tenantA, (tx) =>
+      tx.user.deleteMany({ where: { id: invitedA } }),
+    );
+    expect(invited.count).toBe(1);
+
+    const { rows } = await owner.query('SELECT id FROM users WHERE id = ANY($1::uuid[])', [
+      [userA, invitedA, invitedB],
+    ]);
+    expect(rows.map((r) => r.id).sort()).toEqual([userA, invitedB].sort());
   });
 
   it('sees nothing when no tenant is set', async () => {

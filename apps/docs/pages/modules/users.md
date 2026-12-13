@@ -1,13 +1,13 @@
 # Users
 
-Admins invite people by email, change their roles and help them back in when they forget their password. Everyone in a workspace can see who else is in it.
+Admins invite people by email, change their roles, help them back in when they forget their password, and deactivate them when they leave. Everyone in a workspace can see who else is in it.
 
 **Feature area:** Tenancy and access · **Code:** `apps/api/src/users`
 
 ## Prerequisites
 
 - [Database and tenancy](/modules/database) set up.
-- A signed-in user (see [Authentication and RBAC](/modules/auth-rbac)). Only admins can invite and change roles.
+- A signed-in user (see [Authentication and RBAC](/modules/auth-rbac)). Only admins can invite, change roles, deactivate and reactivate.
 
 ## How it works
 
@@ -15,11 +15,11 @@ Admins invite people by email, change their roles and help them back in when the
 
 | Status     | Meaning                                           | How a user gets here                                               |
 | ---------- | ------------------------------------------------- | ------------------------------------------------------------------ |
-| `invited`  | Invitation sent, not yet accepted. Can't sign in. | An admin invites them                                              |
+| `invited`  | Invitation sent, not yet accepted. Can't sign in. | An admin invites them. Cancelling the invitation removes them      |
 | `active`   | Can sign in and use the app within their role     | They accept the invitation, or sign in through the workspace's SSO |
-| `disabled` | Can't sign in. Kept for audit history             | An admin disables them (not built yet)                             |
+| `disabled` | Deactivated: can't sign in. Kept for history      | An admin deactivates them; reactivating makes them `active` again  |
 
-Users are never deleted, so audit records always point to a real person.
+Users who accepted are never deleted, so releases, approvals and audit records always point to a real person. Only an invitation that was never accepted can be removed (cancelled); the database allows nothing else.
 
 ### Invitations
 
@@ -28,7 +28,8 @@ Users are never deleted, so audit records always point to a real person.
 3. Once the invitation is saved, the API queues an [email](/modules/email) to the person with the workspace name, who invited them, the role and the link. The worker sends it, retrying for about 4 hours if the mail server is down.
 4. The response also contains the invitation link `<APP_URL>/invite/<token>`, as a fallback if the email doesn't arrive. It is shown once; the API can't show it again. If the job queue is down the invitation still succeeds, `email` in the response is `not_queued`, and the admin sends the link themselves.
 5. Inviting the same email again replaces the old link, so only the newest one works, and sends a new email. The new role applies. An email still waiting in the queue with the old link is dropped, not sent.
-6. Inviting an email that is already `active` or `disabled` in the workspace returns `409 conflict`.
+6. Inviting an email that is already `active` or `disabled` in the workspace returns `409 conflict`. For a disabled user the fix is "Reactivate the user instead".
+7. An admin can [cancel an invitation](/api/users#cancel-an-invitation) that hasn't been accepted. The link stops working, the person leaves the list, and a queued email with the link is dropped. Inviting the same email later starts a new invitation.
 
 The same email can be invited to different workspaces; each workspace gets its own user row.
 
@@ -56,18 +57,35 @@ Rules:
 | Workspace enforces SSO                               | Only admins get a link (they keep a password as a way in if the IdP is down). Others sign in through the IdP.                    |
 | User has no authenticator app (or an admin reset it) | No code is asked for; the user sets one up at their next sign-in                                                                 |
 | User lost both password and phone                    | They use a saved recovery code on the link; without one, the admin resets MFA first, then issues the link                        |
-| User is `invited` or `disabled`                      | Refused (`409`): send a new invitation, or re-enable the account first                                                           |
+| User is `invited` or `disabled`                      | Refused (`409`): send a new invitation, or reactivate the user first                                                             |
 | The workspace's only admin is locked out             | An operator runs `sfdh-db reset-password` ([runbook](/operations/deployment-runbook#when-the-only-admin-forgets-their-password)) |
 
 Issuing, completing and failed attempts are all written to the [audit log](/modules/audit-log#what-is-recorded). The token never is.
 
-Invitations, invitation emails sent or finally failed, accepted invitations, role changes, forced sign-outs and MFA resets are written to the [audit log](/modules/audit-log#what-is-recorded). The invitation link never is.
+Invitations, invitation emails sent or finally failed, accepted and cancelled invitations, role changes, deactivations, reactivations, forced sign-outs and MFA resets are written to the [audit log](/modules/audit-log#what-is-recorded). The invitation link never is.
 
 ### Role changes
 
 - Admins can change anyone's role in their workspace, including their own.
 - The last active admin can't be demoted. The check locks the admin rows, so two admins demoting each other at the same moment can't leave the workspace without an admin.
 - Users in another workspace are invisible. Trying to change one returns `404`, the same as an ID that doesn't exist.
+
+### Deactivation
+
+For someone who leaves the company. An admin calls [`POST /v1/users/{id}/deactivate`](/api/users#deactivate-a-user). In one transaction:
+
+1. The user's status becomes `disabled`.
+2. Every session of theirs ends, so their next request gets `401` ("Your account has been deactivated.").
+3. Any open password reset link is cancelled, and stays cancelled after a reactivation.
+
+From then on they can't sign in with a password (same answer as a wrong password), through SSO (`account_disabled`), or with a reset link. Their password, authenticator app and recovery codes are kept, so [reactivating](/api/users#reactivate-a-user) lets them sign in again exactly as before; the admin can also issue a new reset link.
+
+Rules:
+
+- The workspace's last active admin can't be deactivated, not even by themselves: make another user an admin first. The same row lock as role changes stops two admins deactivating each other at once.
+- Admins can't deactivate themselves; another admin must.
+- Invited users can't be deactivated; cancel the invitation instead.
+- The user stays in the users list (with `status: "disabled"`) and in history by name.
 
 ## API
 
@@ -78,6 +96,9 @@ Invitations, invitation emails sent or finally failed, accepted invitations, rol
 | [`POST /v1/users/invitations`](/api/users#invite-a-user)                       | `users.manage` | Invite by email                             |
 | [`PATCH /v1/users/{id}`](/api/users#change-a-user-s-role)                      | `users.manage` | Change a role                               |
 | [`POST /v1/users/{id}/password-reset`](/api/users#issue-a-password-reset-link) | `users.manage` | Issue a one-time password reset link        |
+| [`POST /v1/users/{id}/deactivate`](/api/users#deactivate-a-user)               | `users.manage` | Deactivate someone who left                 |
+| [`POST /v1/users/{id}/reactivate`](/api/users#reactivate-a-user)               | `users.manage` | Let a deactivated user sign in again        |
+| [`DELETE /v1/users/{id}/invitation`](/api/users#cancel-an-invitation)          | `users.manage` | Cancel an invitation that wasn't accepted   |
 
 ## Setup
 
@@ -86,5 +107,8 @@ No set-up beyond the database. For working invitation and password reset links, 
 ## Testing
 
 - `apps/api/src/tenant-isolation.test.ts` covers inviting (and queueing the email with the same link), re-inviting (a new email with the new link), inviting when the email can't be queued, inviting an existing member, invalid input, role changes, and the last-admin rule.
+- `apps/api/src/tenant-isolation.test.ts` also covers deactivating and reactivating (including the "Reactivate the user instead" re-invite answer), the last-admin and self-deactivation rules, other workspaces, admin-only access, cancelling an invitation (link dead, person gone, fresh re-invite) and the audit events.
+- `apps/api/src/auth/auth.test.ts` covers what deactivation does to sign-in: the session ends, password sign-in and an open reset link are refused, SSO sign-in is refused until reactivation, and reactivation restores the existing password and authenticator.
+- `packages/db/src/rls.test.ts` checks that the database lets the app delete only `invited` users, and only in its own tenant.
 - `apps/worker/src/email/` tests cover the invitation email itself; see [Email](/modules/email#testing).
 - `apps/api/src/auth/password-reset.test.ts` (needs the database) covers password reset: the 1-hour link and stored hash, admin-only issuing, invited users and other workspaces, used, replaced and expired links, the MFA code (missing, wrong, 5 wrong cancels the link), recovery codes instead of the MFA code (wrong one counted against the link, not spent when the link fails, spent on success), users without MFA, clearing the lockout, ending sessions, SSO enforcement (also after the link was issued), the runbook path, and the audit events.

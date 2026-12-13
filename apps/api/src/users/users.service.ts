@@ -128,7 +128,7 @@ export class UsersService {
         throw AppError.conflict(
           `${input.email} is already a member of this workspace.`,
           existing.status === 'disabled'
-            ? 'Their account is disabled. Re-enable it instead of sending a new invitation.'
+            ? 'Their account is deactivated. Reactivate the user instead of sending a new invitation.'
             : 'Change their role from the users list instead.',
         );
       }
@@ -179,7 +179,12 @@ export class UsersService {
       if (!target) throw AppError.notFound('The user');
       if (target.role === input.role) return target;
       if (target.role === 'admin' && target.status === 'active') {
-        await this.assertNotLastAdmin(tx, target.id);
+        await this.assertNotLastAdmin(
+          tx,
+          target.id,
+          'their role cannot change',
+          'change this role',
+        );
       }
       const updated = await tx.user.update({
         where: { id: target.id },
@@ -256,7 +261,7 @@ export class UsersService {
             `${issued.user?.email ?? 'This user'} is ${issued.user?.status ?? 'not active'}, so their password cannot be reset.`,
             issued.user?.status === 'invited'
               ? 'Send them a new invitation instead; they choose a password when they accept it.'
-              : 'Re-enable their account first, then reset the password.',
+              : 'Reactivate the user first, then reset the password.',
           );
         case 'sso_required':
           throw new AppError(
@@ -275,14 +280,139 @@ export class UsersService {
     };
   }
 
+  /**
+   * Offboarding: the user can no longer sign in (password, SSO or a reset link), every session
+   * ends, and any open reset link is cancelled. Their history keeps pointing at them.
+   */
+  async deactivate(principal: Principal, userId: string): Promise<UserDto> {
+    return this.db.withTenant(principal.tenantId, async (tx) => {
+      const target = await tx.user.findUnique({ where: { id: userId } });
+      if (!target) throw AppError.notFound('The user');
+      if (target.status === 'disabled') return toUserDto(target);
+      if (target.status === 'invited') {
+        throw AppError.conflict(
+          `${target.email} has not accepted their invitation yet, so there is nothing to deactivate.`,
+          'Cancel the invitation instead.',
+        );
+      }
+      if (target.role === 'admin') {
+        await this.assertNotLastAdmin(
+          tx,
+          target.id,
+          'they cannot be deactivated',
+          'deactivate them',
+        );
+      }
+      if (target.id === principal.userId) {
+        throw AppError.conflict(
+          'You cannot deactivate your own account.',
+          'Ask another admin in your workspace to deactivate it.',
+        );
+      }
+      // Conditional on the status read above, so a concurrent change cannot be overwritten.
+      const { count } = await tx.user.updateMany({
+        where: { id: target.id, status: 'active' },
+        data: {
+          status: 'disabled',
+          passwordResetTokenHash: null,
+          passwordResetExpiresAt: null,
+          passwordResetFailures: 0,
+        },
+      });
+      if (count === 0) throw this.changedMeanwhile(target.email);
+      const revokedSessions = await this.sessions.revokeAllForUser(tx, target.id);
+      await this.audit.record(tx, {
+        ...originOf(principal),
+        action: 'user.deactivated',
+        target: { type: 'user', id: target.id, label: target.email },
+        before: { status: target.status },
+        after: { status: 'disabled' },
+        metadata: { revokedSessions, resetLinkCancelled: target.passwordResetTokenHash !== null },
+      });
+      return toUserDto(await tx.user.findUniqueOrThrow({ where: { id: target.id } }));
+    });
+  }
+
+  /**
+   * Lets a deactivated user sign in again with their existing password and authenticator, or
+   * through SSO. Nothing about their sign-in methods is reset.
+   */
+  async reactivate(principal: Principal, userId: string): Promise<UserDto> {
+    return this.db.withTenant(principal.tenantId, async (tx) => {
+      const target = await tx.user.findUnique({ where: { id: userId } });
+      if (!target) throw AppError.notFound('The user');
+      if (target.status === 'active') return toUserDto(target);
+      if (target.status === 'invited') {
+        throw AppError.conflict(
+          `${target.email} has not accepted their invitation yet, so there is nothing to reactivate.`,
+          'Send them a new invitation if the old link has expired.',
+        );
+      }
+      const { count } = await tx.user.updateMany({
+        where: { id: target.id, status: 'disabled' },
+        data: { status: 'active' },
+      });
+      if (count === 0) throw this.changedMeanwhile(target.email);
+      await this.audit.record(tx, {
+        ...originOf(principal),
+        action: 'user.reactivated',
+        target: { type: 'user', id: target.id, label: target.email },
+        before: { status: target.status },
+        after: { status: 'active' },
+      });
+      return toUserDto(await tx.user.findUniqueOrThrow({ where: { id: target.id } }));
+    });
+  }
+
+  /**
+   * Cancels an invitation that was never accepted: the link stops working and the person leaves
+   * the list. Only `invited` rows can be removed (the database enforces this too).
+   */
+  async cancelInvitation(principal: Principal, userId: string): Promise<void> {
+    await this.db.withTenant(principal.tenantId, async (tx) => {
+      const target = await tx.user.findUnique({ where: { id: userId } });
+      if (!target) throw AppError.notFound('The invitation');
+      if (target.status !== 'invited') {
+        throw AppError.conflict(
+          `${target.email} has already accepted their invitation, so it cannot be cancelled.`,
+          target.status === 'active'
+            ? 'Deactivate the user instead.'
+            : 'The user is already deactivated; nothing else is needed.',
+        );
+      }
+      const { count } = await tx.user.deleteMany({ where: { id: target.id, status: 'invited' } });
+      if (count === 0) throw this.changedMeanwhile(target.email);
+      await this.audit.record(tx, {
+        ...originOf(principal),
+        action: 'user.invitation.cancelled',
+        target: { type: 'user', id: target.id, label: target.email },
+        before: { email: target.email, role: target.role, status: target.status },
+        after: { status: 'cancelled' },
+        metadata: { inviteExpiresAt: target.inviteExpiresAt },
+      });
+    });
+  }
+
+  private changedMeanwhile(email: string): AppError {
+    return AppError.conflict(
+      `${email} was changed by someone else at the same time.`,
+      'Reload the users list and try again.',
+    );
+  }
+
   /** Locks the tenant's active admins so two concurrent demotions cannot remove the last one. */
-  private async assertNotLastAdmin(tx: TenantTx, leavingUserId: string): Promise<void> {
+  private async assertNotLastAdmin(
+    tx: TenantTx,
+    leavingUserId: string,
+    consequence: string,
+    action: string,
+  ): Promise<void> {
     const admins = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM users WHERE role = 'admin' AND status = 'active' FOR UPDATE`;
     if (admins.every((a) => a.id === leavingUserId)) {
       throw AppError.conflict(
-        'This is the only active admin in the workspace, so their role cannot change.',
-        'Make another user an admin first, then change this role.',
+        `This is the only active admin in the workspace, so ${consequence}.`,
+        `Make another user an admin first, then ${action}.`,
       );
     }
   }

@@ -347,11 +347,11 @@ The fields are the same as for [`POST /v1/auth/login`](#sign-in-with-email-and-p
 
 ### Errors
 
-| Status | `code`               | When                                                                          | `cause`                                                                        |
-| ------ | -------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| 400    | `bad_request`        | Password shorter than 12 characters, or missing when the workspace has no SSO | `A password is required because your workspace does not use single sign-on.`   |
-| 403    | `sso_required`       | A password was given, SSO is enforced and the user isn't an admin             | `Your workspace requires single sign-on.`                                      |
-| 404    | `invitation_invalid` | Unknown, expired or already used token                                        | `This invitation link is not valid. It may have expired or already been used.` |
+| Status | `code`               | When                                                                          | `cause`                                                                                         |
+| ------ | -------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| 400    | `bad_request`        | Password shorter than 12 characters, or missing when the workspace has no SSO | `A password is required because your workspace does not use single sign-on.`                    |
+| 403    | `sso_required`       | A password was given, SSO is enforced and the user isn't an admin             | `Your workspace requires single sign-on.`                                                       |
+| 404    | `invitation_invalid` | Unknown, expired, cancelled or already used token                             | `This invitation link is not valid. It may have expired, been cancelled, or already been used.` |
 
 ## Open a password reset link
 
@@ -566,7 +566,7 @@ location: https://staging.felizen.com/login?error=sso_not_configured&cause=Singl
 | `sso_response_invalid` | The IdP's response failed verification (signature, audience, request ID, PKCE, client secret). |
 | `sso_email_missing`    | The IdP sent no (verified) email.                                                              |
 | `sso_user_not_found`   | The email isn't a member of the connection's workspace. An admin must invite them first.       |
-| `account_disabled`     | The user is disabled.                                                                          |
+| `account_disabled`     | The user has been deactivated by an admin.                                                     |
 
 ### SAML service provider metadata
 

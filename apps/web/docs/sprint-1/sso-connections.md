@@ -255,7 +255,7 @@ The issuer and certificate aren't contacted when you save. Test the connection b
 | Status | `code`        | When                                                         | Example `cause`                                                                           |
 | ------ | ------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
 | 400    | `bad_request` | Invalid fields, a non-https URL or an unreadable certificate | `The request was not valid (idpCert: must be the IdP’s X.509 signing certificate (PEM)).` |
-| 403    | `forbidden`   | The caller isn't an admin                                    | `Your role (developer) cannot invite users or change roles.`                              |
+| 403    | `forbidden`   | The caller isn't an admin                                    | `Your role (developer) cannot invite, change or deactivate users.`                        |
 | 409    | `conflict`    | Another workspace has verified a domain                      | `The email domain acme.com is already verified for single sign-on by another workspace.`  |
 | 409    | `conflict`    | A domain is on another connection of this workspace          | `One of these email domains is already used by another SSO connection in this workspace.` |
 
@@ -326,7 +326,7 @@ The updated [connection](#connection-object).
 | Status | `code`        | When                                             | Example `cause`                                                                           |
 | ------ | ------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------- |
 | 400    | `bad_request` | A field of the other protocol, or invalid values | `entryPoint cannot be set on an OIDC connection.`                                         |
-| 403    | `forbidden`   | The caller isn't an admin                        | `Your role (developer) cannot invite users or change roles.`                              |
+| 403    | `forbidden`   | The caller isn't an admin                        | `Your role (developer) cannot invite, change or deactivate users.`                        |
 | 404    | `not_found`   | No such connection in the caller's workspace     | `The SSO connection was not found.`                                                       |
 | 409    | `conflict`    | Another workspace has verified a domain          | `The email domain acme.com is already verified for single sign-on by another workspace.`  |
 | 409    | `conflict`    | A domain is on another connection of this one    | `One of these email domains is already used by another SSO connection in this workspace.` |
@@ -406,7 +406,7 @@ A moment later, with no record published, the connection shows:
 | Status | `code`                     | When                                          | Example `cause`                                                                 |
 | ------ | -------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------- |
 | 400    | `bad_request`              | `domain` isn't a domain name                  | `The request was not valid (must be a domain like example.com).`                |
-| 403    | `forbidden`                | The caller isn't an admin                     | `Your role (developer) cannot invite users or change roles.`                    |
+| 403    | `forbidden`                | The caller isn't an admin                     | `Your role (developer) cannot invite, change or deactivate users.`              |
 | 404    | `not_found`                | No such connection, or the domain isn't on it | `The domain acme.org on this SSO connection was not found.`                     |
 | 503    | `domain_check_unavailable` | The job queue (Redis) can't be reached        | `The domain check could not be started because the job queue is not reachable.` |
 

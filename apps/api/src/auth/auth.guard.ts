@@ -22,7 +22,7 @@ const PERMISSION_LABELS: Record<Permission, string> = {
   'reports.view': 'view reports',
   'audit.view': 'view the audit log',
   'users.view': 'view users',
-  'users.manage': 'invite users or change roles',
+  'users.manage': 'invite, change or deactivate users',
 };
 
 function failureCause(failure: AuthFailure, idleTimeoutMs: number): string {
@@ -77,10 +77,10 @@ export class AuthGuard implements CanActivate {
     if (user.status !== 'active') {
       throw AppError.unauthenticated(
         user.status === 'disabled'
-          ? 'Your account is disabled.'
+          ? 'Your account has been deactivated.'
           : 'Your invitation has not been accepted yet.',
         user.status === 'disabled'
-          ? 'Ask an admin in your workspace to re-enable your account.'
+          ? 'Ask an admin in your workspace to reactivate your account.'
           : 'Open the invitation link from your email to finish setting up your account.',
       );
     }

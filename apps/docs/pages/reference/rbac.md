@@ -13,18 +13,18 @@ Each user has one role per workspace. The API enforces these permissions on ever
 
 ## Permissions
 
-| Permission           | Admin | Release manager | Developer | Viewer | Allows                                                | Feature                  |
-| -------------------- | :---: | :-------------: | :-------: | :----: | ----------------------------------------------------- | ------------------------ |
-| `connections.manage` |   ✓   |                 |           |        | Connect and disconnect Salesforce orgs and repos      | Org and repo connections |
-| `releases.create`    |   ✓   |        ✓        |     ✓     |        | Create and edit releases                              | Releases                 |
-| `checks.run`         |   ✓   |        ✓        |     ✓     |        | Start check runs                                      | Drift detection          |
-| `blockers.override`  |   ✓   |        ✓        |           |        | Override a blocker, with a reason                     | Blocker overrides        |
-| `deploys.approve`    |   ✓   |        ✓        |           |        | Approve a Mode A prod deploy (never your own release) | Approvals                |
-| `api_tokens.manage`  |   ✓   |                 |           |        | Create and revoke Mode B API tokens                   | CI gate API tokens       |
-| `reports.view`       |   ✓   |        ✓        |     ✓     |   ✓    | View check reports                                    | Validation reports       |
-| `audit.view`         |   ✓   |        ✓        |     ✓     |   ✓    | View and export the audit log                         | Audit log                |
-| `users.view`         |   ✓   |        ✓        |     ✓     |   ✓    | See the workspace's users                             | Users                    |
-| `users.manage`       |   ✓   |                 |           |        | Invite users and change roles                         | Users                    |
+| Permission           | Admin | Release manager | Developer | Viewer | Allows                                                                    | Feature                  |
+| -------------------- | :---: | :-------------: | :-------: | :----: | ------------------------------------------------------------------------- | ------------------------ |
+| `connections.manage` |   ✓   |                 |           |        | Connect and disconnect Salesforce orgs and repos                          | Org and repo connections |
+| `releases.create`    |   ✓   |        ✓        |     ✓     |        | Create and edit releases                                                  | Releases                 |
+| `checks.run`         |   ✓   |        ✓        |     ✓     |        | Start check runs                                                          | Drift detection          |
+| `blockers.override`  |   ✓   |        ✓        |           |        | Override a blocker, with a reason                                         | Blocker overrides        |
+| `deploys.approve`    |   ✓   |        ✓        |           |        | Approve a Mode A prod deploy (never your own release)                     | Approvals                |
+| `api_tokens.manage`  |   ✓   |                 |           |        | Create and revoke Mode B API tokens                                       | CI gate API tokens       |
+| `reports.view`       |   ✓   |        ✓        |     ✓     |   ✓    | View check reports                                                        | Validation reports       |
+| `audit.view`         |   ✓   |        ✓        |     ✓     |   ✓    | View and export the audit log                                             | Audit log                |
+| `users.view`         |   ✓   |        ✓        |     ✓     |   ✓    | See the workspace's users                                                 | Users                    |
+| `users.manage`       |   ✓   |                 |           |        | Invite, deactivate and reactivate users; change roles; cancel invitations | Users                    |
 
 ## Using it in code
 
