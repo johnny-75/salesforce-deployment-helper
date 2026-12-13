@@ -3,6 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
 import {
   Building2,
+  Cloud,
+  FolderKanban,
+  GitBranch,
   KeyRound,
   LayoutDashboard,
   Rocket,
@@ -42,8 +45,16 @@ const GROUPS: { label: string; items: Item[] }[] = [
     label: "Workspace",
     items: [
       { title: "Overview", to: "/", icon: LayoutDashboard },
+      { title: "Projects", to: "/projects", icon: FolderKanban },
       { title: "Releases", to: "/releases", icon: Rocket },
       { title: "Audit log", to: "/audit", icon: ScrollText },
+    ],
+  },
+  {
+    label: "Connections",
+    items: [
+      { title: "Salesforce orgs", to: "/settings/orgs", icon: Cloud },
+      { title: "Repositories", to: "/settings/repositories", icon: GitBranch },
     ],
   },
   {
