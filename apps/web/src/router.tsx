@@ -1,6 +1,7 @@
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 import { createRouter } from "@tanstack/react-router";
 import type { ApiError } from "./lib/api-client";
+import { isOperatorPath, isOperatorPublicPath, operatorSignedOutReason } from "./lib/operator-api";
 import { isPublicPath, safeReturnTo, signedOutReason } from "./lib/session";
 import { routeTree } from "./routeTree.gen";
 
@@ -21,9 +22,10 @@ export const router = createRouter({
 
 /** Opens the sign-in page with the API's reason and the page to come back to. */
 export function sendToSignIn(error: unknown): void {
+  const { pathname, href } = router.state.location;
+  if (isOperatorPath(pathname)) return sendToOperatorSignIn(error, pathname);
   const reason = signedOutReason(error);
   if (!reason) return;
-  const { pathname, href } = router.state.location;
   if (isPublicPath(pathname)) return;
   const returnTo = safeReturnTo(href);
   const back = returnTo === "/" ? {} : { returnTo };
@@ -32,6 +34,18 @@ export function sendToSignIn(error: unknown): void {
     to: "/login",
     search:
       reason === "mfa_required" ? { ...back, mfa: true } : { ...back, error: reason, cause, fix },
+    replace: true,
+  });
+}
+
+/** The operator console has its own session and sign-in page; a customer session never opens it. */
+function sendToOperatorSignIn(error: unknown, pathname: string): void {
+  const reason = operatorSignedOutReason(error);
+  if (!reason || isOperatorPublicPath(pathname)) return;
+  const { reason: cause, nextStep: fix } = error as ApiError;
+  void router.navigate({
+    to: "/operator/login",
+    search: reason === "mfa_required" ? { mfa: true } : { cause, fix },
     replace: true,
   });
 }

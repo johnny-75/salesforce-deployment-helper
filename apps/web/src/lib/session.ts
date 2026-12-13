@@ -14,7 +14,10 @@ export function safeReturnTo(value: unknown): string {
   if (typeof value !== "string" || !value.startsWith("/")) return "/";
   const hasControlCharacter = [...value].some((character) => character.charCodeAt(0) < 32);
   if (value.startsWith("//") || value.includes("\\") || hasControlCharacter) return "/";
-  return isPublicPath(value.split(/[?#]/)[0] ?? "") ? "/" : value;
+  const path = value.split(/[?#]/)[0] ?? "";
+  // The operator console has its own sign-in; a customer sign-in never lands there.
+  if (path === "/operator" || path.startsWith("/operator/")) return "/";
+  return isPublicPath(path) ? "/" : value;
 }
 
 /**

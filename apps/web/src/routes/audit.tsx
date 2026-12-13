@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Download } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { ApiErrorPanel } from "@/components/api-error-panel";
-import { AppHeader } from "@/components/app-header";
+import { EmptyState, Page, Panel } from "@/components/layout/page";
 import { formatDateTime } from "@/components/releases/labels";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -61,141 +61,130 @@ function AuditPage() {
   const rows = events.data?.pages.flatMap((page) => page.events) ?? [];
 
   return (
-    <div className="min-h-screen">
-      <AppHeader />
-      <main className="mx-auto max-w-5xl px-4 py-10 sm:px-8">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="text-3xl font-semibold">Audit log</h1>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Every sign-in and every change to users and connections in this workspace. Entries
-              can't be edited or deleted.
-            </p>
-          </div>
-          <div className="flex gap-2">
-            <Button asChild variant="outline" size="sm">
-              <a href={exportUrl(filters, "csv")} download>
-                <Download aria-hidden="true" /> Export CSV
-              </a>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <a href={exportUrl(filters, "json")} download>
-                <Download aria-hidden="true" /> Export JSON
-              </a>
-            </Button>
-          </div>
+    <Page
+      title="Audit log"
+      description="Every sign-in and every change to users and connections in this workspace. Entries can't be edited or deleted."
+      actions={
+        <>
+          <Button asChild variant="outline" size="sm">
+            <a href={exportUrl(filters, "csv")} download>
+              <Download aria-hidden="true" /> Export CSV
+            </a>
+          </Button>
+          <Button asChild variant="outline" size="sm">
+            <a href={exportUrl(filters, "json")} download>
+              <Download aria-hidden="true" /> Export JSON
+            </a>
+          </Button>
+        </>
+      }
+    >
+      <form
+        onSubmit={apply}
+        aria-label="Filter the audit log"
+        className="grid items-end gap-4 rounded-xl border bg-card p-5 shadow-xs sm:grid-cols-2 xl:grid-cols-[2fr_2fr_1fr_1fr_auto]"
+      >
+        <div className="space-y-1.5">
+          <Label htmlFor="audit-action">Action</Label>
+          <select
+            id="audit-action"
+            className={selectClass}
+            value={draft.action}
+            onChange={(e) => setDraft({ ...draft, action: e.target.value })}
+          >
+            <option value="">All actions</option>
+            {actions.data?.actions.map((a) => (
+              <option key={a.action} value={a.action}>
+                {a.label}
+              </option>
+            ))}
+          </select>
         </div>
-
-        <form
-          onSubmit={apply}
-          aria-label="Filter the audit log"
-          className="mt-6 grid gap-4 rounded-lg border p-4 sm:grid-cols-2 lg:grid-cols-5"
-        >
-          <div className="space-y-1.5 lg:col-span-2">
-            <Label htmlFor="audit-action">Action</Label>
-            <select
-              id="audit-action"
-              className={selectClass}
-              value={draft.action}
-              onChange={(e) => setDraft({ ...draft, action: e.target.value })}
-            >
-              <option value="">All actions</option>
-              {actions.data?.actions.map((a) => (
-                <option key={a.action} value={a.action}>
-                  {a.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="audit-actor">Who (email)</Label>
-            <Input
-              id="audit-actor"
-              placeholder="jane@"
-              value={draft.actorEmail}
-              onChange={(e) => setDraft({ ...draft, actorEmail: e.target.value })}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="audit-from">From</Label>
-            <Input
-              id="audit-from"
-              type="date"
-              value={draft.from}
-              onChange={(e) => setDraft({ ...draft, from: e.target.value })}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="audit-to">To</Label>
-            <Input
-              id="audit-to"
-              type="date"
-              value={draft.to}
-              onChange={(e) => setDraft({ ...draft, to: e.target.value })}
-            />
-          </div>
-          <div className="flex gap-2 sm:col-span-2 lg:col-span-5">
-            <Button type="submit" size="sm">
-              Apply filters
-            </Button>
-            <Button type="button" variant="ghost" size="sm" onClick={clear}>
-              Clear
-            </Button>
-          </div>
-        </form>
-
-        <div className="mt-6">
-          {events.isPending ? (
-            <div className="space-y-3" role="status" aria-label="Loading the audit log">
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
-            </div>
-          ) : events.isError ? (
-            <ApiErrorPanel
-              error={events.error}
-              onRetry={() => void events.refetch()}
-              retrying={events.isFetching}
-            />
-          ) : rows.length === 0 ? (
-            <div className="rounded-lg border border-dashed p-10 text-center">
-              <p className="font-medium">No events match</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Clear the filters or widen the dates to see more.
-              </p>
-            </div>
-          ) : (
-            <>
-              <AuditTable events={rows} />
-              {events.hasNextPage && (
-                <div className="mt-4 flex justify-center">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void events.fetchNextPage()}
-                    disabled={events.isFetchingNextPage}
-                  >
-                    {events.isFetchingNextPage ? "Loading…" : "Load older events"}
-                  </Button>
-                </div>
-              )}
-            </>
-          )}
+        <div className="space-y-1.5">
+          <Label htmlFor="audit-actor">Who (email)</Label>
+          <Input
+            id="audit-actor"
+            placeholder="jane@"
+            value={draft.actorEmail}
+            onChange={(e) => setDraft({ ...draft, actorEmail: e.target.value })}
+          />
         </div>
-      </main>
-    </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="audit-from">From</Label>
+          <Input
+            id="audit-from"
+            type="date"
+            value={draft.from}
+            onChange={(e) => setDraft({ ...draft, from: e.target.value })}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="audit-to">To</Label>
+          <Input
+            id="audit-to"
+            type="date"
+            value={draft.to}
+            onChange={(e) => setDraft({ ...draft, to: e.target.value })}
+          />
+        </div>
+        <div className="flex gap-2 sm:col-span-2 xl:col-span-1">
+          <Button type="submit">Apply filters</Button>
+          <Button type="button" variant="ghost" onClick={clear}>
+            Clear
+          </Button>
+        </div>
+      </form>
+
+      <div>
+        {events.isPending ? (
+          <div className="space-y-3" role="status" aria-label="Loading the audit log">
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-full" />
+          </div>
+        ) : events.isError ? (
+          <ApiErrorPanel
+            error={events.error}
+            onRetry={() => void events.refetch()}
+            retrying={events.isFetching}
+          />
+        ) : rows.length === 0 ? (
+          <EmptyState title="No events match">
+            Clear the filters or widen the dates to see more.
+          </EmptyState>
+        ) : (
+          <>
+            <AuditTable events={rows} />
+            {events.hasNextPage && (
+              <div className="mt-4 flex justify-center">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void events.fetchNextPage()}
+                  disabled={events.isFetchingNextPage}
+                >
+                  {events.isFetchingNextPage ? "Loading…" : "Load older events"}
+                </Button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </Page>
   );
 }
 
 function actorName(event: AuditEvent): string {
   if (event.actor.type === "system") return "System";
   if (event.actor.type === "api_token") return `API token ${event.actor.id ?? ""}`.trim();
+  if (event.actor.type === "operator")
+    return `Platform operator${event.actor.email ? ` ${event.actor.email}` : ""}`;
   return event.actor.email ?? "Unknown user";
 }
 
 function AuditTable({ events }: { events: AuditEvent[] }) {
   return (
-    <div className="rounded-lg border">
+    <Panel flush aria-label="Events">
       <Table>
         <TableHeader>
           <TableRow>
@@ -227,7 +216,7 @@ function AuditTable({ events }: { events: AuditEvent[] }) {
           ))}
         </TableBody>
       </Table>
-    </div>
+    </Panel>
   );
 }
 
@@ -251,7 +240,7 @@ function EventDetails({ event }: { event: AuditEvent }) {
             <div key={label}>
               <dt className="font-medium">{label}</dt>
               <dd>
-                <pre className="mt-0.5 max-w-xs overflow-x-auto whitespace-pre-wrap break-all rounded bg-muted p-2 font-mono">
+                <pre className="mt-0.5 max-w-xl overflow-x-auto whitespace-pre-wrap break-all rounded bg-muted p-2 font-mono">
                   {JSON.stringify(value, null, 2)}
                 </pre>
               </dd>

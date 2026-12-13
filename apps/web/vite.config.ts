@@ -62,10 +62,10 @@ function remoteApi(remote: string): Plugin {
       const value = response.headers.get(name);
       if (value) res.setHeader(name, value);
     }
-    // The preview runs inside Lovable's editor frame, where SameSite=Lax cookies are dropped.
+    // The preview runs inside Lovable's editor frame, where SameSite=Lax and Strict cookies are dropped.
     const cookies = response.headers
       .getSetCookie()
-      .map((cookie) => cookie.replace(/;\s*SameSite=Lax/i, "; SameSite=None"));
+      .map((cookie) => cookie.replace(/;\s*SameSite=(?:Lax|Strict)/i, "; SameSite=None"));
     if (cookies.length > 0) res.setHeader("set-cookie", cookies);
     res.end(Buffer.from(await response.arrayBuffer()));
   };

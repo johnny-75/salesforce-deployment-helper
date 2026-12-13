@@ -15,9 +15,14 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as SecurityRouteImport } from './routes/security'
 import { Route as UsersRouteImport } from './routes/users'
 import { Route as InviteTokenRouteImport } from './routes/invite/$token'
+import { Route as OperatorIndexRouteImport } from './routes/operator/index'
+import { Route as OperatorAuditRouteImport } from './routes/operator/audit'
+import { Route as OperatorLoginRouteImport } from './routes/operator/login'
 import { Route as ReleasesIndexRouteImport } from './routes/releases/index'
 import { Route as ReleasesReleaseIdRouteImport } from './routes/releases/$releaseId'
 import { Route as ResetPasswordTokenRouteImport } from './routes/reset-password/$token'
+import { Route as SettingsSsoRouteImport } from './routes/settings/sso'
+import { Route as OperatorSetupTokenRouteImport } from './routes/operator/setup/$token'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -49,6 +54,21 @@ const InviteTokenRoute = InviteTokenRouteImport.update({
   path: '/invite/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OperatorIndexRoute = OperatorIndexRouteImport.update({
+  id: '/operator/',
+  path: '/operator/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OperatorAuditRoute = OperatorAuditRouteImport.update({
+  id: '/operator/audit',
+  path: '/operator/audit',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OperatorLoginRoute = OperatorLoginRouteImport.update({
+  id: '/operator/login',
+  path: '/operator/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ReleasesIndexRoute = ReleasesIndexRouteImport.update({
   id: '/releases/',
   path: '/releases/',
@@ -64,6 +84,16 @@ const ResetPasswordTokenRoute = ResetPasswordTokenRouteImport.update({
   path: '/reset-password/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsSsoRoute = SettingsSsoRouteImport.update({
+  id: '/settings/sso',
+  path: '/settings/sso',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OperatorSetupTokenRoute = OperatorSetupTokenRouteImport.update({
+  id: '/operator/setup/$token',
+  path: '/operator/setup/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -72,9 +102,14 @@ export interface FileRoutesByFullPath {
   '/security': typeof SecurityRoute
   '/users': typeof UsersRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/operator/audit': typeof OperatorAuditRoute
+  '/operator/login': typeof OperatorLoginRoute
   '/releases/$releaseId': typeof ReleasesReleaseIdRoute
   '/reset-password/$token': typeof ResetPasswordTokenRoute
+  '/settings/sso': typeof SettingsSsoRoute
+  '/operator/': typeof OperatorIndexRoute
   '/releases/': typeof ReleasesIndexRoute
+  '/operator/setup/$token': typeof OperatorSetupTokenRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -83,9 +118,14 @@ export interface FileRoutesByTo {
   '/security': typeof SecurityRoute
   '/users': typeof UsersRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/operator/audit': typeof OperatorAuditRoute
+  '/operator/login': typeof OperatorLoginRoute
   '/releases/$releaseId': typeof ReleasesReleaseIdRoute
   '/reset-password/$token': typeof ResetPasswordTokenRoute
+  '/settings/sso': typeof SettingsSsoRoute
+  '/operator': typeof OperatorIndexRoute
   '/releases': typeof ReleasesIndexRoute
+  '/operator/setup/$token': typeof OperatorSetupTokenRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -95,9 +135,14 @@ export interface FileRoutesById {
   '/security': typeof SecurityRoute
   '/users': typeof UsersRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/operator/audit': typeof OperatorAuditRoute
+  '/operator/login': typeof OperatorLoginRoute
   '/releases/$releaseId': typeof ReleasesReleaseIdRoute
   '/reset-password/$token': typeof ResetPasswordTokenRoute
+  '/settings/sso': typeof SettingsSsoRoute
+  '/operator/': typeof OperatorIndexRoute
   '/releases/': typeof ReleasesIndexRoute
+  '/operator/setup/$token': typeof OperatorSetupTokenRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -108,9 +153,14 @@ export interface FileRouteTypes {
     | '/security'
     | '/users'
     | '/invite/$token'
+    | '/operator/audit'
+    | '/operator/login'
     | '/releases/$releaseId'
     | '/reset-password/$token'
+    | '/settings/sso'
+    | '/operator/'
     | '/releases/'
+    | '/operator/setup/$token'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -119,9 +169,14 @@ export interface FileRouteTypes {
     | '/security'
     | '/users'
     | '/invite/$token'
+    | '/operator/audit'
+    | '/operator/login'
     | '/releases/$releaseId'
     | '/reset-password/$token'
+    | '/settings/sso'
+    | '/operator'
     | '/releases'
+    | '/operator/setup/$token'
   id:
     | '__root__'
     | '/'
@@ -130,9 +185,14 @@ export interface FileRouteTypes {
     | '/security'
     | '/users'
     | '/invite/$token'
+    | '/operator/audit'
+    | '/operator/login'
     | '/releases/$releaseId'
     | '/reset-password/$token'
+    | '/settings/sso'
+    | '/operator/'
     | '/releases/'
+    | '/operator/setup/$token'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -142,9 +202,14 @@ export interface RootRouteChildren {
   SecurityRoute: typeof SecurityRoute
   UsersRoute: typeof UsersRoute
   InviteTokenRoute: typeof InviteTokenRoute
+  OperatorAuditRoute: typeof OperatorAuditRoute
+  OperatorLoginRoute: typeof OperatorLoginRoute
   ReleasesReleaseIdRoute: typeof ReleasesReleaseIdRoute
   ResetPasswordTokenRoute: typeof ResetPasswordTokenRoute
+  SettingsSsoRoute: typeof SettingsSsoRoute
+  OperatorIndexRoute: typeof OperatorIndexRoute
   ReleasesIndexRoute: typeof ReleasesIndexRoute
+  OperatorSetupTokenRoute: typeof OperatorSetupTokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -191,6 +256,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof InviteTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/operator/': {
+      id: '/operator/'
+      path: '/operator'
+      fullPath: '/operator/'
+      preLoaderRoute: typeof OperatorIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/operator/audit': {
+      id: '/operator/audit'
+      path: '/operator/audit'
+      fullPath: '/operator/audit'
+      preLoaderRoute: typeof OperatorAuditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/operator/login': {
+      id: '/operator/login'
+      path: '/operator/login'
+      fullPath: '/operator/login'
+      preLoaderRoute: typeof OperatorLoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/releases/': {
       id: '/releases/'
       path: '/releases'
@@ -212,6 +298,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ResetPasswordTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings/sso': {
+      id: '/settings/sso'
+      path: '/settings/sso'
+      fullPath: '/settings/sso'
+      preLoaderRoute: typeof SettingsSsoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/operator/setup/$token': {
+      id: '/operator/setup/$token'
+      path: '/operator/setup/$token'
+      fullPath: '/operator/setup/$token'
+      preLoaderRoute: typeof OperatorSetupTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -222,9 +322,14 @@ const rootRouteChildren: RootRouteChildren = {
   SecurityRoute: SecurityRoute,
   UsersRoute: UsersRoute,
   InviteTokenRoute: InviteTokenRoute,
+  OperatorAuditRoute: OperatorAuditRoute,
+  OperatorLoginRoute: OperatorLoginRoute,
   ReleasesReleaseIdRoute: ReleasesReleaseIdRoute,
   ResetPasswordTokenRoute: ResetPasswordTokenRoute,
+  SettingsSsoRoute: SettingsSsoRoute,
+  OperatorIndexRoute: OperatorIndexRoute,
   ReleasesIndexRoute: ReleasesIndexRoute,
+  OperatorSetupTokenRoute: OperatorSetupTokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
