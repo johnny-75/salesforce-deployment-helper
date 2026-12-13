@@ -15,3 +15,7 @@ updates:
     directories: [/apps/api, /apps/worker, /apps/web, /apps/docs]
     schedule:
       interval: weekly
+    ignore:
+      # Node majors are a deliberate upgrade (LTS only, must match engines in package.json and .nvmrc).
+      - dependency-name: node
+        update-types: [version-update:semver-major]
