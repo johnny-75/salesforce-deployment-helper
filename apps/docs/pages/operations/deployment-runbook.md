@@ -109,26 +109,38 @@ If an approval fails with `connected_app_invalid`, the key or secret doesn't mat
 
 [Connecting GitHub repositories](/modules/github-repositories) uses one GitHub App for every customer. Without it the release still deploys, but **Install GitHub App** answers `github_not_configured`. Do these steps once, signed in to GitHub as an owner of the organization that will own the app.
 
-1. **Create the app.** **Organization → Settings → Developer settings → GitHub Apps → New GitHub App**:
+1. **Create the app.** **Organization → Settings → Developer settings → GitHub Apps → New GitHub App**. A personal account works too (**your avatar → Settings → Developer settings → GitHub Apps**); prefer a company organization so the app doesn't depend on one person, and transfer it there later if needed (the app's **Advanced** tab → **Transfer ownership**).
    - Name `Salesforce Prod Deployment Helper` (the slug is in the app's public URL, `github.com/apps/<slug>`), homepage `https://staging.felizen.com`.
    - **Callback URL** `https://staging.felizen.com/api/v1/git-installations/github/callback`. Tick **Request user authorization (OAuth) during installation**; keep **Expire user authorization tokens** ticked. (The setup URL is then unused.)
    - **Webhook**: active, URL `https://staging.felizen.com/api/v1/webhooks/github`, secret from `openssl rand -hex 32`. SSL verification on.
    - **Repository permissions**: Contents **Read-only**, Metadata **Read-only**, Checks **Read and write**, Commit statuses **Read and write**. Nothing else, and no organization or account permissions.
    - **Subscribe to events**: none needed (installation events are always sent).
    - **Where can this GitHub App be installed?** **Any account**.
-2. **Create the credentials.** On the app's page: note the **App ID** and **Client ID**, **Generate a new client secret**, and **Generate a private key** (a `.pem` file downloads).
-3. **Add them to the server.** The key goes on one line:
+2. **Create the credentials.** On the app's page: note the **App ID**, the **Client ID** and the **slug** (the last part of the public URL `github.com/apps/<slug>`), **Generate a new client secret**, and **Generate a private key** (a `.pem` file downloads).
+3. **Put the private key on one line.** The server reads it with `\n` between lines. On your own machine, in the folder with the `.pem`:
+   - Git Bash, macOS or Linux: `awk 'NF {printf "%s\\n", $0}' <file>.pem`
+   - Windows PowerShell (copies the line to the clipboard without printing it): `(Get-Content .\<file>.pem | Where-Object { $_ -ne '' }) -join '\n' | Set-Clipboard`
+
+   The line starts with `-----BEGIN RSA PRIVATE KEY-----\n`, ends with `-----END RSA PRIVATE KEY-----\n`, and has no real line breaks.
+
+4. **Add the settings to the server.** They go in `/opt/sfdh/.env` on the staging server, not in the repo's `.env.example` (that's for local development and is committed to Git):
    ```bash
-   awk 'NF {printf "%s\\n", $0}' sfdh.private-key.pem   # prints the key with \n between lines
    cd /opt/sfdh
-   nano .env        # add GITHUB_APP_SLUG, GITHUB_APP_ID, GITHUB_APP_CLIENT_ID, GITHUB_APP_CLIENT_SECRET,
-                    # GITHUB_WEBHOOK_SECRET, and GITHUB_APP_PRIVATE_KEY="<the one-line key>"
-   chmod 600 .env
+   nano .env
    ```
-   Save the client secret, webhook secret and `.pem` in the password manager, then delete the downloaded `.pem`.
-4. **Deploy** (or `dc up -d api worker`), then check: `dc logs api | grep GitHubApp` and `dc logs worker | grep "git installations"` print no "not set" warnings.
-5. **Check the webhook.** On the app's **Advanced** tab, the first delivery (`ping`) shows `202` with `{"result":"pong"}`. A `401` means the webhook secret doesn't match.
-6. **Install on a test repository.** In the web app as an admin: **Settings → Repositories → Install GitHub App**, choose **Only select repositories**, pick one, install and authorize. The installation appears and, within a few seconds, its repository. Remove the repository on GitHub (the installation's **Configure** page): it shows as removed after the webhook arrives.
+   ```bash
+   GITHUB_APP_SLUG=<slug>
+   GITHUB_APP_ID=<App ID>
+   GITHUB_APP_CLIENT_ID=<Client ID>
+   GITHUB_APP_CLIENT_SECRET=<client secret>
+   GITHUB_WEBHOOK_SECRET=<webhook secret from step 1>
+   GITHUB_APP_PRIVATE_KEY="<the one-line key, in double quotes>"
+   ```
+   Save (`Ctrl+O`, `Enter`, `Ctrl+X`) and run `chmod 600 .env`. The api needs the slug, client ID and client secret; the worker needs the App ID and private key; webhooks need the webhook secret. Save the client secret, webhook secret and `.pem` in the password manager, then delete the downloaded `.pem`.
+5. **Restart** with `dc up -d api worker` (or deploy), then check: `dc logs api | grep GitHubApp` and `dc logs worker | grep "git installations"` print no "not set" warnings.
+6. **Check the install link.** In the web app as an admin, open **Settings → Repositories**. If it still shows "Connecting GitHub repositories is not set up on this server", click **Try again**; the message must go away. (Without the web app: `POST /api/v1/git-installations/github/start` as an admin returns an `installUrl` starting with `https://github.com/apps/<slug>/`.)
+7. **Check the webhook.** On the app's **Advanced** tab, the first delivery (`ping`) shows `202` with `{"result":"pong"}`. A `401` means the webhook secret doesn't match.
+8. **Install on a test repository.** In the web app as an admin: **Settings → Repositories → Install GitHub App**, choose **Only select repositories**, pick one, install and authorize. The installation appears and, within a few seconds, its repository. If the installation appears but its repository doesn't, the worker's App ID or private key is wrong. Remove the repository on GitHub (the installation's **Configure** page): it shows as removed after the webhook arrives.
 
 If an install fails with `github_authorization_missing`, **Request user authorization (OAuth) during installation** is off. With `github_app_credentials_invalid`, the client ID or secret doesn't match; on syncs, the App ID or private key doesn't. To rotate the private key: generate a new one, update `.env`, restart the worker, then delete the old key on GitHub. In AWS, the key lives in Secrets Manager and is injected into the worker task as `GITHUB_APP_PRIVATE_KEY`.
 
@@ -226,6 +238,7 @@ Run these within 15 minutes. If any check fails, roll back.
 8. **The audit export is scheduled.** `dc logs worker | grep "audit export"` shows `audit export scheduled daily at 00:15 UTC`, not `audit export is off`.
    **SSO domain checks are running.** `dc logs worker | grep "sso domain"` shows `sso domain verification: listening for checks, re-checking hourly`.
    **Email is on.** `dc logs worker | grep "email:"` shows `email: sending through smtp.hostinger.com:465 …`, and no `ALERT email_sending_limit` lines.
+   **GitHub is connected.** `dc logs api | grep GitHubApp` and `dc logs worker | grep "git installations"` show no "not set" warnings, and **Settings → Repositories** shows no "not set up on this server" message. On the GitHub App's **Advanced** tab, recent deliveries show `202`.
    **Org API versions are known.** After the release that added projects, open **Settings → Salesforce orgs** in each workspace you look after and click **Check again** on every org once, or ask its admins to. The check records the newest API version the org supports; until then a project on that org can't choose an API version (`api_version_unknown`) and uses the newest one only once it is known.
 9. **The logs are clean.** `dc logs --since 15m api worker | grep -iE "error|unhandled"` shows no new errors.
 10. **There's enough memory.** In `docker stats --no-stream`, api stays under 384 MB and worker under 1 GB.
