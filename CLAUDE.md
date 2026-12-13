@@ -35,7 +35,7 @@ Blockers stop Mode A and fail Mode B unless a release manager overrides with a r
 - `apps/cli` `sfdh` CLI (oclif), plus a GitHub Action wrapping it.
 - `packages/checks-engine` pure check logic: input → findings `{check, severity: pass|warning|blocker, component, cause, fix}`.
 - `packages/sf-client` jsforce v3 + `@salesforce/source-deploy-retrieve` (SDR) for manifests, retrieve and deploy.
-- `packages/git-client` Octokit via a GitHub App; provider interface for GitLab/Bitbucket later.
+- `packages/git-client` Octokit via a GitHub App; provider interface for GitLab, Bitbucket and Azure DevOps later.
 - `packages/types` shared types.
 - PostgreSQL 16 + Prisma; S3-compatible storage; AWS KMS; AWS ECS Fargate, RDS, ElastiCache.
 - Local dev: Docker Compose (Postgres, Redis, SeaweedFS for S3).
