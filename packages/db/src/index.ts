@@ -48,6 +48,10 @@ export type {
   Operator,
   OperatorAuditEvent,
   OperatorSession,
+  OrgConnection,
+  OrgConnectionStatus,
+  OrgOAuthFlow,
+  OrgType,
   Session,
   SsoConnection,
   SsoDomain,
@@ -270,6 +274,14 @@ export class Database {
     if (!UUID.test(flowId)) return null;
     const rows = await this.#client.$queryRaw<TenantIdRow[]>`
       SELECT tenant_id FROM auth_find_auth_flow_tenant(${flowId}::uuid)`;
+    return rows[0]?.tenant_id ?? null;
+  }
+
+  /** Cross-tenant lookup used only by the Salesforce OAuth callback: the tenant of an org approval in progress. */
+  async findOrgOAuthFlowTenantId(flowId: string): Promise<string | null> {
+    if (!UUID.test(flowId)) return null;
+    const rows = await this.#client.$queryRaw<TenantIdRow[]>`
+      SELECT tenant_id FROM auth_find_org_oauth_flow_tenant(${flowId}::uuid)`;
     return rows[0]?.tenant_id ?? null;
   }
 

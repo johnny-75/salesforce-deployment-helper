@@ -1,0 +1,465 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import {
+  type AuditRequest,
+  auditDiff,
+  Database,
+  type OrgConnection,
+  Prisma,
+  type TenantTx,
+} from '@sfdh/db';
+import { TokenVault } from '@sfdh/token-vault';
+import {
+  can,
+  isRequiredOrgPermission,
+  type OrgConnectionProblem,
+  type OrgConnectionStatus,
+  type OrgType,
+  REQUIRED_ORG_PERMISSIONS,
+} from '@sfdh/types';
+import { AuditService } from '../audit/audit.service.js';
+import { AUTH_CONFIG, type AuthConfig } from '../auth/auth.config.js';
+import { safeReturnTo } from '../auth/auth.schemas.js';
+import { ORG_OAUTH_COOKIE, clearCookie, serializeCookie } from '../auth/cookies.js';
+import { randomToken, sha256 } from '../auth/crypto.js';
+import type { Principal } from '../auth/principal.js';
+import {
+  authorizeUrl,
+  callbackError,
+  createPkce,
+  exchangeCode,
+  notConfigured,
+  OrgConnectError,
+  resolveLoginUrl,
+  SALESFORCE_OAUTH_CONFIG,
+  type SalesforceGrant,
+  type SalesforceOAuthConfig,
+} from '../auth/salesforce-oauth.js';
+import { AppError } from '../errors/app-error.js';
+import { ORG_CHECK_QUEUE, type OrgCheckQueue } from './check-queue.js';
+import type { StartOrgConnectionInput } from './org-connections.schemas.js';
+
+/** How long the user has to approve in Salesforce. */
+export const ORG_OAUTH_FLOW_TTL_MS = 10 * 60_000;
+
+/** Where the web app lists connected orgs; the default page to come back to. */
+export const DEFAULT_ORG_RETURN_TO = '/settings/orgs';
+
+export const REFRESH_TOKEN_PURPOSE = 'salesforce.refresh_token';
+
+export interface MissingPermissionDto {
+  /** The PermissionSet field, e.g. `PermissionsModifyMetadata`. */
+  permission: string;
+  /** As Salesforce Setup names it, e.g. "Modify Metadata Through Metadata API Functions". */
+  label: string;
+}
+
+/** A connected Salesforce org as the API returns it. The refresh token is never included. */
+export interface OrgConnectionDto {
+  id: string;
+  /** 18-character Salesforce org ID. */
+  orgId: string;
+  orgType: OrgType;
+  orgName: string | null;
+  instanceUrl: string;
+  loginUrl: string;
+  /** The connected (integration) user. Null until the first check has read it. */
+  username: string | null;
+  salesforceUserId: string;
+  status: OrgConnectionStatus;
+  missingPermissions: MissingPermissionDto[];
+  /** Something to act on while the connection works (missing permissions). */
+  warning: OrgConnectionProblem | null;
+  /** Why the last check failed; set when status is `error`. */
+  lastError: OrgConnectionProblem | null;
+  lastCheckedAt: string | null;
+  connectedById: string | null;
+  connectedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OrgConnectStart {
+  authorizeUrl: string;
+  expiresAt: string;
+  /** Set-Cookie value binding the approval to this browser. */
+  cookie: string;
+}
+
+const INTEGRATION_USER_TIP =
+  'We recommend a dedicated integration user, so the connection does not depend on one person’s account.';
+
+function missingPermissionsOf(row: OrgConnection): MissingPermissionDto[] {
+  return row.missingPermissions.filter(isRequiredOrgPermission).map((permission) => ({
+    permission,
+    label: REQUIRED_ORG_PERMISSIONS[permission],
+  }));
+}
+
+function problemOf(value: unknown): OrgConnectionProblem | null {
+  if (!value || typeof value !== 'object') return null;
+  const { code, cause, fix } = value as Record<string, unknown>;
+  if (typeof code !== 'string' || typeof cause !== 'string' || typeof fix !== 'string') return null;
+  return { code, cause, fix };
+}
+
+export function toOrgConnectionDto(row: OrgConnection): OrgConnectionDto {
+  const missing = missingPermissionsOf(row);
+  const who = row.username ?? 'The connected user';
+  const warning: OrgConnectionProblem | null =
+    row.status === 'connected' && missing.length > 0
+      ? {
+          code: 'permissions_missing',
+          cause: `${who} is missing ${missing.map((m) => `"${m.label}"`).join(' and ')}, so checks and deploys to this org will fail.`,
+          fix: `In Salesforce Setup, give the user these permissions (a permission set is easiest), then click Check again. ${INTEGRATION_USER_TIP}`,
+        }
+      : null;
+  return {
+    id: row.id,
+    orgId: row.sfOrgId,
+    orgType: row.orgType,
+    orgName: row.orgName,
+    instanceUrl: row.instanceUrl,
+    loginUrl: row.loginUrl,
+    username: row.username,
+    salesforceUserId: row.sfUserId,
+    status: row.status,
+    missingPermissions: missing,
+    warning,
+    lastError: row.status === 'error' ? problemOf(row.lastError) : null,
+    lastCheckedAt: row.lastCheckedAt?.toISOString() ?? null,
+    connectedById: row.connectedById,
+    connectedAt: row.connectedAt.toISOString(),
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+const flowInvalid = () =>
+  new OrgConnectError(
+    'org_connect_flow_invalid',
+    'This org connection attempt has expired or was started in another browser.',
+    'Click Connect org again, in the same browser, and approve within 10 minutes.',
+  );
+
+function isUniqueViolation(err: unknown): boolean {
+  return err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
+}
+
+const orgTarget = (row: Pick<OrgConnection, 'id' | 'sfOrgId' | 'orgName' | 'orgType'>) => ({
+  type: 'org_connection',
+  id: row.id,
+  label: `${row.orgName ?? row.sfOrgId} (${row.orgType})`,
+});
+
+/**
+ * Salesforce org connections: the OAuth web server flow with PKCE (start, callback), and listing
+ * and re-checking connected orgs. The callback stores the refresh token in the token vault and
+ * hands the org to the worker, which signs in and checks the org, user and permissions.
+ */
+@Injectable()
+export class OrgConnectionsService {
+  readonly #logger = new Logger('OrgConnections');
+
+  constructor(
+    @Inject(Database) private readonly db: Database,
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(TokenVault) private readonly vault: TokenVault,
+    @Inject(ORG_CHECK_QUEUE) private readonly checks: OrgCheckQueue,
+    @Inject(AUTH_CONFIG) private readonly authConfig: AuthConfig,
+    @Inject(SALESFORCE_OAUTH_CONFIG) private readonly oauth: SalesforceOAuthConfig,
+  ) {}
+
+  async list(principal: Principal): Promise<OrgConnectionDto[]> {
+    const rows = await this.db.withTenant(principal.tenantId, (tx) =>
+      tx.orgConnection.findMany({ orderBy: [{ orgType: 'asc' }, { createdAt: 'asc' }] }),
+    );
+    return rows.map(toOrgConnectionDto);
+  }
+
+  async get(principal: Principal, id: string): Promise<OrgConnectionDto> {
+    const row = await this.db.withTenant(principal.tenantId, (tx) =>
+      tx.orgConnection.findUnique({ where: { id } }),
+    );
+    if (!row) throw AppError.notFound('The org connection');
+    return toOrgConnectionDto(row);
+  }
+
+  /** Starts an approval: returns the Salesforce URL to send the browser to, and its binding cookie. */
+  async start(principal: Principal, input: StartOrgConnectionInput): Promise<OrgConnectStart> {
+    if (!this.oauth.clientId) throw asAppError(notConfigured(), 503);
+    let loginUrl: string;
+    try {
+      loginUrl = resolveLoginUrl(this.oauth, input.orgType, input.myDomain || undefined);
+    } catch (err) {
+      throw err instanceof OrgConnectError ? asAppError(err, 400) : err;
+    }
+    const pkce = createPkce();
+    const binding = randomToken();
+    const now = Date.now();
+    const expiresAt = new Date(now + ORG_OAUTH_FLOW_TTL_MS);
+    const returnTo = safeReturnTo(input.returnTo ?? DEFAULT_ORG_RETURN_TO);
+    const flowId = await this.db.withTenant(principal.tenantId, async (tx) => {
+      // Housekeeping: approvals nobody finished.
+      await tx.orgOAuthFlow.deleteMany({ where: { expiresAt: { lt: new Date(now) } } });
+      const flow = await tx.orgOAuthFlow.create({
+        data: {
+          tenantId: principal.tenantId,
+          userId: principal.userId,
+          bindingHash: sha256(binding),
+          codeVerifier: pkce.verifier,
+          orgType: input.orgType,
+          loginUrl,
+          returnTo: returnTo === '/' ? DEFAULT_ORG_RETURN_TO : returnTo,
+          expiresAt,
+        },
+      });
+      return flow.id;
+    });
+    // Lax: Salesforce sends the browser back with a top-level GET, which carries Lax cookies.
+    const cookie = serializeCookie(ORG_OAUTH_COOKIE, binding, {
+      maxAgeSeconds: ORG_OAUTH_FLOW_TTL_MS / 1000,
+      secure: this.authConfig.secureCookies,
+      sameSite: 'Lax',
+    });
+    return {
+      authorizeUrl: authorizeUrl(this.oauth, loginUrl, flowId, pkce.challenge),
+      expiresAt: expiresAt.toISOString(),
+      cookie,
+    };
+  }
+
+  /**
+   * Salesforce's redirect back. Always answers with a web app URL to redirect to: the page the
+   * user started from, with `orgConnectionId` on success or `error`, `cause` and `fix` on failure.
+   */
+  async callback(
+    query: Record<string, string>,
+    binding: string | undefined,
+    request: AuditRequest,
+  ): Promise<string> {
+    const taken = await this.consumeFlow(query.state, binding);
+    if (!taken) return this.errorRedirect(DEFAULT_ORG_RETURN_TO, flowInvalid());
+    const { tenantId, flow } = taken;
+    const user = await this.db.withTenant(tenantId, (tx) =>
+      tx.user.findUnique({ where: { id: flow.userId } }),
+    );
+    try {
+      if (query.error) throw callbackError(query.error, query.error_description);
+      if (!query.code) throw flowInvalid();
+      if (!user || user.status !== 'active' || !can(user.role, 'connections.manage')) {
+        throw new OrgConnectError(
+          'not_allowed',
+          'You can no longer manage org connections in this workspace.',
+          'Ask an admin in your workspace to connect the org.',
+        );
+      }
+      const grant = await exchangeCode(this.oauth, flow.loginUrl, query.code, flow.codeVerifier);
+      const actor = { type: 'user' as const, id: user.id, email: user.email };
+      const row = await this.saveConnection(tenantId, flow, grant, actor, request);
+      await this.queueCheck(tenantId, row.id, actor, request.requestId);
+      return this.successRedirect(flow.returnTo, row.id);
+    } catch (err) {
+      if (!(err instanceof OrgConnectError)) throw err;
+      await this.audit.recordAlone({
+        tenantId,
+        action: 'org_connection.connect_failed',
+        actor: { type: 'user', id: flow.userId, email: user?.email ?? null },
+        metadata: { reason: err.code, orgType: flow.orgType, loginUrl: flow.loginUrl },
+        request,
+      });
+      return this.errorRedirect(flow.returnTo, err);
+    }
+  }
+
+  /** Asks the worker to check the org again (sign-in, org details, user permissions). */
+  async recheck(
+    principal: Principal,
+    id: string,
+  ): Promise<{ connection: OrgConnectionDto; check: 'queued' }> {
+    const row = await this.db.withTenant(principal.tenantId, (tx) =>
+      tx.orgConnection.findUnique({ where: { id } }),
+    );
+    if (!row) throw AppError.notFound('The org connection');
+    await this.checks.enqueue({
+      tenantId: principal.tenantId,
+      orgConnectionId: row.id,
+      requestedBy: { id: principal.userId, email: principal.email },
+      requestId: principal.request.requestId,
+    });
+    return { connection: toOrgConnectionDto(row), check: 'queued' };
+  }
+
+  cookieCleared(): string {
+    return clearCookie(ORG_OAUTH_COOKIE, {
+      secure: this.authConfig.secureCookies,
+      sameSite: 'Lax',
+    });
+  }
+
+  /** Deletes the flow (so it is used once) and checks it belongs to this browser and is fresh. */
+  private async consumeFlow(state: string | undefined, binding: string | undefined) {
+    if (!state || !binding) return null;
+    const tenantId = await this.db.findOrgOAuthFlowTenantId(state);
+    if (!tenantId) return null;
+    // DELETE … RETURNING: of two concurrent callbacks for one flow, only one gets the row.
+    const flow = await this.db
+      .withTenant(tenantId, (tx) => tx.orgOAuthFlow.delete({ where: { id: state } }))
+      .catch(() => null);
+    if (!flow) return null;
+    if (flow.expiresAt.getTime() <= Date.now() || flow.bindingHash !== sha256(binding)) {
+      return null;
+    }
+    return { tenantId, flow };
+  }
+
+  /**
+   * Creates the connection, or updates it when this org is already connected (one row per org
+   * per workspace). The new refresh token is stored in the vault in the same transaction, and the
+   * old one deleted.
+   */
+  private async saveConnection(
+    tenantId: string,
+    flow: { orgType: OrgType; loginUrl: string },
+    grant: SalesforceGrant,
+    actor: { type: 'user'; id: string; email: string },
+    request: AuditRequest,
+  ): Promise<OrgConnection> {
+    const attempt = () =>
+      this.db.withTenant(tenantId, (tx) => this.upsert(tx, tenantId, flow, grant, actor, request));
+    try {
+      return await attempt();
+    } catch (err) {
+      // Two approvals of a new org at once: the loser updates the row the winner created.
+      if (isUniqueViolation(err)) return attempt();
+      throw err;
+    }
+  }
+
+  private async upsert(
+    tx: TenantTx,
+    tenantId: string,
+    flow: { orgType: OrgType; loginUrl: string },
+    grant: SalesforceGrant,
+    actor: { type: 'user'; id: string; email: string },
+    request: AuditRequest,
+  ): Promise<OrgConnection> {
+    const existing = await tx.orgConnection.findUnique({
+      where: { tenantId_sfOrgId: { tenantId, sfOrgId: grant.orgId } },
+    });
+    const secretId = await this.vault.store(tx, tenantId, {
+      purpose: REFRESH_TOKEN_PURPOSE,
+      plaintext: grant.refreshToken,
+    });
+    const fields = {
+      orgType: flow.orgType,
+      loginUrl: flow.loginUrl,
+      instanceUrl: grant.instanceUrl,
+      sfUserId: grant.userId,
+    };
+    const metadata = {
+      orgId: grant.orgId,
+      orgType: flow.orgType,
+      instanceUrl: grant.instanceUrl,
+      salesforceUserId: grant.userId,
+      loginUrl: flow.loginUrl,
+      scopes: grant.scopes,
+    };
+    const now = new Date();
+
+    if (!existing) {
+      const row = await tx.orgConnection.create({
+        data: {
+          ...fields,
+          tenantId,
+          sfOrgId: grant.orgId,
+          refreshTokenSecretId: secretId,
+          connectedById: actor.id,
+          connectedAt: now,
+        },
+      });
+      await this.audit.record(tx, {
+        tenantId,
+        action: 'org_connection.connected',
+        actor,
+        target: orgTarget(row),
+        after: fields,
+        metadata,
+        request,
+      });
+      return row;
+    }
+
+    const sameUser = existing.sfUserId === grant.userId;
+    const row = await tx.orgConnection.update({
+      where: { id: existing.id },
+      data: {
+        ...fields,
+        // A different Salesforce user: the next check reads its username and permissions.
+        ...(!sameUser && { username: null }),
+        refreshTokenSecretId: secretId,
+        status: 'checking',
+        missingPermissions: [],
+        lastError: Prisma.DbNull,
+        connectedById: actor.id,
+        connectedAt: now,
+      },
+    });
+    await this.vault.delete(tx, tenantId, existing.refreshTokenSecretId);
+    const diff = auditDiff(
+      {
+        orgType: existing.orgType,
+        loginUrl: existing.loginUrl,
+        instanceUrl: existing.instanceUrl,
+        sfUserId: existing.sfUserId,
+      },
+      fields,
+    );
+    await this.audit.record(tx, {
+      tenantId,
+      action: 'org_connection.reconnected',
+      actor,
+      target: orgTarget(row),
+      ...(diff && { before: diff.before, after: diff.after }),
+      metadata: { ...metadata, previousUsername: existing.username },
+      request,
+    });
+    return row;
+  }
+
+  /** Best effort: the connection is saved either way, and "Check again" can queue it later. */
+  private async queueCheck(
+    tenantId: string,
+    orgConnectionId: string,
+    actor: { id: string; email: string },
+    requestId: string | undefined,
+  ): Promise<void> {
+    try {
+      await this.checks.enqueue({
+        tenantId,
+        orgConnectionId,
+        requestedBy: { id: actor.id, email: actor.email },
+        requestId,
+      });
+    } catch (err) {
+      this.#logger.warn(`Org ${orgConnectionId} connected, but its check was not queued: ${err}`);
+    }
+  }
+
+  private successRedirect(returnTo: string, orgConnectionId: string): string {
+    return this.appUrl(returnTo, { orgConnectionId });
+  }
+
+  private errorRedirect(returnTo: string, error: OrgConnectError): string {
+    return this.appUrl(returnTo, { error: error.code, cause: error.cause, fix: error.fix });
+  }
+
+  private appUrl(returnTo: string, params: Record<string, string>): string {
+    const url = new URL(`${this.authConfig.appUrl}${safeReturnTo(returnTo)}`);
+    for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+    return url.toString();
+  }
+}
+
+function asAppError(err: OrgConnectError, status: number): AppError {
+  return new AppError(status, err.code, err.cause, err.fix);
+}

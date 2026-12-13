@@ -77,6 +77,34 @@ The [token vault](/modules/token-vault) encrypts Salesforce and Git tokens with 
 4. **Save it in your password manager**, separately from the database backups. If it's lost or changed, every stored token is unreadable and every org and repository must be reconnected. Anyone with both the key and a database backup can decrypt the tokens in it.
 5. **Merge.** The deploy's `migrate` step adds the `tenant_keys` and `vault_secrets` tables.
 
+## One-time step: Salesforce connected app
+
+[Connecting Salesforce orgs](/modules/salesforce-orgs) uses one connected app for every customer org. Without it the release still deploys, but **Connect org** answers `salesforce_not_configured`. Do these steps once.
+
+1. **Pick the app's home org.** A Salesforce org we own and keep (a Developer Edition org is fine), signed in as its admin.
+2. **Create the app.** **Setup → App Manager → New Connected App** (or **External Client App Manager → New External Client App**):
+   - Name `Salesforce Prod Deployment Helper`, contact email the team mailbox.
+   - **Enable OAuth Settings.** Callback URLs, one per line:
+     ```text
+     https://staging.felizen.com/api/v1/org-connections/oauth/callback
+     http://localhost:3000/v1/org-connections/oauth/callback
+     ```
+   - Selected scopes: **Manage user data via APIs (api)** and **Perform requests at any time (refresh_token, offline_access)**. Nothing else.
+   - Tick **Require Proof Key for Code Exchange (PKCE) Extension for Supported Authorization Flows**. Keep **Require Secret for Web Server Flow** and **Require Secret for Refresh Token Flow** ticked.
+3. **Set the policies.** **Manage → Edit Policies**: Permitted Users **All users may self-authorize**; Refresh Token Policy **Refresh token is valid until revoked**. Customers can tighten both in their own org.
+4. **Wait up to 10 minutes**, then **Manage Consumer Details** and copy the consumer key and secret.
+5. **Add them to the server.**
+   ```bash
+   cd /opt/sfdh
+   nano .env        # add: SALESFORCE_CLIENT_ID=<consumer key>  and  SALESFORCE_CLIENT_SECRET=<consumer secret>
+   chmod 600 .env
+   ```
+   Save the secret in the password manager too.
+6. **Deploy** (or `dc up -d api worker` to pick up the new values), then check: `dc logs api | grep SalesforceOAuth` prints nothing (the warning `SALESFORCE_CLIENT_ID is not set` means it's missing).
+7. **Connect a test org.** In the web app as an admin: **Settings → Salesforce orgs → Connect org**, choose a sandbox, approve. The org appears as `checking`, then `connected` with its username within a few seconds. `dc logs worker | grep "org "` shows the check.
+
+If an approval fails with `connected_app_invalid`, the key or secret doesn't match the app. If customers' orgs block uninstalled connected apps, their Salesforce admin installs or pre-authorizes the app first.
+
 ## One-time step: audit export bucket
 
 The worker copies each day's audit log to a bucket with Object Lock at 00:15 UTC. Object Lock can only be switched on when a bucket is created. Do these steps once, after the first deploy that includes the audit log.

@@ -24,27 +24,31 @@ Every error, from every endpoint, returns the same body. It always says what wen
 
 ## Error codes
 
-| Code                       | HTTP | When                                                                                                   |
-| -------------------------- | ---- | ------------------------------------------------------------------------------------------------------ |
-| `bad_request`              | 400  | Invalid JSON, or a field fails validation. `cause` lists the fields.                                   |
-| `unauthenticated`          | 401  | No signed-in user, session ended (idle, signed out, expired), or the account is invited or deactivated |
-| `mfa_required`             | 401  | Signed in with a password but the MFA code step isn't done                                             |
-| `invalid_credentials`      | 401  | Wrong email or password                                                                                |
-| `invalid_mfa_code`         | 401  | Wrong or already-used authenticator code                                                               |
-| `mfa_code_required`        | 400  | Setting a new password from a reset link needs the authenticator code                                  |
-| `sso_required`             | 403  | The workspace enforces single sign-on for this user                                                    |
-| `invitation_invalid`       | 404  | The invitation link is unknown, expired or used                                                        |
-| `password_reset_invalid`   | 404  | The password reset link is unknown, expired, used or replaced by a newer one                           |
-| `password_reset_cancelled` | 410  | A wrong code was entered 5 times on this password reset link, so it was cancelled                      |
-| `workspace_required`       | 409  | The email and password match several workspaces; send `workspace`                                      |
-| `account_locked`           | 429  | Too many failed sign-in attempts; wait 15 minutes                                                      |
-| `forbidden`                | 403  | The role lacks the permission, or the browser origin isn't allowed                                     |
-| `not_found`                | 404  | Unknown endpoint, or the record doesn't exist in your workspace                                        |
-| `method_not_allowed`       | 405  | Wrong HTTP method                                                                                      |
-| `conflict`                 | 409  | The action conflicts with the current state                                                            |
-| `payload_too_large`        | 413  | The body is too large                                                                                  |
-| `unsupported_media_type`   | 415  | The body isn't JSON                                                                                    |
-| `internal_error`           | 500  | A server bug. The error is logged with its `requestId`.                                                |
+| Code                        | HTTP | When                                                                                                   |
+| --------------------------- | ---- | ------------------------------------------------------------------------------------------------------ |
+| `bad_request`               | 400  | Invalid JSON, or a field fails validation. `cause` lists the fields.                                   |
+| `unauthenticated`           | 401  | No signed-in user, session ended (idle, signed out, expired), or the account is invited or deactivated |
+| `mfa_required`              | 401  | Signed in with a password but the MFA code step isn't done                                             |
+| `invalid_credentials`       | 401  | Wrong email or password                                                                                |
+| `invalid_mfa_code`          | 401  | Wrong or already-used authenticator code                                                               |
+| `mfa_code_required`         | 400  | Setting a new password from a reset link needs the authenticator code                                  |
+| `sso_required`              | 403  | The workspace enforces single sign-on for this user                                                    |
+| `invitation_invalid`        | 404  | The invitation link is unknown, expired or used                                                        |
+| `password_reset_invalid`    | 404  | The password reset link is unknown, expired, used or replaced by a newer one                           |
+| `password_reset_cancelled`  | 410  | A wrong code was entered 5 times on this password reset link, so it was cancelled                      |
+| `workspace_required`        | 409  | The email and password match several workspaces; send `workspace`                                      |
+| `account_locked`            | 429  | Too many failed sign-in attempts; wait 15 minutes                                                      |
+| `forbidden`                 | 403  | The role lacks the permission, or the browser origin isn't allowed                                     |
+| `not_found`                 | 404  | Unknown endpoint, or the record doesn't exist in your workspace                                        |
+| `method_not_allowed`        | 405  | Wrong HTTP method                                                                                      |
+| `conflict`                  | 409  | The action conflicts with the current state                                                            |
+| `payload_too_large`         | 413  | The body is too large                                                                                  |
+| `unsupported_media_type`    | 415  | The body isn't JSON                                                                                    |
+| `my_domain_invalid`         | 400  | The My Domain given to connect an org isn't a `*.my.salesforce.com` host                               |
+| `my_domain_type_mismatch`   | 400  | The My Domain is a sandbox host for a production org, or the other way round                           |
+| `salesforce_not_configured` | 503  | The server has no Salesforce connected app (`SALESFORCE_CLIENT_ID`), so orgs can't be connected        |
+| `org_check_unavailable`     | 503  | An org check couldn't be queued because the job queue isn't reachable                                  |
+| `internal_error`            | 500  | A server bug. The error is logged with its `requestId`.                                                |
 
 ## Examples
 
@@ -89,7 +93,7 @@ Other `unauthenticated` causes: "You were signed out, either by you or by an adm
 }
 ```
 
-SSO problems happen during browser redirects, so they arrive as query parameters on the login page instead. See [SSO error codes](/api/auth#sso-error-codes).
+SSO problems happen during browser redirects, so they arrive as query parameters on the login page instead. See [SSO error codes](/api/auth#sso-error-codes). Connecting a Salesforce org works the same way: see [callback errors](/api/org-connections#callback-errors).
 
 **Not found (404).** Records in other workspaces return this too, so the API never reveals that they exist.
 

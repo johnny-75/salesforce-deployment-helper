@@ -74,6 +74,9 @@ services:
       # outside the auth module).
       TOKEN_VAULT_PROVIDER: local
       TOKEN_VAULT_MASTER_KEY: ${TOKEN_VAULT_MASTER_KEY:?set TOKEN_VAULT_MASTER_KEY in .env}
+      # Salesforce connected app: the OAuth flow that connects orgs. Empty turns connecting off.
+      SALESFORCE_CLIENT_ID: ${SALESFORCE_CLIENT_ID:-}
+      SALESFORCE_CLIENT_SECRET: ${SALESFORCE_CLIENT_SECRET:-}
       # The API is reachable only through Caddy, so X-Forwarded-For can be trusted for client IPs.
       TRUST_PROXY: 'true'
     depends_on:
@@ -116,6 +119,9 @@ services:
       # Token vault: decrypts Salesforce and Git tokens in memory for one job at a time.
       TOKEN_VAULT_PROVIDER: local
       TOKEN_VAULT_MASTER_KEY: ${TOKEN_VAULT_MASTER_KEY:?set TOKEN_VAULT_MASTER_KEY in .env}
+      # Salesforce connected app: refreshes each org's access token at the start of every job.
+      SALESFORCE_CLIENT_ID: ${SALESFORCE_CLIENT_ID:-}
+      SALESFORCE_CLIENT_SECRET: ${SALESFORCE_CLIENT_SECRET:-}
       # Leave headroom under mem_limit for zip buffers outside the V8 heap.
       NODE_OPTIONS: --max-old-space-size=768
     depends_on:

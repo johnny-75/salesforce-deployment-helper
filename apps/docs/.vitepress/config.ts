@@ -51,7 +51,10 @@ export default defineConfig({
       },
       {
         text: 'Modules: Connections',
-        items: [{ text: 'Token vault', link: '/modules/token-vault' }],
+        items: [
+          { text: 'Token vault', link: '/modules/token-vault' },
+          { text: 'Salesforce org connections', link: '/modules/salesforce-orgs' },
+        ],
       },
       {
         text: 'API reference',
@@ -62,6 +65,7 @@ export default defineConfig({
           { text: 'GET /v1/me', link: '/api/me' },
           { text: 'Users endpoints', link: '/api/users' },
           { text: 'SSO connections', link: '/api/sso-connections' },
+          { text: 'Org connections', link: '/api/org-connections' },
           { text: 'Audit log', link: '/api/audit-events' },
           { text: 'Operator console', link: '/api/operator' },
         ],
