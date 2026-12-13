@@ -24,6 +24,7 @@ pnpm workspaces link the packages; Turborepo runs tasks in dependency order and 
 | `apps/docs`              | `@sfdh/docs`          | This site                                                |
 | `packages/db`            | `@sfdh/db`            | Prisma schema, migrations, tenant-scoped database access |
 | `packages/types`         | `@sfdh/types`         | Shared types and the permissions matrix                  |
+| `packages/token-vault`   | `@sfdh/token-vault`   | Per-workspace token encryption and log redaction         |
 | `packages/checks-engine` | `@sfdh/checks-engine` | Pure check logic                                         |
 | `packages/sf-client`     | `@sfdh/sf-client`     | Salesforce client (worker only)                          |
 | `packages/git-client`    | `@sfdh/git-client`    | Git provider client (worker only)                        |

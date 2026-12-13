@@ -21,11 +21,17 @@ Modules are grouped by feature area. Each page covers what the module does, its 
 | [Audit log](/modules/audit-log)               | Append-only record of who did what; daily locked export  | Live   |
 | [Operator console](/modules/operator-console) | Our staff create workspaces; emergency admin recovery    | Live   |
 
+## Connections
+
+| Module                              | What it does                                                               | Status |
+| ----------------------------------- | -------------------------------------------------------------------------- | ------ |
+| [Token vault](/modules/token-vault) | Encrypts Salesforce and Git tokens per workspace; redacts tokens from logs | Live   |
+
 ## Coming next
 
 | Feature area          | Modules                                                     |
 | --------------------- | ----------------------------------------------------------- |
-| Connections           | Token vault, Salesforce orgs, GitHub repos, Projects        |
+| Connections           | Salesforce orgs, GitHub repos, Projects                     |
 | Drift detection       | Release manifest, Prod retrieve, Metadata normaliser, Drift |
 | Validation            | Check-only deploy, Error explainer, Coverage                |
 | Pre-flight and backup | Pre-flight org checks, Pre-deploy backup                    |

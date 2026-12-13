@@ -57,6 +57,8 @@ model Tenant {
   sessions       Session[]
   authFlows      AuthFlow[]
   recoveryCodes  MfaRecoveryCode[]
+  tenantKey      TenantKey?
+  vaultSecrets   VaultSecret[]
 
   @@map("tenants")
 }
@@ -382,4 +384,49 @@ model OperatorAuditEvent {
   @@index([occurredAt(sort: Desc), id(sort: Desc)])
   @@index([targetType, targetId])
   @@map("operator_audit_events")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Token vault: Salesforce and Git tokens, encrypted with a key unique to each tenant.
+// ---------------------------------------------------------------------------------------------
+
+enum KeyProvider {
+  /// A 256-bit key per tenant, wrapped by the deployment's master key (TOKEN_VAULT_MASTER_KEY).
+  local
+  /// An AWS KMS customer-managed key per tenant.
+  aws_kms
+
+  @@map("key_provider")
+}
+
+/// The tenant's key-encryption key. One per tenant, created on the first stored secret.
+/// Destroying it (crypto-shredding) clears keyRef and makes every secret of the tenant unreadable.
+model TenantKey {
+  tenantId    String      @id @map("tenant_id") @db.Uuid
+  provider    KeyProvider
+  /// AWS: the key ARN. Local: the tenant key wrapped by the master key. Null once destroyed.
+  keyRef      String?     @map("key_ref")
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  destroyedAt DateTime?   @map("destroyed_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@map("tenant_keys")
+}
+
+/// One encrypted secret (an OAuth refresh token, an access token). Only ciphertext is stored:
+/// a vault envelope holding the wrapped data key, IV, GCM tag and ciphertext.
+model VaultSecret {
+  id         String   @id @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  /// What the secret is for, e.g. `salesforce.refresh_token`. Bound into the ciphertext.
+  purpose    String
+  ciphertext String
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
+  @@map("vault_secrets")
 }

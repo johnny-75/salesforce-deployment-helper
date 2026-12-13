@@ -112,6 +112,10 @@ One row per person per tenant. The same email can exist in several tenants, for 
 
 `audit_events` and `audit_exports` are append-only: the app role has `SELECT` and `INSERT` only, and triggers refuse `UPDATE`, `DELETE` and `TRUNCATE` for every role, including the owner. They have no foreign keys, so history outlives what it mentions. `jobs_list_tenants()` is a `SECURITY DEFINER` function the daily export uses to list workspaces; it returns IDs and creation times only. See [Audit log](/modules/audit-log#append-only).
 
+#### Token vault tables
+
+`tenant_keys` holds each workspace's key reference and `vault_secrets` its encrypted tokens (ciphertext only). Both have `tenant_id` and a `tenant_isolation` policy. The app role can't delete a key, only mark it destroyed, and can change only a secret's ciphertext, never its owner or purpose. See [Token vault](/modules/token-vault#what-the-database-holds).
+
 #### Operator tables
 
 `operators`, `operator_sessions` and `operator_audit_events` belong to the [operator console](/modules/operator-console#data). They have no `tenant_id`: operators are our staff, outside every workspace. The app role can't insert into `operators` (only `sfdh-db create-operator`, as the owner, can), and `operator_audit_events` is append-only like `audit_events`.

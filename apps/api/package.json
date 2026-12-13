@@ -19,6 +19,7 @@
     "@nestjs/platform-fastify": "^12.6.3",
     "@node-saml/node-saml": "^5.2.0",
     "@sfdh/db": "workspace:*",
+    "@sfdh/token-vault": "workspace:*",
     "@sfdh/types": "workspace:*",
     "bullmq": "^6.7.13",
     "ioredis": "^6.1.1",

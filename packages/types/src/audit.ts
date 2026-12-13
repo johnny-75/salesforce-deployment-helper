@@ -34,6 +34,8 @@ export const AUDIT_ACTIONS = {
   'workspace.admin_recovery': 'Recovered admin access (emergency, by an operator)',
   'workspace.admin_recovery.notice_sent': 'Emailed an admin about emergency admin recovery',
   'workspace.admin_recovery.notice_failed': 'Emergency admin recovery email could not be sent',
+  'vault.tenant_key.destroyed':
+    'Destroyed the workspace’s encryption key (stored tokens unreadable)',
 } as const satisfies Record<string, string>;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

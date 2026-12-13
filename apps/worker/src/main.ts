@@ -1,4 +1,5 @@
 import { Database } from '@sfdh/db';
+import { installLogRedaction } from '@sfdh/token-vault/redact';
 import type { EmailJob, SsoDomainVerifyJob } from '@sfdh/types';
 import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
@@ -16,6 +17,9 @@ import { SsoDomainVerifier } from './sso-domains/verifier.js';
  * The worker is the only process that talks to Salesforce, Git and S3.
  * Job processors are added per ticket (drift, validation, pre-flight, backup, deploy).
  */
+
+// Before anything logs: tokens (and every secret a job has decrypted) are redacted from stdout/stderr.
+installLogRedaction();
 
 // BullMQ 6 needs a ready-made client in ESM. Workers block on Redis, so retries per request must be unlimited.
 const connection = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
