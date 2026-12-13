@@ -47,7 +47,7 @@ Every endpoint needs authentication unless its page says otherwise.
 | 202  | Accepted: a worker job was queued; read the record for the result          |
 | 400  | The request is invalid; the error says which fields                        |
 | 204  | Success, no body                                                           |
-| 302  | Redirect (SSO and Salesforce OAuth browser navigations only)               |
+| 302  | Redirect (SSO, Salesforce OAuth and GitHub App browser navigations only)   |
 | 401  | Not signed in, session ended, MFA step not done, or account not active     |
 | 403  | Signed in, but the role doesn't allow this                                 |
 | 404  | Not found, or it belongs to another workspace                              |

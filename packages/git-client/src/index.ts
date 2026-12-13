@@ -1,9 +1,17 @@
 /**
- * Git provider client. GitHub (Octokit via a GitHub App) first; GitLab/Bitbucket later.
- * Only apps/worker may import this package. Implemented from SFDH-203 onwards.
+ * Git provider client. GitHub (Octokit via a GitHub App) first; GitLab/Bitbucket later, behind
+ * the same {@link GitProvider} interface. Only apps/worker may import this package.
  */
-export type GitProviderName = 'github' | 'gitlab' | 'bitbucket';
-
-export interface GitProvider {
-  readonly name: GitProviderName;
-}
+export {
+  type GitInstallationInfo,
+  type GitProvider,
+  GitProviderError,
+  type GitProviderName,
+  type GitRepository,
+} from './provider.js';
+export {
+  describeGitHubError,
+  GITHUB_API_URL,
+  type GitHubAppCredentials,
+  GitHubAppProvider,
+} from './github.js';

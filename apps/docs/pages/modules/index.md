@@ -23,16 +23,17 @@ Modules are grouped by feature area. Each page covers what the module does, its 
 
 ## Connections
 
-| Module                                                 | What it does                                                               | Status |
-| ------------------------------------------------------ | -------------------------------------------------------------------------- | ------ |
-| [Token vault](/modules/token-vault)                    | Encrypts Salesforce and Git tokens per workspace; redacts tokens from logs | Live   |
-| [Salesforce org connections](/modules/salesforce-orgs) | Connect prod and sandboxes with OAuth (PKCE); check the user's permissions | Live   |
+| Module                                                        | What it does                                                                  | Status |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------ |
+| [Token vault](/modules/token-vault)                           | Encrypts Salesforce and Git tokens per workspace; redacts tokens from logs    | Live   |
+| [Salesforce org connections](/modules/salesforce-orgs)        | Connect prod and sandboxes with OAuth (PKCE); check the user's permissions    | Live   |
+| [GitHub repository connections](/modules/github-repositories) | Install the GitHub App on chosen repositories; webhooks keep the list current | Live   |
 
 ## Coming next
 
 | Feature area          | Modules                                                     |
 | --------------------- | ----------------------------------------------------------- |
-| Connections           | GitHub repos, Projects, Connection health                   |
+| Connections           | Projects, Connection health                                 |
 | Drift detection       | Release manifest, Prod retrieve, Metadata normaliser, Drift |
 | Validation            | Check-only deploy, Error explainer, Coverage                |
 | Pre-flight and backup | Pre-flight org checks, Pre-deploy backup                    |

@@ -54,6 +54,7 @@ export default defineConfig({
         items: [
           { text: 'Token vault', link: '/modules/token-vault' },
           { text: 'Salesforce org connections', link: '/modules/salesforce-orgs' },
+          { text: 'GitHub repository connections', link: '/modules/github-repositories' },
         ],
       },
       {
@@ -66,6 +67,7 @@ export default defineConfig({
           { text: 'Users endpoints', link: '/api/users' },
           { text: 'SSO connections', link: '/api/sso-connections' },
           { text: 'Org connections', link: '/api/org-connections' },
+          { text: 'Repository connections', link: '/api/git-connections' },
           { text: 'Audit log', link: '/api/audit-events' },
           { text: 'Operator console', link: '/api/operator' },
         ],
