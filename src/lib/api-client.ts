@@ -5,13 +5,16 @@ export class ApiError extends Error {
   readonly reason: string;
   readonly nextStep: string;
   readonly status: number | undefined;
+  /** The API's machine-readable error code, such as `unauthenticated`, when it sent one. */
+  readonly code: string | undefined;
 
-  constructor(reason: string, nextStep: string, status?: number) {
+  constructor(reason: string, nextStep: string, status?: number, code?: string) {
     super(reason);
     this.name = "ApiError";
     this.reason = reason;
     this.nextStep = nextStep;
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -23,26 +26,62 @@ export function toApiError(error: unknown): ApiError {
   );
 }
 
+/** The team's API explains every error as `{ error: { cause, fix } }`; use it when present. */
+async function explainedError(response: Response): Promise<ApiError | null> {
+  try {
+    const body = (await response.clone().json()) as {
+      error?: { code?: unknown; cause?: unknown; fix?: unknown };
+    };
+    const { code, cause, fix } = body.error ?? {};
+    if (typeof cause === "string" && typeof fix === "string") {
+      return new ApiError(cause, fix, response.status, typeof code === "string" ? code : undefined);
+    }
+  } catch {
+    // Not JSON (a proxy page): fall back to the generic messages below.
+  }
+  return null;
+}
+
 /** GET a JSON resource from the team's API and check its shape. Browser only: call from useQuery, never from a loader. */
 export async function apiGet<T>(
   path: string,
   schema: z.ZodType<T>,
   signal?: AbortSignal,
 ): Promise<T> {
+  return apiRequest(path, schema, { ...(signal ? { signal } : {}) });
+}
+
+/** Browser-only JSON mutation; authentication and authorization belong to the team's API. */
+export function apiPost<T>(path: string, schema: z.ZodType<T>, body?: unknown): Promise<T> {
+  return apiRequest(path, schema, {
+    method: "POST",
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+}
+
+async function apiRequest<T>(path: string, schema: z.ZodType<T>, init: RequestInit): Promise<T> {
   let response: Response;
   try {
     response = await fetch(path, {
-      headers: { accept: "application/json" },
-      ...(signal ? { signal } : {}),
+      ...init,
+      credentials: "include",
+      headers: {
+        accept: "application/json",
+        ...(init.body === undefined ? {} : { "content-type": "application/json" }),
+      },
     });
   } catch (error) {
-    if (signal?.aborted) throw error;
+    if (init.signal?.aborted) throw error;
     throw new ApiError(
       `The API at ${path} could not be reached.`,
       "Check your connection and that the API service is running, then try again.",
     );
   }
 
+  if (!response.ok) {
+    const explained = await explainedError(response);
+    if (explained) throw explained;
+  }
   if (response.status === 401 || response.status === 403) {
     throw new ApiError(
       "You are not allowed to see this.",
@@ -76,7 +115,8 @@ export async function apiGet<T>(
 
   let body: unknown;
   try {
-    body = await response.json();
+    // 204 No Content (sign-out) has no body; its schema is z.void().
+    body = response.status === 204 ? undefined : await response.json();
   } catch {
     throw new ApiError(
       `${path} did not return JSON.`,

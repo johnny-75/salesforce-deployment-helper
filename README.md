@@ -19,6 +19,7 @@ A plain client-side React + Vite single-page app. All data comes from the NestJS
 ```sh
 npm i
 npm run dev      # http://localhost:8080, proxies /api/* to http://localhost:3000 with the /api prefix stripped
+API_PROXY_TARGET=https://staging.felizen.com/api npm run dev   # same, but /api goes to a deployed API (Lovable's preview does this by default)
 npm run build    # static files in dist/
 npm test
 ```

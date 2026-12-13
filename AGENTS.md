@@ -31,6 +31,7 @@ use the editor.
 
 - This is a plain client-side React + Vite single-page app (TanStack Router file routing via `@tanstack/router-plugin`, mounted in `src/main.tsx`); never reintroduce TanStack Start, SSR, nitro or `@lovable.dev/vite-tanstack-config`, because it ships as static files in the team's monorepo.
 - `npm run build` must emit static files to `dist/`; the dev server proxies `/api` to `http://localhost:3000` with the prefix stripped, and the static host must do the equivalent plus an `index.html` fallback.
+- In Lovable's preview (or with `API_PROXY_TARGET` set) the dev server instead forwards `/api` to a deployed API through the `remoteApi` plugin in `vite.config.ts`; app code never names an API host, so the built app keeps calling relative `/api`.
 - UI types live in `src/lib/types.ts` (temporary stand-in for the monorepo's shared packages) and pure report logic in `src/lib/release-report.ts`; the check engine, API, worker and CLI live only in the team's repository, never here.
 - Add no server routes or server functions (no files under `src/routes/api`, no `*.functions.ts`): every `/api/...` path belongs to the team's API, and a route here would shadow it.
 - Never add Supabase, Lovable Cloud or any database/backend; the UI reads and writes only through the team's HTTP API under `/api/...` with TanStack Query, because only their workers may reach Salesforce, Git and S3.
@@ -38,3 +39,8 @@ use the editor.
 - Fetch `/api/...` only in the browser through `apiGet` in `src/lib/api-client.ts` with a zod schema, called from `useQuery` (never a server function): a server function would be an added backend.
 - Every failure shown to a user is an `ApiError` with a cause and a next step, rendered by `ApiErrorPanel`.
 - The endpoints the UI assumes are documented in `docs/web-api-contract.md`; change it together with the schemas in `src/lib/*-api.ts`.
+- Browser mutations use `apiPost` with validated response schemas and TanStack Query mutations; session cookies and all authorization remain owned by the team's API.
+- Password reset tokens, passwords, one-time links, authenticator secrets and recovery codes stay only in page memory; never persist them in query caches, browser storage or logs.
+- Sign-in and MFA calls live in `src/lib/mfa-api.ts` and shared sign-in UI in `src/components/auth/`; draw the authenticator QR code in the browser, because the secret must not reach another service.
+- Which pages work without a session is decided only by `isPublicPath` in `src/lib/session.ts`; the gate in `src/routes/__root.tsx` and `sendToSignIn` in `src/router.tsx` (wired to the query and mutation caches) send every `401 unauthenticated` or `mfa_required` to `/login`, so pages add no sign-in checks of their own.
+- SSO starts and finishes as full-page navigations to URLs the API returns, never `fetch`; `returnTo` always passes through `safeReturnTo`, because an unchecked value is an open redirect.

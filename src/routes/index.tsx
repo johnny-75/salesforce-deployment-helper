@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { ArrowRight, RefreshCw, ShieldCheck } from "lucide-react";
 import { z } from "zod";
+import { SessionMenu } from "@/components/auth/session-menu";
 import { Button } from "@/components/ui/button";
 import { apiGet } from "@/lib/api-client";
 
@@ -39,6 +40,7 @@ function Index() {
         </div>
         <span className="deployment-wordmark">Salesforce</span>
         <span className="deployment-environment">FOUNDATIONS</span>
+        <SessionMenu />
       </header>
       <section className="deployment-content">
         <h1>
