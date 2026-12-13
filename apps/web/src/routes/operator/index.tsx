@@ -10,6 +10,7 @@ import { RecoveryDialog } from "@/components/operator/recovery-dialog";
 import { formatDateTime } from "@/components/releases/labels";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { StatusIndicator } from "@/components/ui/status-indicator";
 import {
   Table,
   TableBody,
@@ -182,16 +183,22 @@ function WorkspaceRow({
               <p className="break-all">{admin.email}</p>
               <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 <Badge variant={admin.accepted ? "secondary" : "outline"}>
-                  {admin.accepted ? "Accepted" : "Not accepted yet"}
+                  <StatusIndicator tone={admin.accepted ? "success" : "warning"}>
+                    {admin.accepted ? "Accepted" : "Not accepted yet"}
+                  </StatusIndicator>
                 </Badge>
-                {admin.status === "disabled" && <span>Deactivated</span>}
+                {admin.status === "disabled" && (
+                  <StatusIndicator tone="danger">Deactivated</StatusIndicator>
+                )}
                 {!admin.accepted && admin.inviteExpiresAt && (
                   <span>Link expires {formatDateTime(admin.inviteExpiresAt)}</span>
                 )}
               </div>
             </>
           ) : (
-            <span className="text-muted-foreground">No admin</span>
+            <StatusIndicator tone="warning" className="text-muted-foreground">
+              No admin
+            </StatusIndicator>
           )}
         </TableCell>
         <TableCell>

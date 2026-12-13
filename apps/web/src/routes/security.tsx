@@ -7,6 +7,7 @@ import { ApiErrorPanel } from "@/components/api-error-panel";
 import { CodeField } from "@/components/auth/code-field";
 import { RecoveryCodesPanel } from "@/components/auth/recovery-codes-panel";
 import { Button } from "@/components/ui/button";
+import { StatusIndicator, type StatusTone } from "@/components/ui/status-indicator";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError } from "@/lib/api-client";
@@ -79,6 +80,13 @@ function SecurityPage() {
               <Detail
                 label="Authenticator app"
                 value={me.data.user.mfaEnabled ? "Set up" : "Not set up"}
+                tone={
+                  me.data.user.mfaEnabled
+                    ? "success"
+                    : me.data.user.hasPassword
+                      ? "warning"
+                      : "neutral"
+                }
               />
             </dl>
           </Panel>
@@ -173,16 +181,18 @@ function Detail({
   label,
   value,
   capitalize,
+  tone,
 }: {
   label: string;
   value: string;
   capitalize?: boolean;
+  tone?: StatusTone;
 }) {
   return (
     <div className="min-w-0">
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className={capitalize ? "mt-0.5 break-words capitalize" : "mt-0.5 break-words"}>
-        {value}
+        {tone ? <StatusIndicator tone={tone}>{value}</StatusIndicator> : value}
       </dd>
     </div>
   );

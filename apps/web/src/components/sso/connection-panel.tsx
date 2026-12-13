@@ -4,6 +4,7 @@ import { ExternalLink, Pencil, Trash2, RefreshCw } from "lucide-react";
 import { ApiErrorPanel } from "@/components/api-error-panel";
 import { CopyField } from "@/components/auth/copy-field";
 import { Button } from "@/components/ui/button";
+import { StatusIndicator } from "@/components/ui/status-indicator";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -69,10 +70,23 @@ export function ConnectionPanel({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <h2 className="break-words text-xl font-semibold">{connection.name}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {connection.protocol.toUpperCase()} · {connection.enabled ? "Enabled" : "Disabled"} ·{" "}
-            {connection.enforced ? "SSO enforced" : "Password allowed"}
-          </p>
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+            <span>{connection.protocol.toUpperCase()}</span>
+            <StatusIndicator tone={connection.enabled ? "success" : "danger"}>
+              {connection.enabled ? "Enabled" : "Disabled"}
+            </StatusIndicator>
+            <StatusIndicator
+              tone={
+                connection.enforced && connection.enabled && hasVerifiedDomain(connection)
+                  ? "success"
+                  : connection.enforced
+                    ? "warning"
+                    : "neutral"
+              }
+            >
+              {connection.enforced ? "SSO enforced" : "Password allowed"}
+            </StatusIndicator>
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline" size="sm">
@@ -163,10 +177,15 @@ export function ConnectionPanel({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="break-all font-medium">{domain.domain}</p>
-                  <p className="text-sm capitalize text-muted-foreground">
+                  <StatusIndicator
+                    className="text-sm capitalize text-muted-foreground"
+                    tone={
+                      checking ? "warning" : domain.status === "verified" ? "success" : "warning"
+                    }
+                  >
                     {domain.status}
                     {checking && " · Checking…"}
-                  </p>
+                  </StatusIndicator>
                   {domain.lastCheckedAt && (
                     <p className="text-xs text-muted-foreground">
                       Last checked {new Date(domain.lastCheckedAt).toLocaleString()}

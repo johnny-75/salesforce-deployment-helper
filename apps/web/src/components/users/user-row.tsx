@@ -1,8 +1,27 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, LogOut, RotateCcw, Send } from "lucide-react";
+import {
+  KeyRound,
+  LogOut,
+  MoreHorizontal,
+  RotateCcw,
+  Send,
+  ShieldCheck,
+  UserRoundCheck,
+  UserRoundX,
+  X,
+} from "lucide-react";
 import { ApiErrorPanel } from "@/components/api-error-panel";
 import { Button } from "@/components/ui/button";
+import { StatusIndicator } from "@/components/ui/status-indicator";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { RoleSelect } from "./role-select";
@@ -11,6 +30,11 @@ import {
   resetUserMfa,
   signOutUser,
   inviteUser,
+  deactivateUser,
+  reactivateUser,
+  cancelUserInvitation,
+  userLifecycleAction,
+  type UserLifecycleAction,
   type WorkspaceUser,
 } from "@/lib/users-api";
 import { canIssuePasswordReset, issueResetLink } from "@/lib/password-reset-api";
@@ -32,14 +56,17 @@ export function UserRow({
   onLink: (link: UserLink | undefined) => void;
 }) {
   const client = useQueryClient();
-  const [confirm, setConfirm] = useState<"sign-out" | "mfa" | null>(null);
+  const [confirm, setConfirm] = useState<"role" | "sign-out" | "mfa" | UserLifecycleAction | null>(
+    null,
+  );
+  const [selectedRole, setSelectedRole] = useState(user.role);
   const [error, setError] = useState<unknown>();
   const [message, setMessage] = useState("");
   const action = useMutation({
     mutationFn: async (
       command:
         | { type: "role"; role: WorkspaceUser["role"] }
-        | { type: "sign-out" | "mfa" | "reset" | "resend" },
+        | { type: "sign-out" | "mfa" | "reset" | "resend" | UserLifecycleAction },
     ) => {
       setError(undefined);
       setMessage("");
@@ -54,6 +81,20 @@ export function UserRow({
       if (command.type === "mfa") {
         await resetUserMfa(user.id);
         return "MFA reset. Ask the user to sign in and set up their authenticator straight away.";
+      }
+      if (command.type === "deactivate") {
+        await deactivateUser(user.id);
+        onLink(undefined);
+        return "User deactivated. All sessions have ended and open password reset links are cancelled.";
+      }
+      if (command.type === "reactivate") {
+        await reactivateUser(user.id);
+        return "User reactivated. They can sign in with their existing credentials or receive a new password reset link.";
+      }
+      if (command.type === "cancel-invitation") {
+        await cancelUserInvitation(user.id);
+        onLink(undefined);
+        return "Invitation cancelled.";
       }
       onLink(undefined);
       if (command.type === "reset") {
@@ -83,6 +124,7 @@ export function UserRow({
       action.reset();
       void client.invalidateQueries({ queryKey: ["users"] });
       void client.invalidateQueries({ queryKey: ["me"] });
+      void client.invalidateQueries({ queryKey: ["audit-events"] });
     },
     onError: (error) => {
       setError(error);
@@ -90,6 +132,37 @@ export function UserRow({
     },
   });
   const manage = permissions.includes("users.manage");
+  const lifecycle = userLifecycleAction(permissions, user.status);
+  const lifecycleLabel =
+    lifecycle === "deactivate"
+      ? "Deactivate"
+      : lifecycle === "reactivate"
+        ? "Reactivate"
+        : "Cancel invitation";
+  const confirmationTitle =
+    confirm === "role"
+      ? "Update role"
+      : confirm === "mfa"
+        ? "Reset MFA"
+        : confirm === "sign-out"
+          ? "Sign out everywhere"
+          : confirm === "deactivate"
+            ? "Deactivate user"
+            : confirm === "reactivate"
+              ? "Reactivate user"
+              : "Cancel invitation";
+  const confirmationDescription =
+    confirm === "role"
+      ? `Choose the workspace role for ${user.email}.`
+      : confirm === "mfa"
+        ? `All sessions for ${user.email} will end. Their authenticator and recovery codes will stop working. They must sign in and set up a new authenticator app straight away.`
+        : confirm === "sign-out"
+          ? `All sessions for ${user.email} will end. They must sign in again in every browser.`
+          : confirm === "deactivate"
+            ? `${user.email} will lose access immediately. All sessions will end and open password reset links will stop working permanently. Their role, sign-in credentials and history are kept.`
+            : confirm === "reactivate"
+              ? `${user.email} can sign in again with their existing password and authenticator, or single sign-on. Ended sessions and cancelled reset links will not be restored.`
+              : `The invitation for ${user.email} will stop working and they will disappear from the users list. You can invite this email again with a new link.`;
   return (
     <>
       <TableRow>
@@ -97,20 +170,20 @@ export function UserRow({
           <p className="font-medium">{user.name ?? user.email}</p>
           {user.name && <p className="text-xs text-muted-foreground">{user.email}</p>}
         </TableCell>
+        <TableCell className="whitespace-nowrap">{user.role.replaceAll("_", " ")}</TableCell>
         <TableCell>
-          {manage ? (
-            <RoleSelect
-              value={user.role}
-              label={`Role for ${user.email}`}
-              disabled={action.isPending}
-              onChange={(role) => action.mutate({ type: "role", role })}
-            />
-          ) : (
-            user.role.replaceAll("_", " ")
-          )}
-        </TableCell>
-        <TableCell>
-          <p className="capitalize">{user.status}</p>
+          <StatusIndicator
+            className="capitalize"
+            tone={
+              user.status === "active"
+                ? "success"
+                : user.status === "disabled"
+                  ? "danger"
+                  : "warning"
+            }
+          >
+            {user.status === "disabled" ? "Inactive" : user.status}
+          </StatusIndicator>
           {user.status === "invited" && (
             <p className="mt-1 text-xs text-muted-foreground">
               Expires {user.inviteExpiresAt ? new Date(user.inviteExpiresAt).toLocaleString() : "—"}
@@ -118,62 +191,119 @@ export function UserRow({
           )}
         </TableCell>
         <TableCell className="whitespace-nowrap">
-          {user.mfaEnabled ? "Set up" : "Not set up"}
+          <StatusIndicator
+            tone={user.mfaEnabled ? "success" : user.hasPassword ? "warning" : "neutral"}
+          >
+            {user.mfaEnabled ? "Set up" : "Not set up"}
+          </StatusIndicator>
         </TableCell>
         <TableCell className="whitespace-nowrap">
           {user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString() : "Never"}
         </TableCell>
         {manage && (
-          <TableCell>
-            <div className="flex min-w-52 flex-wrap gap-2 2xl:flex-nowrap">
-              {user.status === "invited" ? (
-                <Button
-                  size="sm"
-                  variant="outline"
+          <TableCell className="w-16 text-right">
+            <DropdownMenu>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="size-10 shrink-0"
+                      aria-label={`Actions for ${user.email}`}
+                      disabled={action.isPending}
+                    >
+                      <MoreHorizontal />
+                    </Button>
+                  </DropdownMenuTrigger>
+                </TooltipTrigger>
+                <TooltipContent>User actions</TooltipContent>
+              </Tooltip>
+              <DropdownMenuContent
+                align="end"
+                className="w-56 max-w-[calc(100vw-2rem)] [&_[role=menuitem]]:min-h-10"
+              >
+                <DropdownMenuItem
                   disabled={action.isPending}
-                  onClick={() => action.mutate({ type: "resend" })}
+                  onSelect={() => {
+                    setError(undefined);
+                    setSelectedRole(user.role);
+                    setConfirm("role");
+                  }}
                 >
-                  <Send />
-                  Send again
-                </Button>
-              ) : (
-                <>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={!canIssuePasswordReset(permissions, user.status) || action.isPending}
-                    onClick={() => action.mutate({ type: "reset" })}
-                  >
-                    <KeyRound />
-                    Reset password
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
+                  <ShieldCheck />
+                  Update role
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                {user.status === "invited" ? (
+                  <DropdownMenuItem
                     disabled={action.isPending}
-                    onClick={() => {
-                      setError(undefined);
-                      setConfirm("sign-out");
-                    }}
+                    onSelect={() => action.mutate({ type: "resend" })}
                   >
-                    <LogOut />
-                    Sign out everywhere
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={action.isPending}
-                    onClick={() => {
-                      setError(undefined);
-                      setConfirm("mfa");
-                    }}
-                  >
-                    <RotateCcw />
-                    Reset MFA
-                  </Button>
-                </>
-              )}
-            </div>
+                    <Send />
+                    Send again
+                  </DropdownMenuItem>
+                ) : user.status === "active" ? (
+                  <>
+                    <DropdownMenuItem
+                      disabled={
+                        !canIssuePasswordReset(permissions, user.status) || action.isPending
+                      }
+                      onSelect={() => action.mutate({ type: "reset" })}
+                    >
+                      <KeyRound />
+                      Reset password
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={action.isPending}
+                      onSelect={() => {
+                        setError(undefined);
+                        setConfirm("sign-out");
+                      }}
+                    >
+                      <LogOut />
+                      Sign out everywhere
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={action.isPending}
+                      onSelect={() => {
+                        setError(undefined);
+                        setConfirm("mfa");
+                      }}
+                    >
+                      <RotateCcw />
+                      Reset MFA
+                    </DropdownMenuItem>
+                  </>
+                ) : null}
+                {lifecycle && (
+                  <>
+                    {user.status !== "disabled" && <DropdownMenuSeparator />}
+                    <DropdownMenuItem
+                      className={
+                        lifecycle === "reactivate"
+                          ? undefined
+                          : "text-destructive focus:bg-destructive/10 focus:text-destructive"
+                      }
+                      disabled={action.isPending}
+                      onSelect={() => {
+                        setError(undefined);
+                        setConfirm(lifecycle);
+                      }}
+                    >
+                      {lifecycle === "deactivate" ? (
+                        <UserRoundX />
+                      ) : lifecycle === "reactivate" ? (
+                        <UserRoundCheck />
+                      ) : (
+                        <X />
+                      )}
+                      {lifecycleLabel}
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </TableCell>
         )}
       </TableRow>
@@ -197,12 +327,16 @@ export function UserRow({
         }}
       >
         <DialogContent className="max-h-[90dvh] overflow-y-auto">
-          <DialogTitle>{confirm === "mfa" ? "Reset MFA" : "Sign out everywhere"}</DialogTitle>
-          <DialogDescription>
-            {confirm === "mfa"
-              ? `All sessions for ${user.email} will end. Their authenticator and recovery codes will stop working. They must sign in and set up a new authenticator app straight away.`
-              : `All sessions for ${user.email} will end. They must sign in again in every browser.`}
-          </DialogDescription>
+          <DialogTitle>{confirmationTitle}</DialogTitle>
+          <DialogDescription>{confirmationDescription}</DialogDescription>
+          {confirm === "role" && (
+            <RoleSelect
+              value={selectedRole}
+              label={`Role for ${user.email}`}
+              disabled={action.isPending}
+              onChange={setSelectedRole}
+            />
+          )}
           {error != null && (
             <ApiErrorPanel
               error={error}
@@ -215,13 +349,14 @@ export function UserRow({
               Cancel
             </Button>
             <Button
-              variant="destructive"
-              disabled={action.isPending}
+              variant={confirm === "reactivate" || confirm === "role" ? "default" : "destructive"}
+              disabled={action.isPending || (confirm === "role" && selectedRole === user.role)}
               onClick={() => {
-                if (confirm) action.mutate({ type: confirm === "mfa" ? "mfa" : "sign-out" });
+                if (confirm === "role") action.mutate({ type: "role", role: selectedRole });
+                else if (confirm) action.mutate({ type: confirm });
               }}
             >
-              {action.isPending ? "Working…" : "Confirm"}
+              {action.isPending ? "Working…" : confirm === "role" ? "Save role" : "Confirm"}
             </Button>
           </div>
         </DialogContent>

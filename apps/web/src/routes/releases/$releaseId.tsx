@@ -6,6 +6,7 @@ import { EmptyState, Page, Panel } from "@/components/layout/page";
 import { SeverityBadge, StateBadge } from "@/components/releases/badges";
 import { CHECK_LABELS, STATE_LABELS, formatDateTime, shortSha } from "@/components/releases/labels";
 import { Skeleton } from "@/components/ui/skeleton";
+import { StatusIndicator } from "@/components/ui/status-indicator";
 import {
   countBySeverity,
   groupByCheck,
@@ -210,7 +211,19 @@ function CheckReport({ run, live }: { run: CheckRun; live: boolean }) {
         <SeverityBadge severity="warning" count={counts.warning} muted={counts.warning === 0} />
         <SeverityBadge severity="pass" count={counts.pass} muted={counts.pass === 0} />
         <span>
-          Run status: {run.status}
+          <StatusIndicator
+            tone={
+              run.result === "pass"
+                ? "success"
+                : run.result === "fail"
+                  ? "danger"
+                  : live
+                    ? "warning"
+                    : "neutral"
+            }
+          >
+            Run status: {run.status}
+          </StatusIndicator>
           {run.trigger ? ` · started from ${run.trigger === "ui" ? "the app" : "the API"}` : ""}
           {started ? ` · ${started}` : ""}
           {ended ? ` to ${ended}` : ""}
