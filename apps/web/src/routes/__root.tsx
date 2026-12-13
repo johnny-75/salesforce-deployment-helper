@@ -3,11 +3,17 @@ import {
   Outlet,
   Link,
   createRootRouteWithContext,
+  useLocation,
   useRouter,
   HeadContent,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, type ReactNode } from "react";
+
+import { meQuery } from "../lib/password-reset-api";
+import { isPublicPath, signedOutReason } from "../lib/session";
+import { sendToSignIn } from "../router";
 
 import { reportLovableError } from "../lib/lovable-error-reporting";
 
@@ -91,8 +97,31 @@ function RootComponent() {
   return (
     <>
       <HeadContent />
-      {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <Outlet />
+      <SignedInGate>
+        {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+        <Outlet />
+      </SignedInGate>
     </>
   );
+}
+
+/** Every page except sign-in, invitation and password reset needs a session; the API decides. */
+function SignedInGate({ children }: { children: ReactNode }) {
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const needsSession = !isPublicPath(pathname);
+  const me = useQuery({ ...meQuery, enabled: needsSession });
+  const signedOut = signedOutReason(me.error) !== null;
+  useEffect(() => {
+    if (needsSession && signedOut) sendToSignIn(me.error);
+  }, [needsSession, signedOut, me.error, pathname]);
+  if (needsSession && me.isPending) {
+    return (
+      <p role="status" className="p-8 text-sm text-muted-foreground">
+        Checking your sign-in…
+      </p>
+    );
+  }
+  // An unreachable API is not "signed out": let the page explain what failed.
+  if (needsSession && signedOut) return null;
+  return children;
 }
