@@ -62,6 +62,29 @@ Sign-in encrypts TOTP secrets and OIDC client secrets with `AUTH_ENCRYPTION_KEY`
    ```
    Then sign in as `admin@acme.test` with that password and enrol an authenticator app. Never seed production.
 
+## One-time step: audit export bucket
+
+The worker copies each day's audit log to a bucket with Object Lock at 00:15 UTC. Object Lock can only be switched on when a bucket is created. Do these steps once, after the first deploy that includes the audit log.
+
+1. **Merge.** The deploy's `migrate` step adds the audit tables. Until the bucket exists, the export job fails each night with `Audit export bucket "sfdh-audit" is missing or has no Object Lock` and retries. Nothing is lost: the next successful run catches up, up to 31 days per run.
+2. **Create the bucket.** On the server:
+   ```bash
+   cd /opt/sfdh
+   dc exec -T worker node dist/audit-export/cli.js create-bucket
+   ```
+   Expect `Bucket "sfdh-audit": created.` With real AWS S3, create the bucket in the console or with IaC instead, with **Object Lock enabled**, and set `S3_AUDIT_BUCKET` to its name.
+3. **Check the retention settings.** `AUDIT_EXPORT_LOCK_MODE` must be `COMPLIANCE` (the default) and `AUDIT_EXPORT_RETENTION_DAYS` must match the retention you promise customers (default 365). In `COMPLIANCE` mode nobody can delete a locked file until it expires, so a wrong value can't be undone for files already written.
+4. **Export now** instead of waiting for the night:
+   ```bash
+   dc exec -T worker node dist/audit-export/cli.js run
+   ```
+   It prints one line per workspace and day, then `Exported N day(s).`
+5. **Verify a workspace's chain.**
+   ```bash
+   dc exec -T worker node dist/audit-export/cli.js verify <tenantId>
+   ```
+   Expect `Chain intact: N day(s) checked.` Anything else lists the broken days: treat it as a security incident.
+
 ## Deploy
 
 ### Automatic, on merge to `main`
@@ -109,9 +132,10 @@ Run these within 15 minutes. If any check fails, roll back.
    - `curl -s https://staging.felizen.com/api/v1/me` returns 401 with `"code":"unauthenticated"`. The auth guard is on and dev sign-in is off.
 6. **The web app loads.** Open `https://staging.felizen.com`; the page renders with no console errors.
 7. **The docs load.** Open `https://staging.felizen.com/docs/` and check the release notes show the feature you just shipped.
-8. **The logs are clean.** `dc logs --since 15m api worker | grep -iE "error|unhandled"` shows no new errors.
-9. **There's enough memory.** In `docker stats --no-stream`, api stays under 384 MB and worker under 1 GB.
-10. **Record the deploy.** Post the SHA, the time and the results in the team channel.
+8. **The audit export is scheduled.** `dc logs worker | grep "audit export"` shows `audit export scheduled daily at 00:15 UTC`, not `audit export is off`.
+9. **The logs are clean.** `dc logs --since 15m api worker | grep -iE "error|unhandled"` shows no new errors.
+10. **There's enough memory.** In `docker stats --no-stream`, api stays under 384 MB and worker under 1 GB.
+11. **Record the deploy.** Post the SHA, the time and the results in the team channel.
 
 ## Rollback
 

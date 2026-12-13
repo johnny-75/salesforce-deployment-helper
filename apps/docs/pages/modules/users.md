@@ -40,7 +40,7 @@ Admins can [sign a user out everywhere](/api/users#sign-a-user-out-everywhere) a
 ::: warning Not built yet
 
 - **Sending emails.** The admin copies the link from the response and sends it themselves.
-- **Audit events.** Invitations and role changes start writing audit events with the Audit log feature.
+- **Audit events.** Invitations, accepted invitations, role changes, forced sign-outs and MFA resets are written to the [audit log](/modules/audit-log#what-is-recorded).
   :::
 
 ### Role changes

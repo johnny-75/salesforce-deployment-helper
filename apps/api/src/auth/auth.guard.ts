@@ -10,7 +10,7 @@ import {
   REQUIRED_PERMISSION,
   SKIP_ORIGIN_CHECK,
 } from './decorators.js';
-import type { AuthRequest } from './principal.js';
+import { type AuthRequest, requestContext } from './principal.js';
 
 const PERMISSION_LABELS: Record<Permission, string> = {
   'connections.manage': 'manage org and repo connections',
@@ -99,6 +99,7 @@ export class AuthGuard implements CanActivate {
       email: user.email,
       role: user.role,
       sessionId: result.sessionId,
+      request: requestContext(request),
     };
 
     const permission = this.reflector.getAllAndOverride<Permission | undefined>(

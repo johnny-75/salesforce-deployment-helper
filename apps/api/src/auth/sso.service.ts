@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { type CacheProvider, SAML, ValidateInResponseTo } from '@node-saml/node-saml';
 import { type AuthFlow, Database, type SsoConnection } from '@sfdh/db';
 import * as oidc from 'openid-client';
+import { AuditService } from '../audit/audit.service.js';
 import { AUTH_CONFIG, type AuthConfig } from './auth.config.js';
 import { clearCookie, SSO_FLOW_COOKIE, serializeCookie } from './cookies.js';
 import { randomToken, SecretBox, sha256 } from './crypto.js';
@@ -12,6 +13,9 @@ const OIDC_CONFIG_TTL_MS = 10 * 60_000;
 
 /** A sign-in problem shown on the web app's login page (as `?error=&cause=&fix=`). */
 export class SsoError extends Error {
+  /** Who tried to sign in, when the IdP told us; kept on the failed sign-in's audit event. */
+  subject: { id: string | null; email: string } | undefined;
+
   constructor(
     readonly code: string,
     override readonly cause: string,
@@ -21,6 +25,14 @@ export class SsoError extends Error {
     this.name = 'SsoError';
   }
 }
+
+/** SSO failures worth an audit event: the IdP answered, so the workspace is known. */
+const AUDITED_FAILURES = new Set([
+  'sso_response_invalid',
+  'sso_email_missing',
+  'sso_user_not_found',
+  'account_disabled',
+]);
 
 const notConfigured = () =>
   new SsoError(
@@ -79,6 +91,7 @@ export class SsoService {
     @Inject(Database) private readonly db: Database,
     @Inject(SessionService) private readonly sessions: SessionService,
     @Inject(AUTH_CONFIG) private readonly config: AuthConfig,
+    @Inject(AuditService) private readonly audit: AuditService,
   ) {
     this.#box = new SecretBox(config.encryptionKey);
   }
@@ -166,6 +179,18 @@ export class SsoService {
       );
     }
     const { tenantId, flow, connection } = await this.consumeFlow(query.state, binding, 'oidc');
+    return this.auditingFailures(tenantId, connection, 'oidc', context, () =>
+      this.finishOidc(tenantId, flow, connection, query, context),
+    );
+  }
+
+  private async finishOidc(
+    tenantId: string,
+    flow: AuthFlow,
+    connection: SsoConnection,
+    query: Record<string, string>,
+    context: SessionContext,
+  ): Promise<SsoComplete> {
     const config = await this.oidcConfig(connection);
     const redirectUri = ssoUrls(this.config.apiPublicUrl, connection.id).oidcRedirectUri;
     const currentUrl = new URL(redirectUri);
@@ -220,14 +245,25 @@ export class SsoService {
     // IdP-initiated sign-in (no RelayState) is refused: it cannot be tied to a browser or request.
     const { tenantId, flow, connection } = await this.consumeFlow(body.RelayState, binding, 'saml');
     if (connection.id !== connectionId) throw flowInvalid();
+    return this.auditingFailures(tenantId, connection, 'saml', context, () =>
+      this.finishSaml(tenantId, flow, connection, body.SAMLResponse ?? '', context),
+    );
+  }
 
+  private async finishSaml(
+    tenantId: string,
+    flow: AuthFlow,
+    connection: SsoConnection,
+    samlResponse: string,
+    context: SessionContext,
+  ): Promise<SsoComplete> {
     let profile: Record<string, unknown> | null;
     try {
       ({ profile } = await this.saml(
         connection,
         flow.samlRequestId ?? '',
         flow.createdAt,
-      ).validatePostResponseAsync({ SAMLResponse: body.SAMLResponse }));
+      ).validatePostResponseAsync({ SAMLResponse: samlResponse }));
     } catch (err) {
       this.#logger.warn(`SAML sign-in failed for connection ${connection.id}: ${String(err)}`);
       throw new SsoError(
@@ -268,6 +304,30 @@ export class SsoService {
   errorRedirect(error: SsoError): string {
     const params = new URLSearchParams({ error: error.code, cause: error.cause, fix: error.fix });
     return `${this.config.appUrl}/login?${params.toString()}`;
+  }
+
+  /** Records a failed SSO sign-in in the workspace whose IdP answered, then rethrows. */
+  private async auditingFailures(
+    tenantId: string,
+    connection: SsoConnection,
+    method: 'oidc' | 'saml',
+    context: SessionContext,
+    finish: () => Promise<SsoComplete>,
+  ): Promise<SsoComplete> {
+    try {
+      return await finish();
+    } catch (err) {
+      if (err instanceof SsoError && AUDITED_FAILURES.has(err.code)) {
+        await this.audit.recordAlone({
+          tenantId,
+          action: 'auth.login.failed',
+          actor: { type: 'user', id: err.subject?.id ?? null, email: err.subject?.email ?? null },
+          metadata: { method, reason: err.code, connectionId: connection.id },
+          request: context,
+        });
+      }
+      throw err;
+    }
   }
 
   /** Forgets cached OIDC discovery for a connection after an admin edits it. */
@@ -337,18 +397,22 @@ export class SsoService {
         where: { tenantId_email: { tenantId, email: email.trim().toLowerCase() } },
       });
       if (!user) {
-        throw new SsoError(
+        const error = new SsoError(
           'sso_user_not_found',
           `${email} is not a member of this workspace.`,
           'Ask an admin in your workspace to invite you, then sign in again.',
         );
+        error.subject = { id: null, email: email.trim().toLowerCase() };
+        throw error;
       }
       if (user.status === 'disabled') {
-        throw new SsoError(
+        const error = new SsoError(
           'account_disabled',
           'Your account is disabled.',
           'Ask an admin in your workspace to re-enable your account.',
         );
+        error.subject = { id: user.id, email: user.email };
+        throw error;
       }
       // Signing in through the workspace's own IdP is proof enough to accept an invitation.
       await tx.user.update({
@@ -360,11 +424,37 @@ export class SsoService {
           lastLoginAt: new Date(),
         },
       });
-      return this.sessions.create(
+      const session = await this.sessions.create(
         tx,
         { tenantId, userId: user.id, method, mfaPending: false },
         context,
       );
+      const actor = { type: 'user' as const, id: user.id, email: user.email };
+      if (user.status === 'invited') {
+        await this.audit.record(tx, {
+          tenantId,
+          action: 'user.invitation.accepted',
+          actor,
+          target: { type: 'user', id: user.id, label: user.email },
+          before: { status: 'invited' },
+          after: { status: 'active' },
+          metadata: { signInWith: method },
+          request: context,
+        });
+      }
+      await this.audit.record(tx, {
+        tenantId,
+        action: 'auth.login.succeeded',
+        actor,
+        metadata: {
+          method,
+          connectionId: connection.id,
+          connectionName: connection.name,
+          sessionId: session.sessionId,
+        },
+        request: context,
+      });
+      return session;
     });
     this.#logger.log(`User signed in through ${method} connection ${connection.id}`);
     return { session, redirectUrl: `${this.config.appUrl}${returnTo}` };

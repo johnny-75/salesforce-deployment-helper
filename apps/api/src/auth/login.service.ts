@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Database, type TenantTx, type User } from '@sfdh/db';
+import { type AuditActor, Database, type TenantTx, type User } from '@sfdh/db';
 import type { Role } from '@sfdh/types';
+import { AuditService } from '../audit/audit.service.js';
 import { AppError } from '../errors/app-error.js';
 import { AUTH_CONFIG, type AuthConfig } from './auth.config.js';
 import { dummyPasswordHash, hashPassword, SecretBox, sha256, verifyPassword } from './crypto.js';
@@ -54,6 +55,21 @@ export function mfaSecretContext(userId: string): string {
   return `user:${userId}:mfa_secret`;
 }
 
+/** Why a sign-in failed, as stored in the audit event's metadata. */
+export type LoginFailureReason =
+  | 'invalid_password'
+  | 'invalid_mfa_code'
+  | 'account_locked'
+  | 'sso_required'
+  | 'sso_user_not_found'
+  | 'account_disabled'
+  | 'sso_response_invalid'
+  | 'sso_email_missing';
+
+export function userActor(user: { id: string; email: string }): AuditActor {
+  return { type: 'user', id: user.id, email: user.email };
+}
+
 @Injectable()
 export class LoginService {
   readonly #box: SecretBox;
@@ -62,6 +78,7 @@ export class LoginService {
     @Inject(Database) private readonly db: Database,
     @Inject(SessionService) private readonly sessions: SessionService,
     @Inject(AUTH_CONFIG) private readonly config: AuthConfig,
+    @Inject(AuditService) private readonly audit: AuditService,
   ) {
     this.#box = new SecretBox(config.encryptionKey);
   }
@@ -95,12 +112,17 @@ export class LoginService {
     for (const user of users) {
       if (user.lockedUntil && user.lockedUntil.getTime() > now) {
         locked = true;
+        await this.loginFailed(user, 'account_locked', context);
         continue;
       }
       if (await verifyPassword(input.password, user.passwordHash)) {
         matches.push(user);
-      } else if (await this.recordFailure(user.tenantId, user.id)) {
+        continue;
+      }
+      await this.loginFailed(user, 'invalid_password', context);
+      if (await this.recordFailure(user.tenantId, user.id)) {
         locked = true;
+        await this.accountLocked(user, context);
       }
     }
     const [user, ...others] = matches;
@@ -114,15 +136,22 @@ export class LoginService {
       );
     }
 
-    return this.db.withTenant(user.tenantId, async (tx) => {
-      await this.assertPasswordAllowed(tx, user.role);
-      return this.openMfaSession(tx, user, context);
-    });
+    try {
+      return await this.db.withTenant(user.tenantId, async (tx) => {
+        await this.assertPasswordAllowed(tx, user.role);
+        return this.openMfaSession(tx, user, context);
+      });
+    } catch (err) {
+      if (err instanceof AppError && err.code === 'sso_required') {
+        await this.loginFailed(user, 'sso_required', context);
+      }
+      throw err;
+    }
   }
 
   /** Step 2 of email sign-in: check the TOTP code and swap the pending session for a full one. */
   async verifyMfa(principal: Principal, code: string, context: SessionContext): Promise<SignIn> {
-    const { sessionId, tenantId, userId } = principal;
+    const { sessionId, tenantId, userId, email } = principal;
     if (!sessionId) {
       throw AppError.conflict(
         'This sign-in does not need a code.',
@@ -180,12 +209,32 @@ export class LoginService {
         { tenantId, userId, method: 'password', mfaPending: false },
         context,
       );
+      const actor = userActor(user);
+      if (!user.mfaEnabledAt) {
+        await this.audit.record(tx, {
+          tenantId,
+          action: 'auth.mfa.enrolled',
+          actor,
+          target: { type: 'user', id: user.id, label: user.email },
+          request: context,
+        });
+      }
+      await this.audit.record(tx, {
+        tenantId,
+        action: 'auth.login.succeeded',
+        actor,
+        metadata: { method: 'password', mfa: true, sessionId: full.sessionId },
+        request: context,
+      });
       return { ok: true as const, session: full };
     });
 
     if (outcome.ok) return { result: { status: 'signed_in' }, session: outcome.session };
 
+    const who = { id: userId, tenantId, email };
+    await this.loginFailed(who, outcome.locked ? 'account_locked' : 'invalid_mfa_code', context);
     const lockedNow = outcome.locked || (await this.recordFailure(tenantId, userId));
+    if (lockedNow && !outcome.locked) await this.accountLocked(who, context);
     if (lockedNow) {
       await this.sessions.revoke(tenantId, sessionId);
       throw accountLocked();
@@ -245,6 +294,16 @@ export class LoginService {
           inviteExpiresAt: null,
         },
       });
+      await this.audit.record(tx, {
+        tenantId,
+        action: 'user.invitation.accepted',
+        actor: userActor(user),
+        target: { type: 'user', id: user.id, label: user.email },
+        before: { status: invited.status },
+        after: { status: user.status, ...(input.name !== undefined && { name: user.name }) },
+        metadata: { signInWith: passwordHash ? 'password' : 'sso' },
+        request: context,
+      });
       if (passwordHash) return this.openMfaSession(tx, user, context);
 
       const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId } });
@@ -256,6 +315,57 @@ export class LoginService {
           ssoStartUrl: `${this.config.apiPublicUrl}/v1/auth/sso/start?${params.toString()}`,
         },
       };
+    });
+  }
+
+  /** Ends the session behind a cookie token, if it is still live. */
+  async logout(token: string, context: SessionContext): Promise<void> {
+    const found = await this.db.findSessionByTokenHash(sha256(token));
+    if (!found || found.revokedAt) return;
+    const { tenantId } = found.user;
+    await this.db.withTenant(tenantId, async (tx) => {
+      const ended = await tx.session.updateMany({
+        where: { id: found.sessionId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      if (ended.count === 0) return;
+      await this.audit.record(tx, {
+        tenantId,
+        action: 'auth.logout',
+        actor: userActor(found.user),
+        metadata: { sessionId: found.sessionId },
+        request: context,
+      });
+    });
+  }
+
+  /** Records a failed sign-in in the user's workspace (outside any transaction that rolls back). */
+  loginFailed(
+    user: { id: string | null; tenantId: string; email: string | null },
+    reason: LoginFailureReason,
+    context: SessionContext,
+    method: 'password' | 'oidc' | 'saml' = 'password',
+  ): Promise<void> {
+    return this.audit.recordAlone({
+      tenantId: user.tenantId,
+      action: 'auth.login.failed',
+      actor: { type: 'user', id: user.id, email: user.email },
+      metadata: { method, reason },
+      request: context,
+    });
+  }
+
+  private accountLocked(
+    user: { id: string; tenantId: string; email: string },
+    context: SessionContext,
+  ): Promise<void> {
+    return this.audit.recordAlone({
+      tenantId: user.tenantId,
+      action: 'auth.account.locked',
+      actor: userActor(user),
+      target: { type: 'user', id: user.id, label: user.email },
+      metadata: { failedAttempts: MAX_FAILED_LOGINS, lockedForMinutes: LOCKOUT_MS / 60_000 },
+      request: context,
     });
   }
 

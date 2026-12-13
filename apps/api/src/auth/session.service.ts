@@ -1,5 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { type AuthMethod, type AuthUser, Database, type TenantTx } from '@sfdh/db';
+import {
+  type AuditRequest,
+  type AuthMethod,
+  type AuthUser,
+  Database,
+  type TenantTx,
+} from '@sfdh/db';
 import { AUTH_CONFIG, type AuthConfig } from './auth.config.js';
 import { clearCookie, SESSION_COOKIE, serializeCookie } from './cookies.js';
 import { randomToken, sha256 } from './crypto.js';
@@ -15,10 +21,8 @@ export interface NewSession {
   expiresAt: Date;
 }
 
-export interface SessionContext {
-  ip?: string | undefined;
-  userAgent?: string | undefined;
-}
+/** Where a sign-in came from: kept on the session and on its audit events. */
+export type SessionContext = AuditRequest;
 
 export interface ActiveSession {
   sessionId: string;

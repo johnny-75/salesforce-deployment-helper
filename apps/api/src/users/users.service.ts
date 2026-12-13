@@ -4,6 +4,7 @@ import { Database, type TenantTx, type User } from '@sfdh/db';
 import { ROLE_PERMISSIONS, type Permission, type Role } from '@sfdh/types';
 import type { Principal } from '../auth/principal.js';
 import { SessionService } from '../auth/session.service.js';
+import { AuditService, originOf } from '../audit/audit.service.js';
 import { AppError } from '../errors/app-error.js';
 import type { InviteUserInput, UpdateUserInput } from './users.schemas.js';
 
@@ -60,6 +61,7 @@ export class UsersService {
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(SessionService) private readonly sessions: SessionService,
+    @Inject(AuditService) private readonly audit: AuditService,
   ) {}
 
   async me(principal: Principal): Promise<MeDto> {
@@ -106,11 +108,20 @@ export class UsersService {
         inviteExpiresAt,
       };
       // Re-inviting replaces the old link, so only the newest invitation works.
-      return existing
-        ? tx.user.update({ where: { id: existing.id }, data })
-        : tx.user.create({
+      const invited = existing
+        ? await tx.user.update({ where: { id: existing.id }, data })
+        : await tx.user.create({
             data: { ...data, tenantId: principal.tenantId, email: input.email, status: 'invited' },
           });
+      await this.audit.record(tx, {
+        ...originOf(principal),
+        action: 'user.invited',
+        target: { type: 'user', id: invited.id, label: invited.email },
+        ...(existing && { before: { role: existing.role } }),
+        after: { email: invited.email, role: invited.role, status: invited.status },
+        metadata: { reinvite: !!existing, inviteExpiresAt },
+      });
+      return invited;
     });
 
     const appUrl = (process.env.APP_URL ?? '').replace(/\/+$/, '');
@@ -129,7 +140,18 @@ export class UsersService {
       if (target.role === 'admin' && target.status === 'active') {
         await this.assertNotLastAdmin(tx, target.id);
       }
-      return tx.user.update({ where: { id: target.id }, data: { role: input.role } });
+      const updated = await tx.user.update({
+        where: { id: target.id },
+        data: { role: input.role },
+      });
+      await this.audit.record(tx, {
+        ...originOf(principal),
+        action: 'user.role.changed',
+        target: { type: 'user', id: target.id, label: target.email },
+        before: { role: target.role },
+        after: { role: updated.role },
+      });
+      return updated;
     });
     return toUserDto(user);
   }
@@ -139,7 +161,14 @@ export class UsersService {
     return this.db.withTenant(principal.tenantId, async (tx) => {
       const target = await tx.user.findUnique({ where: { id: userId } });
       if (!target) throw AppError.notFound('The user');
-      return { revokedSessions: await this.sessions.revokeAllForUser(tx, target.id) };
+      const revokedSessions = await this.sessions.revokeAllForUser(tx, target.id);
+      await this.audit.record(tx, {
+        ...originOf(principal),
+        action: 'user.sessions.revoked',
+        target: { type: 'user', id: target.id, label: target.email },
+        metadata: { revokedSessions },
+      });
+      return { revokedSessions };
     });
   }
 
@@ -161,7 +190,15 @@ export class UsersService {
           lockedUntil: null,
         },
       });
-      await this.sessions.revokeAllForUser(tx, target.id);
+      const revokedSessions = await this.sessions.revokeAllForUser(tx, target.id);
+      await this.audit.record(tx, {
+        ...originOf(principal),
+        action: 'user.mfa.reset',
+        target: { type: 'user', id: target.id, label: target.email },
+        before: { mfaEnabled: target.mfaEnabledAt !== null },
+        after: { mfaEnabled: false },
+        metadata: { revokedSessions },
+      });
       return toUserDto(user);
     });
   }

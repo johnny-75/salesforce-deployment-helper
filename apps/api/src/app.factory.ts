@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { RequestMethod } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -8,7 +9,16 @@ import { AppErrorFilter } from './errors/app-error.filter.js';
 /** Builds the configured app; used by main.ts and by integration tests. */
 export async function createApp(): Promise<NestFastifyApplication> {
   // Behind Caddy in staging/production: TRUST_PROXY=true makes request.ip the client's address.
-  const adapter = new FastifyAdapter({ trustProxy: process.env.TRUST_PROXY === 'true' });
+  // Request IDs are UUIDs (not Fastify's per-process counter) because audit events keep them for
+  // years. A client-sent ID is ignored, so it cannot be used to muddle the audit log.
+  const adapter = new FastifyAdapter({
+    trustProxy: process.env.TRUST_PROXY === 'true',
+    genReqId: () => randomUUID(),
+    requestIdHeader: false,
+  });
+  adapter.getInstance().addHook('onRequest', async (request, reply) => {
+    reply.header('x-request-id', request.id);
+  });
   // SAML IdPs POST the assertion as an HTML form; Nest's adapter parses urlencoded bodies.
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter, {
     ...(process.env.NODE_ENV === 'test' && { logger: false }),

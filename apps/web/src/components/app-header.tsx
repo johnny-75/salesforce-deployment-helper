@@ -19,6 +19,15 @@ export function AppHeader() {
           >
             Releases
           </Link>
+          <Link
+            to="/audit"
+            className="rounded-md px-3 py-2 text-muted-foreground hover:bg-accent hover:text-foreground"
+            activeProps={{
+              className: "rounded-md px-3 py-2 font-medium text-foreground bg-accent",
+            }}
+          >
+            Audit log
+          </Link>
         </nav>
       </div>
     </header>

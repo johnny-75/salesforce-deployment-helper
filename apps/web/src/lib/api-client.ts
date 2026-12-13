@@ -23,6 +23,20 @@ export function toApiError(error: unknown): ApiError {
   );
 }
 
+/** The team's API explains every error as `{ error: { cause, fix } }`; use it when present. */
+async function explainedError(response: Response): Promise<ApiError | null> {
+  try {
+    const body = (await response.clone().json()) as { error?: { cause?: unknown; fix?: unknown } };
+    const { cause, fix } = body.error ?? {};
+    if (typeof cause === "string" && typeof fix === "string") {
+      return new ApiError(cause, fix, response.status);
+    }
+  } catch {
+    // Not JSON (a proxy page): fall back to the generic messages below.
+  }
+  return null;
+}
+
 /** GET a JSON resource from the team's API and check its shape. Browser only: call from useQuery, never from a loader. */
 export async function apiGet<T>(
   path: string,
@@ -43,6 +57,10 @@ export async function apiGet<T>(
     );
   }
 
+  if (!response.ok) {
+    const explained = await explainedError(response);
+    if (explained) throw explained;
+  }
   if (response.status === 401 || response.status === 403) {
     throw new ApiError(
       "You are not allowed to see this.",

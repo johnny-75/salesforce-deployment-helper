@@ -83,7 +83,7 @@ Sets a session cookie that only works for `POST /v1/auth/mfa/verify`, for 10 min
     "code": "invalid_credentials",
     "cause": "The email or password is not correct.",
     "fix": "Check them and try again. If your workspace uses single sign-on, choose \"Sign in with SSO\".",
-    "requestId": "req-a"
+    "requestId": "d8d8252e-486d-49db-8ba9-e1f8b8c899c5"
   }
 }
 ```
@@ -158,7 +158,7 @@ Any later request with the old cookie gets:
     "code": "unauthenticated",
     "cause": "You were signed out, either by you or by an admin in your workspace.",
     "fix": "Sign in and try again.",
-    "requestId": "req-s"
+    "requestId": "9d0a5d74-8e5a-4fc9-90b3-c5b1d8628de7"
   }
 }
 ```

@@ -101,6 +101,10 @@ One row per person per tenant. The same email can exist in several tenants, for 
 
 `sso_connections`, `sso_domains`, `sessions` and `auth_flows` hold SSO settings, sessions and SSO sign-ins in progress. All have `tenant_id` and a `tenant_isolation` policy. The app role can't delete sessions (they are revoked) or update a session's token. See [Sign-in, MFA and SSO](/modules/sign-in#data).
 
+#### Audit tables
+
+`audit_events` and `audit_exports` are append-only: the app role has `SELECT` and `INSERT` only, and triggers refuse `UPDATE`, `DELETE` and `TRUNCATE` for every role, including the owner. They have no foreign keys, so history outlives what it mentions. `jobs_list_tenants()` is a `SECURITY DEFINER` function the daily export uses to list workspaces; it returns IDs and creation times only. See [Audit log](/modules/audit-log#append-only).
+
 ### Package API
 
 | Export                                                                | Description                                                       |

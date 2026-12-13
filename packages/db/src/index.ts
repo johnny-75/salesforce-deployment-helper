@@ -4,7 +4,19 @@ import { Prisma, PrismaClient } from './generated/prisma/client.js';
 
 export { Prisma };
 export { hashPassword, verifyPassword } from './password.js';
+export {
+  auditDiff,
+  type AuditActor,
+  type AuditEventInput,
+  type AuditRequest,
+  type AuditTarget,
+  recordAuditEvent,
+  redactAuditValue,
+  SYSTEM_ACTOR,
+} from './audit.js';
 export type {
+  AuditEvent,
+  AuditExport,
   AuthFlow,
   AuthMethod,
   Session,
@@ -148,6 +160,13 @@ export class Database {
     const rows = await this.#client.$queryRaw<TenantIdRow[]>`
       SELECT tenant_id FROM auth_find_invitation_tenant(${tokenHash})`;
     return rows[0]?.tenant_id ?? null;
+  }
+
+  /** Cross-tenant list used only by scheduled jobs (the daily audit export), oldest first. */
+  async listTenantsForJobs(): Promise<{ tenantId: string; createdAt: Date }[]> {
+    const rows = await this.#client.$queryRaw<{ tenant_id: string; created_at: Date }[]>`
+      SELECT tenant_id, created_at FROM jobs_list_tenants()`;
+    return rows.map((row) => ({ tenantId: row.tenant_id, createdAt: row.created_at }));
   }
 
   async ping(): Promise<void> {

@@ -811,4 +811,126 @@ describe.skipIf(!appUrl || !ownerUrl)('sign-in, MFA, sessions and SSO', () => {
       expect(String(res.headers.location)).toContain('error=sso_response_invalid');
     });
   });
+
+  // Runs last: checks the audit events the flows above wrote.
+  describe('audit trail', () => {
+    async function events(tenantId: string, action: string) {
+      const { rows } = await owner.query<{
+        actor_id: string | null;
+        actor_email: string | null;
+        target_id: string | null;
+        before: Record<string, unknown> | null;
+        after: Record<string, unknown> | null;
+        metadata: Record<string, unknown> | null;
+        ip: string | null;
+        user_agent: string | null;
+        request_id: string | null;
+      }>(
+        `SELECT actor_id, actor_email, target_id, before, after, metadata, ip, user_agent, request_id
+         FROM audit_events WHERE tenant_id = $1 AND action = $2 ORDER BY occurred_at, id`,
+        [tenantId, action],
+      );
+      return rows;
+    }
+
+    it('records successful sign-ins with the method, IP, user agent and request ID', async () => {
+      const ok = await events(tenantA, 'auth.login.succeeded');
+      expect(ok).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            actor_id: ids.dev,
+            actor_email: emails.dev,
+            metadata: expect.objectContaining({ method: 'password', mfa: true }),
+            ip: '127.0.0.1',
+            request_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+          }),
+          expect.objectContaining({
+            actor_id: ids.oidcUser,
+            metadata: expect.objectContaining({ method: 'oidc' }),
+          }),
+        ]),
+      );
+      const saml = await events(tenantB, 'auth.login.succeeded');
+      expect(saml).toEqual([
+        expect.objectContaining({
+          actor_id: ids.samlUser,
+          metadata: expect.objectContaining({ method: 'saml' }),
+        }),
+      ]);
+    });
+
+    it('records failed sign-ins, lockouts and MFA enrolment, without secrets', async () => {
+      const failed = await events(tenantA, 'auth.login.failed');
+      const reasons = failed.map((e) => `${e.actor_email}:${String(e.metadata?.reason)}`);
+      expect(reasons).toEqual(
+        expect.arrayContaining([
+          `${emails.dev}:invalid_password`,
+          `${emails.dev}:invalid_mfa_code`,
+          `${emails.victim}:account_locked`,
+        ]),
+      );
+      expect(JSON.stringify(failed)).not.toContain('wrong-');
+      expect(await events(tenantA, 'auth.account.locked')).toEqual([
+        expect.objectContaining({ actor_id: ids.victim, target_id: ids.victim }),
+      ]);
+      expect((await events(tenantA, 'auth.mfa.enrolled')).map((e) => e.actor_id)).toContain(
+        ids.dev,
+      );
+    });
+
+    it('records failed SSO sign-ins in the workspace whose IdP answered', async () => {
+      const failed = await events(tenantA, 'auth.login.failed');
+      expect(failed).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            actor_id: null,
+            metadata: expect.objectContaining({ method: 'oidc', reason: 'sso_user_not_found' }),
+          }),
+        ]),
+      );
+      const samlFailed = await events(tenantB, 'auth.login.failed');
+      expect(samlFailed.map((e) => e.metadata?.reason)).toContain('sso_response_invalid');
+    });
+
+    it('records logout, invitations accepted, and admin actions on users', async () => {
+      expect((await events(tenantA, 'auth.logout')).length).toBeGreaterThan(0);
+      const accepted = await events(tenantA, 'user.invitation.accepted');
+      expect(accepted).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            actor_id: ids.oidcInvited,
+            before: { status: 'invited' },
+            after: { status: 'active' },
+            metadata: { signInWith: 'oidc' },
+          }),
+          expect.objectContaining({ metadata: { signInWith: 'password' } }),
+        ]),
+      );
+      expect((await events(tenantA, 'user.sessions.revoked'))[0]).toMatchObject({
+        actor_id: ids.admin,
+        metadata: { revokedSessions: expect.any(Number) },
+      });
+      expect((await events(tenantA, 'user.mfa.reset'))[0]).toMatchObject({
+        actor_id: ids.admin,
+        after: { mfaEnabled: false },
+      });
+    });
+
+    it('records SSO connection changes and never the client secret', async () => {
+      const created = await events(tenantA, 'sso_connection.created');
+      expect(created[0]).toMatchObject({
+        actor_id: ids.admin,
+        after: expect.objectContaining({ protocol: 'oidc', domains: [oidcDomain] }),
+      });
+      const updated = await events(tenantA, 'sso_connection.updated');
+      expect(updated).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ before: { enforced: false }, after: { enforced: true } }),
+        ]),
+      );
+      const all = JSON.stringify([...created, ...updated]);
+      expect(all).not.toContain('sfdh-secret');
+      expect(all).not.toMatch(/clientSecret"/);
+    });
+  });
 });

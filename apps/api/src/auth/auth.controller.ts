@@ -21,7 +21,6 @@ import {
   ssoStartSchema,
 } from './auth.schemas.js';
 import { parseCookies, SESSION_COOKIE, SSO_FLOW_COOKIE } from './cookies.js';
-import { sha256 } from './crypto.js';
 import { AllowMfaPending, CurrentPrincipal, Public, SkipOriginCheck } from './decorators.js';
 import {
   type InvitationResult,
@@ -32,7 +31,6 @@ import {
 import { type AuthReply, type AuthRequest, type Principal, requestContext } from './principal.js';
 import { SessionService } from './session.service.js';
 import { type SsoComplete, type SsoDiscovery, SsoError, SsoService } from './sso.service.js';
-import { Database } from '@sfdh/db';
 
 function strings(input: unknown): Record<string, string> {
   const out: Record<string, string> = {};
@@ -50,7 +48,6 @@ export class AuthController {
     @Inject(LoginService) private readonly login: LoginService,
     @Inject(SsoService) private readonly sso: SsoService,
     @Inject(SessionService) private readonly sessions: SessionService,
-    @Inject(Database) private readonly db: Database,
   ) {}
 
   /** Email sign-in, step 1. Always followed by POST /auth/mfa/verify. */
@@ -90,10 +87,7 @@ export class AuthController {
     @Res({ passthrough: true }) reply: AuthReply,
   ): Promise<void> {
     const token = parseCookies(request.headers.cookie)[SESSION_COOKIE];
-    if (token) {
-      const found = await this.db.findSessionByTokenHash(sha256(token));
-      if (found) await this.sessions.revoke(found.user.tenantId, found.sessionId);
-    }
+    if (token) await this.login.logout(token, requestContext(request));
     reply.header('set-cookie', this.sessions.clearedCookie());
   }
 

@@ -181,3 +181,63 @@ model AuthFlow {
   @@index([tenantId])
   @@map("auth_flows")
 }
+
+enum AuditActorType {
+  user
+  system
+  api_token
+
+  @@map("audit_actor_type")
+}
+
+/// Append-only: the app role has SELECT and INSERT only, and a trigger refuses UPDATE, DELETE and
+/// TRUNCATE for every role. No foreign keys, so history outlives any row it mentions.
+model AuditEvent {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  tenantId    String         @map("tenant_id") @db.Uuid
+  /// One of AUDIT_ACTIONS in @sfdh/types, e.g. `user.role.changed`.
+  action      String
+  actorType   AuditActorType @map("actor_type")
+  /// The user or API token; null for the system, and for failed sign-ins by unknown emails.
+  actorId     String?        @map("actor_id") @db.Uuid
+  /// Snapshot at the time, so the log still reads correctly after the user changes their email.
+  actorEmail  String?        @map("actor_email")
+  targetType  String?        @map("target_type")
+  targetId    String?        @map("target_id")
+  /// Human-readable name of the target at the time (an email, a connection name).
+  targetLabel String?        @map("target_label")
+  /// Changed fields before and after the action. Secrets are never stored.
+  before      Json?
+  after       Json?
+  /// Anything else worth keeping, e.g. the sign-in method or why a sign-in failed.
+  metadata    Json?
+  ip          String?
+  userAgent   String?        @map("user_agent")
+  requestId   String?        @map("request_id")
+  occurredAt  DateTime       @default(now()) @map("occurred_at") @db.Timestamptz(3)
+
+  @@index([tenantId, occurredAt(sort: Desc), id(sort: Desc)])
+  @@index([tenantId, action])
+  @@index([tenantId, actorId])
+  @@index([tenantId, targetType, targetId])
+  @@map("audit_events")
+}
+
+/// One UTC day of a tenant's audit log, written to write-once storage. Each export's chain hash
+/// covers the previous one, so a missing, reordered or edited day breaks the chain.
+model AuditExport {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  day           DateTime @db.Date
+  objectKey     String   @map("object_key")
+  manifestKey   String   @map("manifest_key")
+  eventCount    Int      @map("event_count")
+  /// SHA-256 (hex) of the exported NDJSON file.
+  sha256        String
+  prevChainHash String   @map("prev_chain_hash")
+  chainHash     String   @map("chain_hash")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([tenantId, day])
+  @@map("audit_exports")
+}
