@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  clearMfaEnrolment,
   Database,
   issuePasswordReset,
   passwordResetPath,
@@ -9,6 +10,7 @@ import {
 } from '@sfdh/db';
 import { ROLE_PERMISSIONS, type Permission, type Role } from '@sfdh/types';
 import type { Principal } from '../auth/principal.js';
+import { countRecoveryCodes } from '../auth/recovery-codes.js';
 import { SessionService } from '../auth/session.service.js';
 import { AuditService, originOf } from '../audit/audit.service.js';
 import { AppError } from '../errors/app-error.js';
@@ -37,6 +39,8 @@ export interface MeDto {
   user: UserDto;
   tenant: { id: string; name: string; slug: string };
   permissions: readonly Permission[];
+  /** Unused MFA recovery codes; 0 for users without an authenticator app (SSO only). */
+  recoveryCodesRemaining: number;
 }
 
 export interface InvitationDto {
@@ -92,6 +96,7 @@ export class UsersService {
         user: toUserDto(user),
         tenant: { id: tenant.id, name: tenant.name, slug: tenant.slug },
         permissions: ROLE_PERMISSIONS[user.role],
+        recoveryCodesRemaining: await countRecoveryCodes(tx, user.id),
       };
     });
   }
@@ -191,22 +196,17 @@ export class UsersService {
   }
 
   /**
-   * For a lost phone: clears the authenticator enrolment and signs the user out everywhere.
+   * For a lost phone: clears the authenticator enrolment and recovery codes, and signs the user
+   * out everywhere.
    * Their next email sign-in shows a new QR code.
    */
   async resetMfa(principal: Principal, userId: string): Promise<UserDto> {
     return this.db.withTenant(principal.tenantId, async (tx) => {
       const target = await tx.user.findUnique({ where: { id: userId } });
       if (!target) throw AppError.notFound('The user');
-      const user = await tx.user.update({
-        where: { id: target.id },
-        data: {
-          mfaSecret: null,
-          mfaEnabledAt: null,
-          mfaLastStep: null,
-          failedLogins: 0,
-          lockedUntil: null,
-        },
+      const { user, unusedRecoveryCodes } = await clearMfaEnrolment(tx, target.id, {
+        failedLogins: 0,
+        lockedUntil: null,
       });
       const revokedSessions = await this.sessions.revokeAllForUser(tx, target.id);
       await this.audit.record(tx, {
@@ -215,7 +215,7 @@ export class UsersService {
         target: { type: 'user', id: target.id, label: target.email },
         before: { mfaEnabled: target.mfaEnabledAt !== null },
         after: { mfaEnabled: false },
-        metadata: { revokedSessions },
+        metadata: { revokedSessions, unusedRecoveryCodes },
       });
       return toUserDto(user);
     });

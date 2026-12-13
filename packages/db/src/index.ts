@@ -4,6 +4,7 @@ import { Prisma, PrismaClient } from './generated/prisma/client.js';
 
 export { Prisma };
 export { hashPassword, verifyPassword } from './password.js';
+export { clearMfaEnrolment } from './mfa.js';
 export {
   issuePasswordReset,
   type IssuePasswordResetResult,
@@ -28,6 +29,7 @@ export type {
   AuditExport,
   AuthFlow,
   AuthMethod,
+  MfaRecoveryCode,
   Session,
   SsoConnection,
   SsoDomain,

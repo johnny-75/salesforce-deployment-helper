@@ -78,6 +78,7 @@ GET /health
 | ----------------------------------------------------------------------------------------- | ------------------------- |
 | [`POST /v1/auth/login`](/api/auth#sign-in-with-email-and-password)                        | public                    |
 | [`POST /v1/auth/mfa/verify`](/api/auth#verify-the-mfa-code)                               | session from login        |
+| [`POST /v1/auth/mfa/recovery-codes`](/api/auth#generate-new-recovery-codes)               | signed in                 |
 | [`POST /v1/auth/logout`](/api/auth#sign-out)                                              | public                    |
 | [`POST /v1/auth/invitations/accept`](/api/auth#accept-an-invitation)                      | public (invitation token) |
 | [`POST /v1/auth/password-reset/check`](/api/auth#open-a-password-reset-link)              | public (reset token)      |

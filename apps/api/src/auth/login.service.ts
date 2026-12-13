@@ -5,18 +5,35 @@ import { AuditService } from '../audit/audit.service.js';
 import { AppError } from '../errors/app-error.js';
 import { AUTH_CONFIG, type AuthConfig } from './auth.config.js';
 import { dummyPasswordHash, hashPassword, SecretBox, sha256, verifyPassword } from './crypto.js';
-import type { AcceptInvitationInput, LoginInput } from './auth.schemas.js';
+import type {
+  AcceptInvitationInput,
+  LoginInput,
+  MfaVerifyInput,
+  RegenerateRecoveryCodesInput,
+} from './auth.schemas.js';
 import type { Principal } from './principal.js';
+import {
+  countRecoveryCodes,
+  RECOVERY_CODE_COUNT,
+  recoveryCodeHash,
+  replaceRecoveryCodes,
+} from './recovery-codes.js';
 import { type NewSession, type SessionContext, SessionService } from './session.service.js';
 import { generateTotpSecret, otpauthUrl, verifyTotp } from './totp.js';
 
-/** Failed password or TOTP attempts before the account locks. */
+/** Failed password, TOTP or recovery code attempts before the account locks. */
 export const MAX_FAILED_LOGINS = 10;
 export const LOCKOUT_MS = 15 * 60_000;
 const TOTP_ISSUER = 'Salesforce Deployment Helper';
 
 export type SignInResult =
-  | { status: 'signed_in' }
+  | {
+      status: 'signed_in';
+      /** Only when MFA setup was just confirmed: shown once, never again. */
+      recoveryCodes?: string[];
+      /** Only when the user signed in with a recovery code: unused codes left. */
+      recoveryCodesRemaining?: number;
+    }
   | { status: 'mfa_required' }
   | {
       status: 'mfa_setup_required';
@@ -59,6 +76,7 @@ export function mfaSecretContext(userId: string): string {
 export type LoginFailureReason =
   | 'invalid_password'
   | 'invalid_mfa_code'
+  | 'invalid_recovery_code'
   | 'account_locked'
   | 'sso_required'
   | 'sso_user_not_found'
@@ -149,8 +167,15 @@ export class LoginService {
     }
   }
 
-  /** Step 2 of email sign-in: check the TOTP code and swap the pending session for a full one. */
-  async verifyMfa(principal: Principal, code: string, context: SessionContext): Promise<SignIn> {
+  /**
+   * Step 2 of email sign-in: an authenticator code or a recovery code; swaps the pending session
+   * for a full one. Confirming enrolment issues the first set of recovery codes.
+   */
+  async verifyMfa(
+    principal: Principal,
+    input: MfaVerifyInput,
+    context: SessionContext,
+  ): Promise<SignIn> {
     const { sessionId, tenantId, userId, email } = principal;
     if (!sessionId) {
       throw AppError.conflict(
@@ -158,6 +183,7 @@ export class LoginService {
         'Continue to the app; you are already signed in.',
       );
     }
+    const usingRecoveryCode = input.recoveryCode !== undefined;
 
     const outcome = await this.db.withTenant(tenantId, async (tx) => {
       const [user, session] = await Promise.all([
@@ -180,42 +206,80 @@ export class LoginService {
           'Sign in again to set it up.',
         );
       }
-      const secret = this.#box.decrypt(user.mfaSecret, mfaSecretContext(user.id));
-      const step = verifyTotp(secret, code, {
-        lastUsedStep: user.mfaLastStep === null ? null : Number(user.mfaLastStep),
-      });
-      if (step === null) return { ok: false as const, locked: false };
 
-      // Conditional on the last step, so two requests with the same code cannot both succeed.
-      const claimed = await tx.user.updateMany({
-        where: {
-          id: user.id,
-          OR: [{ mfaLastStep: null }, { mfaLastStep: { lt: BigInt(step) } }],
-        },
-        data: {
-          mfaLastStep: BigInt(step),
-          mfaEnabledAt: user.mfaEnabledAt ?? new Date(),
-          failedLogins: 0,
-          lockedUntil: null,
-          lastLoginAt: new Date(),
-        },
-      });
-      if (claimed.count !== 1) return { ok: false as const, locked: false };
+      const now = new Date();
+      let result: SignInResult & { status: 'signed_in' } = { status: 'signed_in' };
+      if (input.recoveryCode !== undefined) {
+        // Codes exist only once enrolment is confirmed; until then the user has none to spend.
+        if (!user.mfaEnabledAt) return { ok: false as const, locked: false };
+        // Conditional on used_at, so two requests with the same code cannot both succeed.
+        const spent = await tx.mfaRecoveryCode.updateMany({
+          where: {
+            userId: user.id,
+            codeHash: recoveryCodeHash(user.id, input.recoveryCode),
+            usedAt: null,
+          },
+          data: { usedAt: now },
+        });
+        if (spent.count !== 1) return { ok: false as const, locked: false };
+        await tx.user.update({
+          where: { id: user.id },
+          data: { failedLogins: 0, lockedUntil: null, lastLoginAt: now },
+        });
+        result = { ...result, recoveryCodesRemaining: await countRecoveryCodes(tx, user.id) };
+      } else {
+        const secret = this.#box.decrypt(user.mfaSecret, mfaSecretContext(user.id));
+        const step = verifyTotp(secret, input.code ?? '', {
+          lastUsedStep: user.mfaLastStep === null ? null : Number(user.mfaLastStep),
+        });
+        if (step === null) return { ok: false as const, locked: false };
+
+        // Conditional on the last step, so two requests with the same code cannot both succeed.
+        const claimed = await tx.user.updateMany({
+          where: {
+            id: user.id,
+            OR: [{ mfaLastStep: null }, { mfaLastStep: { lt: BigInt(step) } }],
+          },
+          data: {
+            mfaLastStep: BigInt(step),
+            mfaEnabledAt: user.mfaEnabledAt ?? now,
+            failedLogins: 0,
+            lockedUntil: null,
+            lastLoginAt: now,
+          },
+        });
+        if (claimed.count !== 1) return { ok: false as const, locked: false };
+        if (!user.mfaEnabledAt) {
+          result = { ...result, recoveryCodes: await replaceRecoveryCodes(tx, user) };
+        }
+      }
 
       // A fresh token after MFA, so a token seen before the second factor is worthless.
-      await tx.session.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
+      await tx.session.update({ where: { id: session.id }, data: { revokedAt: now } });
       const full = await this.sessions.create(
         tx,
         { tenantId, userId, method: 'password', mfaPending: false },
         context,
       );
       const actor = userActor(user);
-      if (!user.mfaEnabledAt) {
+      const target = { type: 'user', id: user.id, label: user.email };
+      if (result.recoveryCodes) {
         await this.audit.record(tx, {
           tenantId,
           action: 'auth.mfa.enrolled',
           actor,
-          target: { type: 'user', id: user.id, label: user.email },
+          target,
+          metadata: { recoveryCodesIssued: result.recoveryCodes.length },
+          request: context,
+        });
+      }
+      if (usingRecoveryCode) {
+        await this.audit.record(tx, {
+          tenantId,
+          action: 'auth.mfa.recovery_code.used',
+          actor,
+          target,
+          metadata: { recoveryCodesRemaining: result.recoveryCodesRemaining },
           request: context,
         });
       }
@@ -223,27 +287,109 @@ export class LoginService {
         tenantId,
         action: 'auth.login.succeeded',
         actor,
-        metadata: { method: 'password', mfa: true, sessionId: full.sessionId },
+        metadata: {
+          method: 'password',
+          mfa: true,
+          mfaMethod: usingRecoveryCode ? 'recovery_code' : 'totp',
+          sessionId: full.sessionId,
+        },
         request: context,
       });
-      return { ok: true as const, session: full };
+      return { ok: true as const, result, session: full };
     });
 
-    if (outcome.ok) return { result: { status: 'signed_in' }, session: outcome.session };
+    if (outcome.ok) return { result: outcome.result, session: outcome.session };
 
     const who = { id: userId, tenantId, email };
-    await this.loginFailed(who, outcome.locked ? 'account_locked' : 'invalid_mfa_code', context);
+    const reason = usingRecoveryCode ? 'invalid_recovery_code' : 'invalid_mfa_code';
+    await this.loginFailed(who, outcome.locked ? 'account_locked' : reason, context);
     const lockedNow = outcome.locked || (await this.recordFailure(tenantId, userId));
     if (lockedNow && !outcome.locked) await this.accountLocked(who, context);
     if (lockedNow) {
       await this.sessions.revoke(tenantId, sessionId);
       throw accountLocked();
     }
+    if (usingRecoveryCode) {
+      throw new AppError(
+        401,
+        'invalid_recovery_code',
+        'The recovery code is not correct or has already been used.',
+        'Check it against the codes you saved; each one works only once. If you have none left, ask an admin in your workspace to reset your MFA.',
+      );
+    }
     throw new AppError(
       401,
       'invalid_mfa_code',
       'The code is not correct or has already been used.',
       'Enter the current 6-digit code from your authenticator app. Check that your phone’s clock is set automatically.',
+    );
+  }
+
+  /**
+   * Replaces the user's recovery codes with a new set, after checking their password and a
+   * current authenticator code. Every earlier code stops working. Wrong attempts count toward
+   * the sign-in lockout.
+   */
+  async regenerateRecoveryCodes(
+    principal: Principal,
+    input: RegenerateRecoveryCodesInput,
+    context: SessionContext,
+  ): Promise<{ recoveryCodes: string[] }> {
+    const { tenantId, userId, email } = principal;
+    const user = await this.db.withTenant(tenantId, (tx) =>
+      tx.user.findUnique({ where: { id: userId } }),
+    );
+    if (!user) throw AppError.unauthenticated();
+    if (!user.passwordHash || !user.mfaSecret || !user.mfaEnabledAt) {
+      throw AppError.conflict(
+        'Recovery codes are only for email and password sign-in with an authenticator app, which this account does not use.',
+        'Sign in with SSO; your identity provider handles two-factor authentication.',
+      );
+    }
+    if (user.lockedUntil && user.lockedUntil.getTime() > Date.now()) throw accountLocked();
+
+    // Checked outside the transaction: scrypt is slow, and nothing here needs a lock.
+    const passwordOk = await verifyPassword(input.password, user.passwordHash);
+    const outcome = await this.db.withTenant(tenantId, async (tx) => {
+      if (!passwordOk) return null;
+      const secret = this.#box.decrypt(user.mfaSecret ?? '', mfaSecretContext(user.id));
+      const step = verifyTotp(secret, input.code, {
+        lastUsedStep: user.mfaLastStep === null ? null : Number(user.mfaLastStep),
+      });
+      if (step === null) return null;
+      const claimed = await tx.user.updateMany({
+        where: {
+          id: user.id,
+          OR: [{ mfaLastStep: null }, { mfaLastStep: { lt: BigInt(step) } }],
+          AND: [{ OR: [{ lockedUntil: null }, { lockedUntil: { lte: new Date() } }] }],
+        },
+        data: { mfaLastStep: BigInt(step), failedLogins: 0, lockedUntil: null },
+      });
+      if (claimed.count !== 1) return null;
+
+      const unusedBefore = await countRecoveryCodes(tx, user.id);
+      const recoveryCodes = await replaceRecoveryCodes(tx, user);
+      await this.audit.record(tx, {
+        tenantId,
+        action: 'auth.mfa.recovery_codes.regenerated',
+        actor: userActor(user),
+        target: { type: 'user', id: user.id, label: user.email },
+        metadata: { recoveryCodesIssued: RECOVERY_CODE_COUNT, unusedCodesReplaced: unusedBefore },
+        request: context,
+      });
+      return recoveryCodes;
+    });
+    if (outcome) return { recoveryCodes: outcome };
+
+    if (await this.recordFailure(tenantId, userId)) {
+      await this.accountLocked({ id: userId, tenantId, email }, context);
+      throw accountLocked();
+    }
+    throw new AppError(
+      403,
+      'reauthentication_failed',
+      'The password or authenticator code is not correct, so no new recovery codes were made.',
+      'Enter your current password and the current 6-digit code from your authenticator app. After 10 wrong attempts the account locks for 15 minutes.',
     );
   }
 

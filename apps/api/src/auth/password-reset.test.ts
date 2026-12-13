@@ -36,6 +36,7 @@ describe.skipIf(!appUrl || !ownerUrl)('password reset', () => {
     viewer: randomUUID(),
     noMfa: randomUUID(),
     invited: randomUUID(),
+    recovery: randomUUID(),
     bUser: randomUUID(),
   };
   const emails = {
@@ -44,9 +45,11 @@ describe.skipIf(!appUrl || !ownerUrl)('password reset', () => {
     viewer: `viewer@${slugA}.test`,
     noMfa: `nomfa@${slugA}.test`,
     invited: `invited@${slugA}.test`,
+    recovery: `recovery@${slugA}.test`,
     bUser: `user@reset-b-${run}.test`,
   };
   const secrets: Record<string, string> = {};
+  const recoveryCodes: Record<string, string[]> = {};
   let owner: pg.Client;
   let app: NestFastifyApplication;
 
@@ -92,6 +95,7 @@ describe.skipIf(!appUrl || !ownerUrl)('password reset', () => {
       payload: { code: code(email) },
     });
     expect(verify.status).toBe(200);
+    if (verify.body.recoveryCodes) recoveryCodes[email] = verify.body.recoveryCodes as string[];
     return verify.cookie ?? '';
   }
 
@@ -130,6 +134,7 @@ describe.skipIf(!appUrl || !ownerUrl)('password reset', () => {
       [ids.viewer, tenantA, emails.viewer, 'viewer', 'active', hash],
       [ids.noMfa, tenantA, emails.noMfa, 'viewer', 'active', hash],
       [ids.invited, tenantA, emails.invited, 'viewer', 'invited', null],
+      [ids.recovery, tenantA, emails.recovery, 'developer', 'active', hash],
       [ids.bUser, tenantB, emails.bUser, 'developer', 'active', hash],
     ];
     for (const [id, tenant, email, role, status, passwordHash] of users) {
@@ -145,12 +150,19 @@ describe.skipIf(!appUrl || !ownerUrl)('password reset', () => {
     // Enrol the developer's and viewer's authenticator apps.
     await signIn(emails.dev, OLD_PASSWORD);
     await signIn(emails.viewer, OLD_PASSWORD);
+    await signIn(emails.recovery, OLD_PASSWORD);
   });
 
   afterAll(async () => {
     await app?.close();
     const tenants = [tenantA, tenantB];
-    for (const table of ['sessions', 'sso_domains', 'sso_connections', 'users']) {
+    for (const table of [
+      'mfa_recovery_codes',
+      'sessions',
+      'sso_domains',
+      'sso_connections',
+      'users',
+    ]) {
       await owner?.query(`DELETE FROM ${table} WHERE tenant_id = ANY($1::uuid[])`, [tenants]);
     }
     await owner?.query('DELETE FROM tenants WHERE id = ANY($1::uuid[])', [tenants]);
@@ -198,6 +210,7 @@ describe.skipIf(!appUrl || !ownerUrl)('password reset', () => {
         email: emails.dev,
         workspace: { name: 'Reset A', slug: slugA },
         mfaRequired: true,
+        recoveryCodesAvailable: true,
         expiresAt: expect.any(String),
       });
     });
@@ -338,6 +351,93 @@ describe.skipIf(!appUrl || !ownerUrl)('password reset', () => {
         payload: { token, password: NEW_PASSWORD, code: code(emails.viewer) },
       });
       expect(right.status).toBe(404);
+    });
+  });
+
+  describe('with a recovery code instead of the authenticator code', () => {
+    const complete = (token: string, payload: object) =>
+      call('POST', '/v1/auth/password-reset/complete', {
+        payload: { token, password: NEW_PASSWORD, ...payload },
+      });
+    const unused = async () =>
+      (
+        await owner.query<{ n: number }>(
+          'SELECT count(*)::int AS n FROM mfa_recovery_codes WHERE user_id = $1 AND used_at IS NULL',
+          [ids.recovery],
+        )
+      ).rows[0]?.n;
+
+    it('refuses a wrong code, counting it against the link', async () => {
+      const { token } = await issue(ids.recovery);
+      const res = await complete(token, { recoveryCode: 'aaaaa-bbbbb' });
+      expect(res.status).toBe(401);
+      expect(res.body.error).toMatchObject({ code: 'invalid_recovery_code' });
+      const { rows } = await owner.query(
+        'SELECT password_reset_failures FROM users WHERE id = $1',
+        [ids.recovery],
+      );
+      expect(rows[0].password_reset_failures).toBe(1);
+      expect((await events('auth.password_reset.failed')).at(-1)?.metadata).toMatchObject({
+        reason: 'invalid_recovery_code',
+      });
+    });
+
+    it('refuses both kinds of code at once', async () => {
+      const { token } = await issue(ids.recovery);
+      const res = await complete(token, {
+        code: '123456',
+        recoveryCode: recoveryCodes[emails.recovery]?.[0] ?? '',
+      });
+      expect(res.status).toBe(400);
+    });
+
+    it('keeps the code unspent when the link no longer works', async () => {
+      const { token } = await issue(ids.recovery);
+      await owner.query(
+        `UPDATE users SET password_reset_expires_at = now() - interval '1 second' WHERE id = $1`,
+        [ids.recovery],
+      );
+      const res = await complete(token, { recoveryCode: recoveryCodes[emails.recovery]?.[0] });
+      expect(res.status).toBe(404);
+      expect(await unused()).toBe(10);
+    });
+
+    it('changes the password and spends the code, which then never works again', async () => {
+      const code = recoveryCodes[emails.recovery]?.[0] ?? '';
+      const { token } = await issue(ids.recovery);
+      const res = await complete(token, { recoveryCode: code.toUpperCase().replace('-', '') });
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ status: 'password_changed', email: emails.recovery });
+      expect(await unused()).toBe(9);
+
+      expect((await events('auth.mfa.recovery_code.used')).at(-1)).toMatchObject({
+        actor_id: ids.recovery,
+        metadata: { recoveryCodesRemaining: 9, via: 'password_reset' },
+      });
+      expect((await events('auth.password_reset.completed')).at(-1)?.metadata).toMatchObject({
+        mfa: true,
+        mfaMethod: 'recovery_code',
+      });
+
+      const login = await call('POST', '/v1/auth/login', {
+        payload: { email: emails.recovery, password: NEW_PASSWORD },
+      });
+      expect(login.status).toBe(200);
+      const reuse = await call('POST', '/v1/auth/mfa/verify', {
+        cookie: login.cookie ?? '',
+        payload: { recoveryCode: code },
+      });
+      expect(reuse.status).toBe(401);
+      expect(reuse.body.error).toMatchObject({ code: 'invalid_recovery_code' });
+    });
+
+    it('tells the reset page when the user has no codes left', async () => {
+      await owner.query('UPDATE mfa_recovery_codes SET used_at = now() WHERE user_id = $1', [
+        ids.recovery,
+      ]);
+      const { token } = await issue(ids.recovery);
+      const res = await call('POST', '/v1/auth/password-reset/check', { payload: { token } });
+      expect(res.body).toMatchObject({ mfaRequired: true, recoveryCodesAvailable: false });
     });
   });
 

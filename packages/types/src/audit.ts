@@ -8,6 +8,8 @@ export const AUDIT_ACTIONS = {
   'auth.account.locked': 'Account locked after failed sign-ins',
   'auth.logout': 'Signed out',
   'auth.mfa.enrolled': 'Set up two-factor authentication',
+  'auth.mfa.recovery_code.used': 'Signed in with a recovery code',
+  'auth.mfa.recovery_codes.regenerated': 'Generated new recovery codes',
   'auth.password_reset.completed': 'Reset their password',
   'auth.password_reset.failed': 'Password reset failed',
   'user.invited': 'Invited a user',

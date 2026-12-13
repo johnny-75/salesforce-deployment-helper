@@ -56,6 +56,7 @@ model Tenant {
   ssoDomains     SsoDomain[]
   sessions       Session[]
   authFlows      AuthFlow[]
+  recoveryCodes  MfaRecoveryCode[]
 
   @@map("tenants")
 }
@@ -95,7 +96,8 @@ model User {
   tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   invitedBy User?     @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
   invitees  User[]    @relation("InvitedBy")
-  sessions  Session[]
+  sessions      Session[]
+  recoveryCodes MfaRecoveryCode[]
 
   @@unique([tenantId, email])
   @@index([email])
@@ -201,6 +203,25 @@ model Session {
 
   @@index([userId])
   @@map("sessions")
+}
+
+/// A single-use MFA recovery code, issued in sets of 10 when MFA setup is confirmed or the user
+/// asks for a new set. Only the SHA-256 of the code is stored; a new set deletes the old one.
+model MfaRecoveryCode {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  /// SHA-256 of the user ID and the normalised code (lower case, no dash).
+  codeHash  String    @map("code_hash")
+  /// Set once, by a conditional update, when the code is spent.
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, codeHash])
+  @@map("mfa_recovery_codes")
 }
 
 /// An SSO sign-in in progress (10 minutes). Consumed once by the IdP callback.
