@@ -11,8 +11,13 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuditRouteImport } from './routes/audit'
+import { Route as LoginRouteImport } from './routes/login'
+import { Route as SecurityRouteImport } from './routes/security'
+import { Route as UsersRouteImport } from './routes/users'
+import { Route as InviteTokenRouteImport } from './routes/invite/$token'
 import { Route as ReleasesIndexRouteImport } from './routes/releases/index'
 import { Route as ReleasesReleaseIdRouteImport } from './routes/releases/$releaseId'
+import { Route as ResetPasswordTokenRouteImport } from './routes/reset-password/$token'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -22,6 +27,26 @@ const IndexRoute = IndexRouteImport.update({
 const AuditRoute = AuditRouteImport.update({
   id: '/audit',
   path: '/audit',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SecurityRoute = SecurityRouteImport.update({
+  id: '/security',
+  path: '/security',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const UsersRoute = UsersRouteImport.update({
+  id: '/users',
+  path: '/users',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InviteTokenRoute = InviteTokenRouteImport.update({
+  id: '/invite/$token',
+  path: '/invite/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ReleasesIndexRoute = ReleasesIndexRouteImport.update({
@@ -34,38 +59,91 @@ const ReleasesReleaseIdRoute = ReleasesReleaseIdRouteImport.update({
   path: '/releases/$releaseId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ResetPasswordTokenRoute = ResetPasswordTokenRouteImport.update({
+  id: '/reset-password/$token',
+  path: '/reset-password/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/audit': typeof AuditRoute
+  '/login': typeof LoginRoute
+  '/security': typeof SecurityRoute
+  '/users': typeof UsersRoute
+  '/invite/$token': typeof InviteTokenRoute
   '/releases/$releaseId': typeof ReleasesReleaseIdRoute
+  '/reset-password/$token': typeof ResetPasswordTokenRoute
   '/releases/': typeof ReleasesIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/audit': typeof AuditRoute
+  '/login': typeof LoginRoute
+  '/security': typeof SecurityRoute
+  '/users': typeof UsersRoute
+  '/invite/$token': typeof InviteTokenRoute
   '/releases/$releaseId': typeof ReleasesReleaseIdRoute
+  '/reset-password/$token': typeof ResetPasswordTokenRoute
   '/releases': typeof ReleasesIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/audit': typeof AuditRoute
+  '/login': typeof LoginRoute
+  '/security': typeof SecurityRoute
+  '/users': typeof UsersRoute
+  '/invite/$token': typeof InviteTokenRoute
   '/releases/$releaseId': typeof ReleasesReleaseIdRoute
+  '/reset-password/$token': typeof ResetPasswordTokenRoute
   '/releases/': typeof ReleasesIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/audit' | '/releases/$releaseId' | '/releases/'
+  fullPaths:
+    | '/'
+    | '/audit'
+    | '/login'
+    | '/security'
+    | '/users'
+    | '/invite/$token'
+    | '/releases/$releaseId'
+    | '/reset-password/$token'
+    | '/releases/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/audit' | '/releases/$releaseId' | '/releases'
-  id: '__root__' | '/' | '/audit' | '/releases/$releaseId' | '/releases/'
+  to:
+    | '/'
+    | '/audit'
+    | '/login'
+    | '/security'
+    | '/users'
+    | '/invite/$token'
+    | '/releases/$releaseId'
+    | '/reset-password/$token'
+    | '/releases'
+  id:
+    | '__root__'
+    | '/'
+    | '/audit'
+    | '/login'
+    | '/security'
+    | '/users'
+    | '/invite/$token'
+    | '/releases/$releaseId'
+    | '/reset-password/$token'
+    | '/releases/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuditRoute: typeof AuditRoute
+  LoginRoute: typeof LoginRoute
+  SecurityRoute: typeof SecurityRoute
+  UsersRoute: typeof UsersRoute
+  InviteTokenRoute: typeof InviteTokenRoute
   ReleasesReleaseIdRoute: typeof ReleasesReleaseIdRoute
+  ResetPasswordTokenRoute: typeof ResetPasswordTokenRoute
   ReleasesIndexRoute: typeof ReleasesIndexRoute
 }
 
@@ -85,6 +163,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuditRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/security': {
+      id: '/security'
+      path: '/security'
+      fullPath: '/security'
+      preLoaderRoute: typeof SecurityRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/users': {
+      id: '/users'
+      path: '/users'
+      fullPath: '/users'
+      preLoaderRoute: typeof UsersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/invite/$token': {
+      id: '/invite/$token'
+      path: '/invite/$token'
+      fullPath: '/invite/$token'
+      preLoaderRoute: typeof InviteTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/releases/': {
       id: '/releases/'
       path: '/releases'
@@ -99,13 +205,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ReleasesReleaseIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/reset-password/$token': {
+      id: '/reset-password/$token'
+      path: '/reset-password/$token'
+      fullPath: '/reset-password/$token'
+      preLoaderRoute: typeof ResetPasswordTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuditRoute: AuditRoute,
+  LoginRoute: LoginRoute,
+  SecurityRoute: SecurityRoute,
+  UsersRoute: UsersRoute,
+  InviteTokenRoute: InviteTokenRoute,
   ReleasesReleaseIdRoute: ReleasesReleaseIdRoute,
+  ResetPasswordTokenRoute: ResetPasswordTokenRoute,
   ReleasesIndexRoute: ReleasesIndexRoute,
 }
 export const routeTree = rootRouteImport
