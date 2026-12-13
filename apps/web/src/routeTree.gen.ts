@@ -18,11 +18,17 @@ import { Route as InviteTokenRouteImport } from './routes/invite/$token'
 import { Route as OperatorIndexRouteImport } from './routes/operator/index'
 import { Route as OperatorAuditRouteImport } from './routes/operator/audit'
 import { Route as OperatorLoginRouteImport } from './routes/operator/login'
+import { Route as ProjectsIndexRouteImport } from './routes/projects/index'
+import { Route as ProjectsProjectIdRouteImport } from './routes/projects/$projectId'
 import { Route as ReleasesIndexRouteImport } from './routes/releases/index'
 import { Route as ReleasesReleaseIdRouteImport } from './routes/releases/$releaseId'
 import { Route as ResetPasswordTokenRouteImport } from './routes/reset-password/$token'
+import { Route as SettingsOrgsRouteImport } from './routes/settings/orgs'
+import { Route as SettingsRepositoriesRouteImport } from './routes/settings/repositories'
 import { Route as SettingsSsoRouteImport } from './routes/settings/sso'
 import { Route as OperatorSetupTokenRouteImport } from './routes/operator/setup/$token'
+import { Route as ProjectsNewIndexRouteImport } from './routes/projects/new/index'
+import { Route as ProjectsNewDraftIdRouteImport } from './routes/projects/new/$draftId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -69,6 +75,16 @@ const OperatorLoginRoute = OperatorLoginRouteImport.update({
   path: '/operator/login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProjectsIndexRoute = ProjectsIndexRouteImport.update({
+  id: '/projects/',
+  path: '/projects/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProjectsProjectIdRoute = ProjectsProjectIdRouteImport.update({
+  id: '/projects/$projectId',
+  path: '/projects/$projectId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ReleasesIndexRoute = ReleasesIndexRouteImport.update({
   id: '/releases/',
   path: '/releases/',
@@ -84,6 +100,16 @@ const ResetPasswordTokenRoute = ResetPasswordTokenRouteImport.update({
   path: '/reset-password/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsOrgsRoute = SettingsOrgsRouteImport.update({
+  id: '/settings/orgs',
+  path: '/settings/orgs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsRepositoriesRoute = SettingsRepositoriesRouteImport.update({
+  id: '/settings/repositories',
+  path: '/settings/repositories',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsSsoRoute = SettingsSsoRouteImport.update({
   id: '/settings/sso',
   path: '/settings/sso',
@@ -92,6 +118,16 @@ const SettingsSsoRoute = SettingsSsoRouteImport.update({
 const OperatorSetupTokenRoute = OperatorSetupTokenRouteImport.update({
   id: '/operator/setup/$token',
   path: '/operator/setup/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProjectsNewIndexRoute = ProjectsNewIndexRouteImport.update({
+  id: '/projects/new/',
+  path: '/projects/new/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProjectsNewDraftIdRoute = ProjectsNewDraftIdRouteImport.update({
+  id: '/projects/new/$draftId',
+  path: '/projects/new/$draftId',
   getParentRoute: () => rootRouteImport,
 } as any)
 
@@ -104,12 +140,18 @@ export interface FileRoutesByFullPath {
   '/invite/$token': typeof InviteTokenRoute
   '/operator/audit': typeof OperatorAuditRoute
   '/operator/login': typeof OperatorLoginRoute
+  '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/releases/$releaseId': typeof ReleasesReleaseIdRoute
   '/reset-password/$token': typeof ResetPasswordTokenRoute
+  '/settings/orgs': typeof SettingsOrgsRoute
+  '/settings/repositories': typeof SettingsRepositoriesRoute
   '/settings/sso': typeof SettingsSsoRoute
   '/operator/': typeof OperatorIndexRoute
+  '/projects/': typeof ProjectsIndexRoute
   '/releases/': typeof ReleasesIndexRoute
   '/operator/setup/$token': typeof OperatorSetupTokenRoute
+  '/projects/new/$draftId': typeof ProjectsNewDraftIdRoute
+  '/projects/new/': typeof ProjectsNewIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -120,12 +162,18 @@ export interface FileRoutesByTo {
   '/invite/$token': typeof InviteTokenRoute
   '/operator/audit': typeof OperatorAuditRoute
   '/operator/login': typeof OperatorLoginRoute
+  '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/releases/$releaseId': typeof ReleasesReleaseIdRoute
   '/reset-password/$token': typeof ResetPasswordTokenRoute
+  '/settings/orgs': typeof SettingsOrgsRoute
+  '/settings/repositories': typeof SettingsRepositoriesRoute
   '/settings/sso': typeof SettingsSsoRoute
   '/operator': typeof OperatorIndexRoute
+  '/projects': typeof ProjectsIndexRoute
   '/releases': typeof ReleasesIndexRoute
   '/operator/setup/$token': typeof OperatorSetupTokenRoute
+  '/projects/new/$draftId': typeof ProjectsNewDraftIdRoute
+  '/projects/new': typeof ProjectsNewIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -137,12 +185,18 @@ export interface FileRoutesById {
   '/invite/$token': typeof InviteTokenRoute
   '/operator/audit': typeof OperatorAuditRoute
   '/operator/login': typeof OperatorLoginRoute
+  '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/releases/$releaseId': typeof ReleasesReleaseIdRoute
   '/reset-password/$token': typeof ResetPasswordTokenRoute
+  '/settings/orgs': typeof SettingsOrgsRoute
+  '/settings/repositories': typeof SettingsRepositoriesRoute
   '/settings/sso': typeof SettingsSsoRoute
   '/operator/': typeof OperatorIndexRoute
+  '/projects/': typeof ProjectsIndexRoute
   '/releases/': typeof ReleasesIndexRoute
   '/operator/setup/$token': typeof OperatorSetupTokenRoute
+  '/projects/new/$draftId': typeof ProjectsNewDraftIdRoute
+  '/projects/new/': typeof ProjectsNewIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -155,12 +209,18 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/operator/audit'
     | '/operator/login'
+    | '/projects/$projectId'
     | '/releases/$releaseId'
     | '/reset-password/$token'
+    | '/settings/orgs'
+    | '/settings/repositories'
     | '/settings/sso'
     | '/operator/'
+    | '/projects/'
     | '/releases/'
     | '/operator/setup/$token'
+    | '/projects/new/$draftId'
+    | '/projects/new/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -171,12 +231,18 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/operator/audit'
     | '/operator/login'
+    | '/projects/$projectId'
     | '/releases/$releaseId'
     | '/reset-password/$token'
+    | '/settings/orgs'
+    | '/settings/repositories'
     | '/settings/sso'
     | '/operator'
+    | '/projects'
     | '/releases'
     | '/operator/setup/$token'
+    | '/projects/new/$draftId'
+    | '/projects/new'
   id:
     | '__root__'
     | '/'
@@ -187,12 +253,18 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/operator/audit'
     | '/operator/login'
+    | '/projects/$projectId'
     | '/releases/$releaseId'
     | '/reset-password/$token'
+    | '/settings/orgs'
+    | '/settings/repositories'
     | '/settings/sso'
     | '/operator/'
+    | '/projects/'
     | '/releases/'
     | '/operator/setup/$token'
+    | '/projects/new/$draftId'
+    | '/projects/new/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -204,12 +276,18 @@ export interface RootRouteChildren {
   InviteTokenRoute: typeof InviteTokenRoute
   OperatorAuditRoute: typeof OperatorAuditRoute
   OperatorLoginRoute: typeof OperatorLoginRoute
+  ProjectsProjectIdRoute: typeof ProjectsProjectIdRoute
   ReleasesReleaseIdRoute: typeof ReleasesReleaseIdRoute
   ResetPasswordTokenRoute: typeof ResetPasswordTokenRoute
+  SettingsOrgsRoute: typeof SettingsOrgsRoute
+  SettingsRepositoriesRoute: typeof SettingsRepositoriesRoute
   SettingsSsoRoute: typeof SettingsSsoRoute
   OperatorIndexRoute: typeof OperatorIndexRoute
+  ProjectsIndexRoute: typeof ProjectsIndexRoute
   ReleasesIndexRoute: typeof ReleasesIndexRoute
   OperatorSetupTokenRoute: typeof OperatorSetupTokenRoute
+  ProjectsNewDraftIdRoute: typeof ProjectsNewDraftIdRoute
+  ProjectsNewIndexRoute: typeof ProjectsNewIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -277,6 +355,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OperatorLoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/projects/': {
+      id: '/projects/'
+      path: '/projects'
+      fullPath: '/projects/'
+      preLoaderRoute: typeof ProjectsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/projects/$projectId': {
+      id: '/projects/$projectId'
+      path: '/projects/$projectId'
+      fullPath: '/projects/$projectId'
+      preLoaderRoute: typeof ProjectsProjectIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/releases/': {
       id: '/releases/'
       path: '/releases'
@@ -298,6 +390,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ResetPasswordTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings/orgs': {
+      id: '/settings/orgs'
+      path: '/settings/orgs'
+      fullPath: '/settings/orgs'
+      preLoaderRoute: typeof SettingsOrgsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings/repositories': {
+      id: '/settings/repositories'
+      path: '/settings/repositories'
+      fullPath: '/settings/repositories'
+      preLoaderRoute: typeof SettingsRepositoriesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings/sso': {
       id: '/settings/sso'
       path: '/settings/sso'
@@ -312,6 +418,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OperatorSetupTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/projects/new/': {
+      id: '/projects/new/'
+      path: '/projects/new'
+      fullPath: '/projects/new/'
+      preLoaderRoute: typeof ProjectsNewIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/projects/new/$draftId': {
+      id: '/projects/new/$draftId'
+      path: '/projects/new/$draftId'
+      fullPath: '/projects/new/$draftId'
+      preLoaderRoute: typeof ProjectsNewDraftIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -324,12 +444,18 @@ const rootRouteChildren: RootRouteChildren = {
   InviteTokenRoute: InviteTokenRoute,
   OperatorAuditRoute: OperatorAuditRoute,
   OperatorLoginRoute: OperatorLoginRoute,
+  ProjectsProjectIdRoute: ProjectsProjectIdRoute,
   ReleasesReleaseIdRoute: ReleasesReleaseIdRoute,
   ResetPasswordTokenRoute: ResetPasswordTokenRoute,
+  SettingsOrgsRoute: SettingsOrgsRoute,
+  SettingsRepositoriesRoute: SettingsRepositoriesRoute,
   SettingsSsoRoute: SettingsSsoRoute,
   OperatorIndexRoute: OperatorIndexRoute,
+  ProjectsIndexRoute: ProjectsIndexRoute,
   ReleasesIndexRoute: ReleasesIndexRoute,
   OperatorSetupTokenRoute: OperatorSetupTokenRoute,
+  ProjectsNewDraftIdRoute: ProjectsNewDraftIdRoute,
+  ProjectsNewIndexRoute: ProjectsNewIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
