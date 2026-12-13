@@ -97,7 +97,7 @@ The workspace audit log's actor type gains `operator` (`audit_actor_type` enum).
 1. Deploy: the migration runs with the usual `sfdh-db migrate`.
 2. Create the first operator on the server (see the [runbook](/operations/deployment-runbook#one-time-step-first-operator)):
    ```bash
-   dc exec api node node_modules/@sfdh/db/dist/cli.js create-operator you@felizen.com --name "Your Name"
+   dc run --rm migrate node node_modules/@sfdh/db/dist/cli.js create-operator you@felizen.com --name "Your Name"
    ```
 3. Open the printed link, choose a password and scan the QR code with an authenticator app.
 4. Add more operators the same way. There is no other way to create one.

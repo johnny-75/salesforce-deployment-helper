@@ -188,7 +188,7 @@ The [operator console](/modules/operator-console) (`/operator`) is where we crea
 
 1. **Create yourself.** After the deploy that adds the operator console:
    ```bash
-   dc exec api node node_modules/@sfdh/db/dist/cli.js create-operator <your email> --name "<Your Name>"
+   dc run --rm migrate node node_modules/@sfdh/db/dist/cli.js create-operator <your email> --name "<Your Name>"
    ```
    It prints a setup link valid for 24 hours. Running it again before the link is used prints a new one (the old one stops working).
 2. **Set up.** Open the link, choose a password (at least 16 characters) and scan the QR code with an authenticator app. Sign-in always asks for a code; sessions end after 1 hour without activity.
@@ -202,7 +202,7 @@ http://localhost:8080/operator/setup/6xwQSv09AGDA78LycLmMw8CWDcXU0NdJa5XeWnBa0Nw
 They open the link, choose a password and set up an authenticator app. Share it with them only, over a trusted channel.
 ```
 
-**Operator lost their phone or password:** another operator runs `create-operator <email> --reset`. It clears the password and authenticator, ends their sessions and prints a new setup link. **Operator leaves:** `disable-operator <email>` ends their sessions and blocks sign-in at once. Both are in the operator audit log.
+**Operator lost their phone or password:** another operator runs `dc run --rm migrate node node_modules/@sfdh/db/dist/cli.js create-operator <email> --reset`. It clears the password and authenticator, ends their sessions and prints a new setup link. **Operator leaves:** `dc run --rm migrate node node_modules/@sfdh/db/dist/cli.js disable-operator <email>` ends their sessions and blocks sign-in at once. Both are in the operator audit log.
 
 ## When a workspace's admins are all locked out
 
