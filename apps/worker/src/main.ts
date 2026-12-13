@@ -1,8 +1,14 @@
 import { Database } from '@sfdh/db';
+import { GitHubAppProvider } from '@sfdh/git-client';
 import { installLogRedaction } from '@sfdh/token-vault/redact';
 import { keyProviderFromEnv, TokenVault } from '@sfdh/token-vault';
 import { SecretReader } from '@sfdh/token-vault/reveal';
-import type { EmailJob, OrgConnectionCheckJob, SsoDomainVerifyJob } from '@sfdh/types';
+import type {
+  EmailJob,
+  GitInstallationSyncJob,
+  OrgConnectionCheckJob,
+  SsoDomainVerifyJob,
+} from '@sfdh/types';
 import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { AuditExporter } from './audit-export/export.js';
@@ -16,6 +22,8 @@ import { salesforceAppFromEnv } from './org-connections/config.js';
 import { QUEUES } from './queues.js';
 import { dnsOptionsFromEnv, dnsTxtResolver } from './sso-domains/dns.js';
 import { SsoDomainVerifier } from './sso-domains/verifier.js';
+import { githubAppFromEnv } from './git-installations/config.js';
+import { GitInstallationSyncer } from './git-installations/syncer.js';
 
 /**
  * The worker is the only process that talks to Salesforce, Git and S3.
@@ -142,6 +150,38 @@ if (db) {
   console.log('org connections: listening for org checks');
 } else {
   console.warn('org checks are off: set DATABASE_URL.');
+}
+
+// GitHub App installations: after an install, a webhook or "Sync", list the repositories the
+// installation can read (with an installation token minted per job, never stored) and reconcile.
+if (db) {
+  const githubApp = githubAppFromEnv();
+  const syncer = new GitInstallationSyncer(
+    db,
+    githubApp ? new GitHubAppProvider(githubApp) : null,
+    (m) => console.log(m),
+  );
+  const gitWorker = new Worker(
+    QUEUES.gitInstallations,
+    async (job) => {
+      const data = job.data as GitInstallationSyncJob;
+      const final = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
+      return { outcome: await syncer.sync(data.tenantId, data.gitInstallationId, { final }) };
+    },
+    { connection, concurrency: 4 },
+  );
+  gitWorker.on('failed', (job, err) =>
+    console.error(`git installation sync ${job?.id ?? 'job'} failed: ${err.message}`),
+  );
+  workers.push(gitWorker);
+  if (!githubApp) {
+    console.warn(
+      'git installations: GITHUB_APP_ID / GITHUB_APP_PRIVATE_KEY are not set; syncs will report it.',
+    );
+  }
+  console.log('git installations: listening for syncs');
+} else {
+  console.warn('git installation syncs are off: set DATABASE_URL.');
 }
 
 // Email: every email the app sends (invitations first). The API queues jobs; this worker sends

@@ -3,6 +3,7 @@ import { AuditModule } from './audit/audit.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { DbModule } from './db/db.module.js';
 import { EmailModule } from './email/email.module.js';
+import { GitConnectionsModule } from './git-connections/git-connections.module.js';
 import { HealthController } from './health.controller.js';
 import { OperatorModule } from './operator/operator.module.js';
 import { OrgConnectionsModule } from './org-connections/org-connections.module.js';
@@ -18,6 +19,7 @@ import { UsersModule } from './users/users.module.js';
     UsersModule,
     SsoConnectionsModule,
     OrgConnectionsModule,
+    GitConnectionsModule,
     OperatorModule,
   ],
   controllers: [HealthController],

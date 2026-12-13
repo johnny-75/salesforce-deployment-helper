@@ -1,4 +1,9 @@
-import { EMAIL_QUEUE, ORG_CONNECTION_QUEUE, SSO_DOMAIN_QUEUE } from '@sfdh/types';
+import {
+  EMAIL_QUEUE,
+  GIT_INSTALLATION_QUEUE,
+  ORG_CONNECTION_QUEUE,
+  SSO_DOMAIN_QUEUE,
+} from '@sfdh/types';
 
 /** Queue names shared by the API (producer) and the worker (consumer). */
 export const QUEUES = {
@@ -7,4 +12,5 @@ export const QUEUES = {
   ssoDomains: SSO_DOMAIN_QUEUE,
   email: EMAIL_QUEUE,
   orgConnections: ORG_CONNECTION_QUEUE,
+  gitInstallations: GIT_INSTALLATION_QUEUE,
 } as const;

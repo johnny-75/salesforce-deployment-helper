@@ -18,9 +18,12 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@octokit/auth-app": "^8.3.1",
+    "@octokit/rest": "^22.0.1",
     "@sfdh/types": "workspace:*"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7"
+    "@types/node": "^22.20.7",
+    "vitest": "^5.1.2"
   }
 }

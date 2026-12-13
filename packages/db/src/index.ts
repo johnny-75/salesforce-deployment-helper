@@ -1,6 +1,6 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import type { Role } from '@sfdh/types';
-import { Prisma, PrismaClient } from './generated/prisma/client.js';
+import { type GitProvider, Prisma, PrismaClient } from './generated/prisma/client.js';
 import { uuidv7 } from './uuid.js';
 
 export { Prisma };
@@ -44,6 +44,10 @@ export type {
   AuditExport,
   AuthFlow,
   AuthMethod,
+  GitInstallation,
+  GitInstallationStatus,
+  GitInstallFlow,
+  GitProvider,
   MfaRecoveryCode,
   Operator,
   OperatorAuditEvent,
@@ -52,6 +56,8 @@ export type {
   OrgConnectionStatus,
   OrgOAuthFlow,
   OrgType,
+  RepoConnection,
+  RepoConnectionStatus,
   Session,
   SsoConnection,
   SsoDomain,
@@ -283,6 +289,29 @@ export class Database {
     const rows = await this.#client.$queryRaw<TenantIdRow[]>`
       SELECT tenant_id FROM auth_find_org_oauth_flow_tenant(${flowId}::uuid)`;
     return rows[0]?.tenant_id ?? null;
+  }
+
+  /** Cross-tenant lookup used only by the GitHub App callback: the tenant of an installation in progress. */
+  async findGitInstallFlowTenantId(flowId: string): Promise<string | null> {
+    if (!UUID.test(flowId)) return null;
+    const rows = await this.#client.$queryRaw<TenantIdRow[]>`
+      SELECT tenant_id FROM auth_find_git_install_flow_tenant(${flowId}::uuid)`;
+    return rows[0]?.tenant_id ?? null;
+  }
+
+  /**
+   * Cross-tenant lookup used only by Git webhooks, after their signature is verified: the
+   * workspace that owns an installation, and the installation's row ID.
+   */
+  async findGitInstallationForWebhook(
+    provider: GitProvider,
+    externalId: string,
+  ): Promise<{ tenantId: string; gitInstallationId: string } | null> {
+    if (!/^[0-9]{1,20}$/.test(externalId)) return null;
+    const rows = await this.#client.$queryRaw<{ tenant_id: string; id: string }[]>`
+      SELECT tenant_id, id FROM webhook_find_git_installation(${provider}::git_provider, ${externalId})`;
+    const row = rows[0];
+    return row ? { tenantId: row.tenant_id, gitInstallationId: row.id } : null;
   }
 
   /** Cross-tenant lookup used only by invitation acceptance. */

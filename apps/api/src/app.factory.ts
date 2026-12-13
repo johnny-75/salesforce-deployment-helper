@@ -20,7 +20,9 @@ export async function createApp(): Promise<NestFastifyApplication> {
     reply.header('x-request-id', request.id);
   });
   // SAML IdPs POST the assertion as an HTML form; Nest's adapter parses urlencoded bodies.
+  // rawBody: GitHub webhooks are verified by an HMAC of the exact bytes received.
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter, {
+    rawBody: true,
     ...(process.env.NODE_ENV === 'test' && { logger: false }),
   });
   // Product routes live under /v1; /health stays unversioned for load balancers.

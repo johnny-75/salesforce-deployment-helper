@@ -105,6 +105,33 @@ The [token vault](/modules/token-vault) encrypts Salesforce and Git tokens with 
 
 If an approval fails with `connected_app_invalid`, the key or secret doesn't match the app. If customers' orgs block uninstalled connected apps, their Salesforce admin installs or pre-authorizes the app first.
 
+## One-time step: GitHub App
+
+[Connecting GitHub repositories](/modules/github-repositories) uses one GitHub App for every customer. Without it the release still deploys, but **Install GitHub App** answers `github_not_configured`. Do these steps once, signed in to GitHub as an owner of the organization that will own the app.
+
+1. **Create the app.** **Organization → Settings → Developer settings → GitHub Apps → New GitHub App**:
+   - Name `Salesforce Prod Deployment Helper` (the slug is in the app's public URL, `github.com/apps/<slug>`), homepage `https://staging.felizen.com`.
+   - **Callback URL** `https://staging.felizen.com/api/v1/git-installations/github/callback`. Tick **Request user authorization (OAuth) during installation**; keep **Expire user authorization tokens** ticked. (The setup URL is then unused.)
+   - **Webhook**: active, URL `https://staging.felizen.com/api/v1/webhooks/github`, secret from `openssl rand -hex 32`. SSL verification on.
+   - **Repository permissions**: Contents **Read-only**, Metadata **Read-only**, Checks **Read and write**, Commit statuses **Read and write**. Nothing else, and no organization or account permissions.
+   - **Subscribe to events**: none needed (installation events are always sent).
+   - **Where can this GitHub App be installed?** **Any account**.
+2. **Create the credentials.** On the app's page: note the **App ID** and **Client ID**, **Generate a new client secret**, and **Generate a private key** (a `.pem` file downloads).
+3. **Add them to the server.** The key goes on one line:
+   ```bash
+   awk 'NF {printf "%s\\n", $0}' sfdh.private-key.pem   # prints the key with \n between lines
+   cd /opt/sfdh
+   nano .env        # add GITHUB_APP_SLUG, GITHUB_APP_ID, GITHUB_APP_CLIENT_ID, GITHUB_APP_CLIENT_SECRET,
+                    # GITHUB_WEBHOOK_SECRET, and GITHUB_APP_PRIVATE_KEY="<the one-line key>"
+   chmod 600 .env
+   ```
+   Save the client secret, webhook secret and `.pem` in the password manager, then delete the downloaded `.pem`.
+4. **Deploy** (or `dc up -d api worker`), then check: `dc logs api | grep GitHubApp` and `dc logs worker | grep "git installations"` print no "not set" warnings.
+5. **Check the webhook.** On the app's **Advanced** tab, the first delivery (`ping`) shows `202` with `{"result":"pong"}`. A `401` means the webhook secret doesn't match.
+6. **Install on a test repository.** In the web app as an admin: **Settings → Repositories → Install GitHub App**, choose **Only select repositories**, pick one, install and authorize. The installation appears and, within a few seconds, its repository. Remove the repository on GitHub (the installation's **Configure** page): it shows as removed after the webhook arrives.
+
+If an install fails with `github_authorization_missing`, **Request user authorization (OAuth) during installation** is off. With `github_app_credentials_invalid`, the client ID or secret doesn't match; on syncs, the App ID or private key doesn't. To rotate the private key: generate a new one, update `.env`, restart the worker, then delete the old key on GitHub. In AWS, the key lives in Secrets Manager and is injected into the worker task as `GITHUB_APP_PRIVATE_KEY`.
+
 ## One-time step: audit export bucket
 
 The worker copies each day's audit log to a bucket with Object Lock at 00:15 UTC. Object Lock can only be switched on when a bucket is created. Do these steps once, after the first deploy that includes the audit log.

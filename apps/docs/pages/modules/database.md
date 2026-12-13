@@ -120,6 +120,10 @@ One row per person per tenant. The same email can exist in several tenants, for 
 
 `org_connections` holds each connected Salesforce org (one row per org per workspace) and `org_oauth_flows` the OAuth approvals in progress. The refresh token stays in the token vault; `org_connections.refresh_token_secret_id` points at it. The app role can't delete a connection or change its workspace or org ID. `auth_find_org_oauth_flow_tenant(state)` is the callback's one cross-tenant lookup. See [Salesforce org connections](/modules/salesforce-orgs#data).
 
+#### Git connection tables
+
+`git_installations` holds each GitHub App installation (one workspace per installation, unique across workspaces), `repo_connections` the repositories each can read (disabled, never deleted), and `git_install_flows` the installations in progress. No GitHub token is stored anywhere. The app role can't delete an installation or repository or change their workspace or GitHub IDs; the repository's foreign key to its installation includes `tenant_id`. `auth_find_git_install_flow_tenant(state)` (the callback) and `webhook_find_git_installation(provider, id)` (verified webhooks) are the only cross-tenant lookups. See [GitHub repository connections](/modules/github-repositories#data).
+
 #### Operator tables
 
 `operators`, `operator_sessions` and `operator_audit_events` belong to the [operator console](/modules/operator-console#data). They have no `tenant_id`: operators are our staff, outside every workspace. The app role can't insert into `operators` (only `sfdh-db create-operator`, as the owner, can), and `operator_audit_events` is append-only like `audit_events`.

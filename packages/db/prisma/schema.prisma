@@ -51,16 +51,19 @@ model Tenant {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  users          User[]
-  ssoConnections SsoConnection[]
-  ssoDomains     SsoDomain[]
-  sessions       Session[]
-  authFlows      AuthFlow[]
-  recoveryCodes  MfaRecoveryCode[]
-  tenantKey      TenantKey?
-  vaultSecrets   VaultSecret[]
-  orgConnections OrgConnection[]
-  orgOAuthFlows  OrgOAuthFlow[]
+  users            User[]
+  ssoConnections   SsoConnection[]
+  ssoDomains       SsoDomain[]
+  sessions         Session[]
+  authFlows        AuthFlow[]
+  recoveryCodes    MfaRecoveryCode[]
+  tenantKey        TenantKey?
+  vaultSecrets     VaultSecret[]
+  orgConnections   OrgConnection[]
+  orgOAuthFlows    OrgOAuthFlow[]
+  gitInstallations GitInstallation[]
+  repoConnections  RepoConnection[]
+  gitInstallFlows  GitInstallFlow[]
 
   @@map("tenants")
 }
@@ -97,12 +100,13 @@ model User {
   createdAt              DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant        Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  invitedBy     User?             @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
-  invitees      User[]            @relation("InvitedBy")
-  sessions      Session[]
-  recoveryCodes MfaRecoveryCode[]
-  orgOAuthFlows OrgOAuthFlow[]
+  tenant          Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  invitedBy       User?             @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
+  invitees        User[]            @relation("InvitedBy")
+  sessions        Session[]
+  recoveryCodes   MfaRecoveryCode[]
+  orgOAuthFlows   OrgOAuthFlow[]
+  gitInstallFlows GitInstallFlow[]
 
   @@unique([tenantId, email])
   @@index([email])
@@ -520,4 +524,121 @@ model OrgOAuthFlow {
 
   @@index([tenantId])
   @@map("org_oauth_flows")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Git repository connections (GitHub App installations). Installation tokens are minted per job
+// and never stored; nothing in these tables is a credential.
+// ---------------------------------------------------------------------------------------------
+
+enum GitProvider {
+  github
+
+  @@map("git_provider")
+}
+
+enum GitInstallationStatus {
+  /// Installed; its selected repositories can be used.
+  active
+  /// Suspended on GitHub: nothing can be read until it is unsuspended.
+  suspended
+  /// Uninstalled on GitHub. Its repositories are disabled; installing again creates a new installation.
+  removed
+
+  @@map("git_installation_status")
+}
+
+enum RepoConnectionStatus {
+  /// In the installation: selectable for projects.
+  active
+  /// No longer in the installation; see disabled_reason.
+  disabled
+
+  @@map("repo_connection_status")
+}
+
+/// A GitHub App installation on a GitHub account (organization or user). One installation belongs
+/// to one workspace at most.
+model GitInstallation {
+  id                  String                @id @default(uuid(7)) @db.Uuid
+  tenantId            String                @map("tenant_id") @db.Uuid
+  provider            GitProvider           @default(github)
+  /// The provider's installation ID (GitHub's numeric ID, as text).
+  externalId          String                @map("external_id")
+  /// The GitHub account the app is installed on, e.g. "acme".
+  accountLogin        String                @map("account_login")
+  /// "Organization" or "User".
+  accountType         String                @map("account_type")
+  /// "selected" (chosen repositories) or "all" (every repository of the account).
+  repositorySelection String                @map("repository_selection")
+  status              GitInstallationStatus @default(active)
+  /// Required app permissions the installation has not granted, e.g. "contents:read". Empty when all are there.
+  missingPermissions  String[]              @default([]) @map("missing_permissions")
+  /// The last sync's problem: { code, cause, fix }. Null when the last sync worked.
+  lastError           Json?                 @map("last_error")
+  lastSyncedAt        DateTime?             @map("last_synced_at") @db.Timestamptz(3)
+  installedById       String?               @map("installed_by_id") @db.Uuid
+  installedAt         DateTime              @default(now()) @map("installed_at") @db.Timestamptz(3)
+  createdAt           DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant       Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  repositories RepoConnection[]
+
+  /// Across workspaces: an installation cannot be connected to two workspaces.
+  @@unique([provider, externalId])
+  @@unique([id, tenantId])
+  @@index([tenantId])
+  @@map("git_installations")
+}
+
+/// A repository the app can read, from an installation. Rows are disabled, never deleted, so
+/// projects that used a repository keep pointing at it.
+model RepoConnection {
+  id             String               @id @default(uuid(7)) @db.Uuid
+  tenantId       String               @map("tenant_id") @db.Uuid
+  installationId String               @map("installation_id") @db.Uuid
+  provider       GitProvider          @default(github)
+  /// The provider's repository ID (stable across renames and transfers).
+  externalId     String               @map("external_id")
+  /// "owner/name", updated on every sync.
+  fullName       String               @map("full_name")
+  /// Null until the first sync after the repository was added by webhook.
+  defaultBranch  String?              @map("default_branch")
+  private        Boolean              @default(true)
+  status         RepoConnectionStatus @default(active)
+  /// Why it was disabled: removed_from_installation or installation_removed.
+  disabledReason String?              @map("disabled_reason")
+  disabledAt     DateTime?            @map("disabled_at") @db.Timestamptz(3)
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant       Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  /// Includes tenant_id, so a repository can only belong to an installation of its own workspace.
+  installation GitInstallation @relation(fields: [installationId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@unique([installationId, externalId])
+  @@index([tenantId])
+  @@map("repo_connections")
+}
+
+/// A GitHub App installation in progress (10 minutes). Its ID is the `state` passed through GitHub;
+/// consumed once by the callback.
+model GitInstallFlow {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  /// Who started it; the callback acts as this user.
+  userId      String   @map("user_id") @db.Uuid
+  /// SHA-256 of the browser-binding cookie, so a flow started in one browser cannot finish in another.
+  bindingHash String   @map("binding_hash")
+  /// Path in the web app to return to.
+  returnTo    String   @map("return_to")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("git_install_flows")
 }
