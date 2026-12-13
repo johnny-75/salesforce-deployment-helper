@@ -116,7 +116,7 @@ function UsersPage() {
                   <TableHead>Status</TableHead>
                   <TableHead>MFA</TableHead>
                   <TableHead>Last sign-in</TableHead>
-                  {manage && <TableHead>Actions</TableHead>}
+                  {manage && <TableHead className="w-16 text-right">Actions</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>

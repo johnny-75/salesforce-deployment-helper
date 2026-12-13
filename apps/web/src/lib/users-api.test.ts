@@ -6,6 +6,10 @@ import {
   inviteUser,
   resetUserMfa,
   signOutUser,
+  userLifecycleAction,
+  deactivateUser,
+  reactivateUser,
+  cancelUserInvitation,
 } from "./users-api";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -91,5 +95,149 @@ describe("SFDH-111 user management", () => {
       expect(call[1]?.body).toBeUndefined();
       expect(call[1]?.headers["content-type"]).toBeUndefined();
     }
+  });
+});
+
+describe("SFDH-112 user lifecycle", () => {
+  it("offers deactivation only for active users with users.manage", () => {
+    expect(userLifecycleAction(["users.manage"], "active")).toBe("deactivate");
+    expect(userLifecycleAction(["users.view"], "active")).toBeUndefined();
+  });
+  it("offers reactivation for disabled users, not deactivation", () => {
+    expect(userLifecycleAction(["users.manage"], "disabled")).toBe("reactivate");
+    expect(userLifecycleAction([], "disabled")).toBeUndefined();
+  });
+  it("offers invitation cancellation only for invited users", () => {
+    expect(userLifecycleAction(["users.manage"], "invited")).toBe("cancel-invitation");
+    expect(userLifecycleAction(["users.view"], "invited")).toBeUndefined();
+  });
+  it("deactivates with a bodyless POST and preserves the disabled user's history reference", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValue(new Response(JSON.stringify({ ...user, status: "disabled" })));
+    vi.stubGlobal("fetch", fetcher);
+    expect(await deactivateUser("u1")).toMatchObject({
+      id: "u1",
+      role: "developer",
+      status: "disabled",
+    });
+    expect(fetcher.mock.calls[0]?.[0]).toBe("/api/v1/users/u1/deactivate");
+    expect(fetcher.mock.calls[0]?.[1]).toMatchObject({ method: "POST", credentials: "include" });
+    expect(fetcher.mock.calls[0]?.[1].body).toBeUndefined();
+  });
+  it("reactivates without changing the user's role or sign-in credentials", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(
+          JSON.stringify({ ...user, status: "active", hasPassword: true, mfaEnabled: true }),
+        ),
+      );
+    vi.stubGlobal("fetch", fetcher);
+    expect(await reactivateUser("u1")).toMatchObject({
+      id: "u1",
+      role: "developer",
+      status: "active",
+      hasPassword: true,
+      mfaEnabled: true,
+    });
+    expect(fetcher.mock.calls[0]?.[0]).toBe("/api/v1/users/u1/reactivate");
+    expect(fetcher.mock.calls[0]?.[1].method).toBe("POST");
+    expect(fetcher.mock.calls[0]?.[1].body).toBeUndefined();
+  });
+  it("cancels a pending invitation with DELETE and validates 204", async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetcher);
+    expect(await cancelUserInvitation("u1")).toBeUndefined();
+    expect(fetcher.mock.calls[0]?.[0]).toBe("/api/v1/users/u1/invitation");
+    expect(fetcher.mock.calls[0]?.[1].method).toBe("DELETE");
+    expect(fetcher.mock.calls[0]?.[1].body).toBeUndefined();
+  });
+  it("keeps the last active admin refusal and its next step", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            error: {
+              code: "conflict",
+              cause:
+                "This is the only active admin in the workspace, so they cannot be deactivated.",
+              fix: "Make another user an admin first, then deactivate them.",
+            },
+          }),
+          { status: 409 },
+        ),
+      ),
+    );
+    await expect(deactivateUser("u1")).rejects.toMatchObject({
+      status: 409,
+      reason: "This is the only active admin in the workspace, so they cannot be deactivated.",
+      nextStep: "Make another user an admin first, then deactivate them.",
+    });
+  });
+  it("keeps the self-deactivation refusal", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            error: {
+              code: "conflict",
+              cause: "You cannot deactivate your own account.",
+              fix: "Ask another admin to deactivate you.",
+            },
+          }),
+          { status: 409 },
+        ),
+      ),
+    );
+    await expect(deactivateUser("u1")).rejects.toMatchObject({
+      reason: "You cannot deactivate your own account.",
+      nextStep: "Ask another admin to deactivate you.",
+    });
+  });
+  it("refuses reinviting a disabled email with the API's reactivation advice", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            error: {
+              code: "conflict",
+              cause: "person@acme.test is disabled.",
+              fix: "Reactivate the user instead.",
+            },
+          }),
+          { status: 409 },
+        ),
+      ),
+    );
+    await expect(inviteUser({ email: user.email, role: "developer" })).rejects.toMatchObject({
+      reason: "person@acme.test is disabled.",
+      nextStep: "Reactivate the user instead.",
+    });
+  });
+  it("does not disguise a cancellation conflict when the invitation was already accepted", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            error: {
+              code: "conflict",
+              cause:
+                "person@acme.test has already accepted their invitation, so it cannot be cancelled.",
+              fix: "Deactivate them instead.",
+            },
+          }),
+          { status: 409 },
+        ),
+      ),
+    );
+    await expect(cancelUserInvitation("u1")).rejects.toMatchObject({
+      status: 409,
+      nextStep: "Deactivate them instead.",
+    });
   });
 });

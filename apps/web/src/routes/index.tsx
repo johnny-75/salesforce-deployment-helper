@@ -16,6 +16,7 @@ import { EmptyState, Page, Panel, StatCard, StatGrid } from "@/components/layout
 import { StateBadge } from "@/components/releases/badges";
 import { formatDateTime, shortSha } from "@/components/releases/labels";
 import { Button } from "@/components/ui/button";
+import { StatusIndicator } from "@/components/ui/status-indicator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiGet } from "@/lib/api-client";
 import { recoveryCodesAreLow } from "@/lib/mfa-api";
@@ -105,9 +106,31 @@ function Index() {
         <div role="status" aria-live="polite" className="relative">
           <StatCard
             label="API status:"
-            value={apiStatus}
+            value={
+              <StatusIndicator
+                tone={
+                  health.isFetching
+                    ? "warning"
+                    : health.isError
+                      ? "danger"
+                      : apiStatus === "ok"
+                        ? "success"
+                        : "neutral"
+                }
+              >
+                {apiStatus ?? "Unknown"}
+              </StatusIndicator>
+            }
             icon={Activity}
-            tone={health.isError ? "danger" : "success"}
+            tone={
+              health.isFetching
+                ? "warning"
+                : health.isError
+                  ? "danger"
+                  : apiStatus === "ok"
+                    ? "success"
+                    : "default"
+            }
           />
           <Button
             variant="ghost"

@@ -1,5 +1,6 @@
 import { CircleAlert, CircleCheck, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { StatusIndicator } from "@/components/ui/status-indicator";
 import type { ReleaseState, Severity } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { SEVERITY_LABELS, STATE_LABELS } from "./labels";
@@ -45,14 +46,26 @@ const STATE_STYLE: Record<ReleaseState, string> = {
   approved: "border-success/30 bg-success/10 text-success",
   backing_up: "border-warning/50 bg-warning/15 text-warning-foreground",
   deploying: "border-warning/50 bg-warning/15 text-warning-foreground",
-  deployed: "border-transparent bg-primary text-primary-foreground",
+  deployed: "border-success/30 bg-success/10 text-success",
   failed: "border-destructive/30 bg-destructive/10 text-destructive",
 };
 
 export function StateBadge({ state }: { state: ReleaseState }) {
   return (
     <Badge variant="outline" className={cn("whitespace-nowrap shadow-none", STATE_STYLE[state])}>
-      {STATE_LABELS[state]}
+      <StatusIndicator
+        tone={
+          state === "failed"
+            ? "danger"
+            : state === "draft"
+              ? "neutral"
+              : ["ready", "approved", "deployed"].includes(state)
+                ? "success"
+                : "warning"
+        }
+      >
+        {STATE_LABELS[state]}
+      </StatusIndicator>
     </Badge>
   );
 }
