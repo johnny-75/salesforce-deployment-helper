@@ -130,17 +130,53 @@ model SsoConnection {
   @@map("sso_connections")
 }
 
-/// Email domains that route sign-in to an SSO connection. A domain belongs to one tenant only.
+enum SsoDomainStatus {
+  pending
+  verified
+
+  @@map("sso_domain_status")
+}
+
+/// Result of the last DNS check of a domain's verification TXT record.
+enum SsoDomainCheckResult {
+  /// The record holds this workspace's value.
+  found
+  /// No record, or none with this workspace's value.
+  missing
+  /// DNS did not answer (timeout, server failure); says nothing about the record.
+  lookup_failed
+
+  @@map("sso_domain_check_result")
+}
+
+/// An email domain a workspace claims for one of its SSO connections. Several workspaces may hold
+/// pending claims on a domain; only a verified one routes sign-in, and a partial unique index (in
+/// the migration) allows one verified claim per domain across all workspaces.
 model SsoDomain {
-  domain       String   @id
-  tenantId     String   @map("tenant_id") @db.Uuid
-  connectionId String   @map("connection_id") @db.Uuid
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  id                 String                @id @default(uuid(7)) @db.Uuid
+  tenantId           String                @map("tenant_id") @db.Uuid
+  connectionId       String                @map("connection_id") @db.Uuid
+  /// Lower-cased.
+  domain             String
+  status             SsoDomainStatus       @default(pending)
+  /// Value of the TXT record at _sfdh-verification.<domain>, after "sfdh-verification=". Per
+  /// tenant and domain, derived by the API from a secret, so another workspace cannot predict it.
+  verificationToken  String                @map("verification_token")
+  verifiedAt         DateTime?             @map("verified_at") @db.Timestamptz(3)
+  lastCheckedAt      DateTime?             @map("last_checked_at") @db.Timestamptz(3)
+  lastCheckResult    SsoDomainCheckResult? @map("last_check_result")
+  /// Verified domains only: when checks started finding no record. Back to pending after 7 days.
+  recordMissingSince DateTime?             @map("record_missing_since") @db.Timestamptz(3)
+  /// When the domain went back to pending because its record was gone; cleared on verification.
+  verificationLostAt DateTime?             @map("verification_lost_at") @db.Timestamptz(3)
+  createdAt          DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
 
   tenant     Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   connection SsoConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
 
+  @@unique([tenantId, domain])
   @@index([connectionId])
+  @@index([domain])
   @@map("sso_domains")
 }
 

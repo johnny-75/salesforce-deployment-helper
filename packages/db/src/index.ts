@@ -12,6 +12,7 @@ export {
   passwordResetPath,
   passwordResetTokenHash,
 } from './password-reset.js';
+export { ENFORCING_SSO_CONNECTION, ssoEnforced } from './sso-policy.js';
 export {
   auditDiff,
   type AuditActor,
@@ -30,6 +31,8 @@ export type {
   Session,
   SsoConnection,
   SsoDomain,
+  SsoDomainCheckResult,
+  SsoDomainStatus,
   SsoProtocol,
   Tenant,
   User,
@@ -147,6 +150,20 @@ export class Database {
     return row ? { tenantId: row.tenant_id, connectionId: row.connection_id } : null;
   }
 
+  /** Cross-tenant list used only by the scheduled SSO domain re-check, oldest claim first. */
+  async listSsoDomainsForJobs(): Promise<SsoDomainClaim[]> {
+    const rows = await this.#client.$queryRaw<SsoDomainClaimRow[]>`
+      SELECT id, tenant_id, domain, status::text AS status FROM jobs_list_sso_domains()`;
+    return rows.map(toClaim);
+  }
+
+  /** Cross-tenant list used only by SSO domain verification: every workspace's claim on a domain. */
+  async listSsoDomainClaims(domain: string): Promise<SsoDomainClaim[]> {
+    const rows = await this.#client.$queryRaw<Omit<SsoDomainClaimRow, 'domain'>[]>`
+      SELECT id, tenant_id, status::text AS status FROM jobs_list_sso_domain_claims(${domain})`;
+    return rows.map((row) => toClaim({ ...row, domain: domain.toLowerCase() }));
+  }
+
   /** Cross-tenant lookup used only by SSO callbacks and metadata. */
   async findSsoConnectionTenantId(connectionId: string): Promise<string | null> {
     if (!UUID.test(connectionId)) return null;
@@ -203,6 +220,25 @@ interface AuthUserRow {
 
 interface TenantIdRow {
   tenant_id: string;
+}
+
+/** One workspace's claim on an email domain, as cross-tenant jobs see it. */
+export interface SsoDomainClaim {
+  id: string;
+  tenantId: string;
+  domain: string;
+  status: 'pending' | 'verified';
+}
+
+interface SsoDomainClaimRow {
+  id: string;
+  tenant_id: string;
+  domain: string;
+  status: SsoDomainClaim['status'];
+}
+
+function toClaim(row: SsoDomainClaimRow): SsoDomainClaim {
+  return { id: row.id, tenantId: row.tenant_id, domain: row.domain, status: row.status };
 }
 
 interface SessionRow {

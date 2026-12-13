@@ -150,7 +150,7 @@ describe.skipIf(!appUrl || !ownerUrl)('password reset', () => {
   afterAll(async () => {
     await app?.close();
     const tenants = [tenantA, tenantB];
-    for (const table of ['sessions', 'sso_connections', 'users']) {
+    for (const table of ['sessions', 'sso_domains', 'sso_connections', 'users']) {
       await owner?.query(`DELETE FROM ${table} WHERE tenant_id = ANY($1::uuid[])`, [tenants]);
     }
     await owner?.query('DELETE FROM tenants WHERE id = ANY($1::uuid[])', [tenants]);
@@ -350,6 +350,12 @@ describe.skipIf(!appUrl || !ownerUrl)('password reset', () => {
         `INSERT INTO sso_connections (id, tenant_id, name, protocol, enabled, enforced, updated_at)
          VALUES ($1, $2, 'IdP', 'oidc', true, false, now())`,
         [connectionId, tenantA],
+      );
+      // Only a connection with a verified email domain enforces SSO.
+      await owner.query(
+        `INSERT INTO sso_domains (id, tenant_id, connection_id, domain, status, verification_token)
+         VALUES ($1, $2, $3, $4, 'verified', 'test-token')`,
+        [randomUUID(), tenantA, connectionId, `reset-${randomUUID().slice(0, 8)}.test`],
       );
     });
 

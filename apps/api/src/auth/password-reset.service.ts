@@ -3,6 +3,7 @@ import {
   Database,
   MAX_PASSWORD_RESET_FAILURES,
   passwordResetTokenHash,
+  ssoEnforced,
   type TenantTx,
   type User,
 } from '@sfdh/db';
@@ -202,8 +203,7 @@ export class PasswordResetService {
     if (user.status !== 'active') return { ok: false, reason: 'account_not_active', user };
     if (user.role !== 'admin') {
       // The workspace may have started enforcing SSO after the link was issued.
-      const enforced = await tx.ssoConnection.count({ where: { enabled: true, enforced: true } });
-      if (enforced > 0) return { ok: false, reason: 'sso_required', user };
+      if (await ssoEnforced(tx)) return { ok: false, reason: 'sso_required', user };
     }
     return { ok: true, user };
   }

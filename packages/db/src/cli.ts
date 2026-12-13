@@ -10,13 +10,17 @@
  *                            print a one-time password reset link for a user (runbook: the
  *                            only admin of a workspace forgot their password); --reset-mfa also
  *                            clears their authenticator app (lost phone)
+ *   sfdh-db grandfather-sso-domains --staging
+ *                            mark every pending SSO email domain verified without a DNS check.
+ *                            Staging only, once, right after the domain verification migration
+ *                            (production starts clean: its domains must be verified in DNS)
  */
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensureAppRole } from './app-role.js';
-import { SYSTEM_ACTOR } from './audit.js';
+import { recordAuditEvent, SYSTEM_ACTOR } from './audit.js';
 import { Database } from './index.js';
 import { issuePasswordReset, passwordResetPath } from './password-reset.js';
 import { seed } from './seed.js';
@@ -109,6 +113,48 @@ async function resetPassword(args: string[]) {
   }
 }
 
+/**
+ * Before domain verification, the first workspace to add a domain owned it. On staging those
+ * domains are kept working by marking them verified; each gets an audit event saying so.
+ */
+async function grandfatherSsoDomains(args: string[]): Promise<void> {
+  if (!args.includes('--staging')) {
+    throw new Error(
+      'Staging only: this skips the DNS ownership check. Run with --staging to confirm. Never run it in production.',
+    );
+  }
+  const db = new Database({ url: requireEnv('DATABASE_URL') });
+  try {
+    let count = 0;
+    for (const claim of await db.listSsoDomainsForJobs()) {
+      if (claim.status !== 'pending') continue;
+      const done = await db.withTenant(claim.tenantId, async (tx) => {
+        const { count: updated } = await tx.ssoDomain.updateMany({
+          where: { id: claim.id, status: 'pending' },
+          data: { status: 'verified', verifiedAt: new Date() },
+        });
+        if (updated > 0) {
+          await recordAuditEvent(tx, {
+            tenantId: claim.tenantId,
+            action: 'sso_domain.verified',
+            actor: SYSTEM_ACTOR,
+            target: { type: 'sso_domain', id: claim.id, label: claim.domain },
+            metadata: { via: 'runbook', reason: 'grandfathered' },
+          });
+        }
+        return updated > 0;
+      });
+      if (done) {
+        count += 1;
+        console.log(`Verified ${claim.domain} (tenant ${claim.tenantId}).`);
+      }
+    }
+    console.log(`Grandfathered ${count} domain(s).`);
+  } finally {
+    await db.close();
+  }
+}
+
 async function main(): Promise<void> {
   const [command, ...flags] = process.argv.slice(2);
   switch (command) {
@@ -120,6 +166,8 @@ async function main(): Promise<void> {
       return runSeed();
     case 'reset-password':
       return resetPassword(flags);
+    case 'grandfather-sso-domains':
+      return grandfatherSsoDomains(flags);
     case 'setup':
       migrate();
       await appRole();
@@ -127,7 +175,7 @@ async function main(): Promise<void> {
       return;
     default:
       console.error(
-        'Usage: sfdh-db <migrate|ensure-app-role|seed|setup [--seed]|reset-password <workspace> <email> [--reset-mfa]>',
+        'Usage: sfdh-db <migrate|ensure-app-role|seed|setup [--seed]|reset-password <workspace> <email> [--reset-mfa]|grandfather-sso-domains --staging>',
       );
       process.exitCode = 1;
   }

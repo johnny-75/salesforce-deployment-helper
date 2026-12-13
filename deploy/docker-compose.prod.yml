@@ -100,6 +100,8 @@ services:
       S3_AUDIT_BUCKET: ${S3_AUDIT_BUCKET:-sfdh-audit}
       AUDIT_EXPORT_RETENTION_DAYS: ${AUDIT_EXPORT_RETENTION_DAYS:-365}
       AUDIT_EXPORT_LOCK_MODE: ${AUDIT_EXPORT_LOCK_MODE:-COMPLIANCE}
+      # SSO domain verification: resolvers for TXT lookups. Empty = the container's resolver.
+      SSO_DNS_SERVERS: ${SSO_DNS_SERVERS:-}
       # Leave headroom under mem_limit for zip buffers outside the V8 heap.
       NODE_OPTIONS: --max-old-space-size=768
     depends_on:
