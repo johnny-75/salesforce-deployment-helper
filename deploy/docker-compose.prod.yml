@@ -102,6 +102,13 @@ services:
       AUDIT_EXPORT_LOCK_MODE: ${AUDIT_EXPORT_LOCK_MODE:-COMPLIANCE}
       # SSO domain verification: resolvers for TXT lookups. Empty = the container's resolver.
       SSO_DNS_SERVERS: ${SSO_DNS_SERVERS:-}
+      # Email over SMTP (Hostinger, port 465 with TLS). Links in emails are built from APP_URL.
+      APP_URL: https://${SITE_DOMAIN}
+      SMTP_HOST: ${SMTP_HOST:-smtp.hostinger.com}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_USER: ${SMTP_USER:-no-reply@felizen.com}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:?set SMTP_PASSWORD in .env}
+      EMAIL_FROM: ${EMAIL_FROM:-Salesforce Prod Deployment Helper <no-reply@felizen.com>}
       # Leave headroom under mem_limit for zip buffers outside the V8 heap.
       NODE_OPTIONS: --max-old-space-size=768
     depends_on:

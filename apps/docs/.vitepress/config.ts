@@ -35,6 +35,7 @@ export default defineConfig({
           { text: 'All modules', link: '/modules/' },
           { text: 'Monorepo and CI', link: '/modules/monorepo-ci' },
           { text: 'Staging infrastructure', link: '/modules/staging-infrastructure' },
+          { text: 'Email', link: '/modules/email' },
         ],
       },
       {

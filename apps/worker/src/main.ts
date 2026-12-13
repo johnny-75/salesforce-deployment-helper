@@ -1,9 +1,13 @@
 import { Database } from '@sfdh/db';
-import type { SsoDomainVerifyJob } from '@sfdh/types';
+import type { EmailJob, SsoDomainVerifyJob } from '@sfdh/types';
 import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { AuditExporter } from './audit-export/export.js';
 import { S3AuditStore, s3AuditStoreOptions } from './audit-export/store.js';
+import { smtpConfigFromEnv } from './email/config.js';
+import { SmtpMailer } from './email/mailer.js';
+import { redactTokens } from './email/redact.js';
+import { EmailSender } from './email/sender.js';
 import { QUEUES } from './queues.js';
 import { dnsOptionsFromEnv, dnsTxtResolver } from './sso-domains/dns.js';
 import { SsoDomainVerifier } from './sso-domains/verifier.js';
@@ -97,6 +101,37 @@ if (db) {
   console.log('sso domain verification: listening for checks, re-checking hourly');
 } else {
   console.warn('sso domain verification is off: set DATABASE_URL.');
+}
+
+// Email: every email the app sends (invitations first). The API queues jobs; this worker sends
+// them over SMTP, retrying with backoff. Locally the defaults point at Mailpit.
+if (db) {
+  const smtp = smtpConfigFromEnv();
+  const mailer = new SmtpMailer(smtp);
+  const sender = new EmailSender(
+    db,
+    mailer,
+    smtp.appUrl,
+    (m) => console.log(redactTokens(m)),
+    // A distinct prefix so log-based alerting (and the runbook) can match it.
+    (m) => console.error(`ALERT email_sending_limit: ${redactTokens(m)}`),
+  );
+  const emailWorker = new Worker(
+    QUEUES.email,
+    async (job) =>
+      sender.send(job.data as EmailJob, {
+        attempt: job.attemptsMade + 1,
+        maxAttempts: job.opts.attempts ?? 1,
+      }),
+    { connection, concurrency: 2 },
+  );
+  // The sender already logged the (redacted) reason for each failed attempt.
+  emailWorker.on('error', (err) => console.error(`email worker: ${redactTokens(err.message)}`));
+  workers.push(emailWorker);
+  closers.push(async () => mailer.close());
+  console.log(`email: sending through ${smtp.host}:${smtp.port} as ${smtp.from}`);
+} else {
+  console.warn('email is off: set DATABASE_URL.');
 }
 
 const shutdown = async (): Promise<void> => {

@@ -14,6 +14,8 @@ export const AUDIT_ACTIONS = {
   'auth.password_reset.failed': 'Password reset failed',
   'user.invited': 'Invited a user',
   'user.invitation.accepted': 'Accepted an invitation',
+  'user.invitation.email_sent': 'Emailed an invitation',
+  'user.invitation.email_failed': 'Invitation email could not be sent',
   'user.role.changed': 'Changed a user’s role',
   'user.sessions.revoked': 'Signed a user out everywhere',
   'user.mfa.reset': 'Reset a user’s two-factor authentication',

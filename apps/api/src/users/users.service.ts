@@ -13,6 +13,7 @@ import type { Principal } from '../auth/principal.js';
 import { countRecoveryCodes } from '../auth/recovery-codes.js';
 import { SessionService } from '../auth/session.service.js';
 import { AuditService, originOf } from '../audit/audit.service.js';
+import { EMAIL_QUEUE_TOKEN, type EmailQueue } from '../email/email-queue.js';
 import { AppError } from '../errors/app-error.js';
 import type { InviteUserInput, UpdateUserInput } from './users.schemas.js';
 
@@ -48,6 +49,11 @@ export interface InvitationDto {
   /** Shown once to the inviting admin; only its hash is stored. */
   inviteUrl: string;
   expiresAt: string;
+  /**
+   * `queued`: the worker will email the link (with retries). `not_queued`: the job queue was not
+   * reachable, so no email goes out; the admin should send `inviteUrl` themselves.
+   */
+  email: 'queued' | 'not_queued';
 }
 
 export interface PasswordResetDto {
@@ -85,6 +91,7 @@ export class UsersService {
     @Inject(Database) private readonly db: Database,
     @Inject(SessionService) private readonly sessions: SessionService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(EMAIL_QUEUE_TOKEN) private readonly emails: EmailQueue,
   ) {}
 
   async me(principal: Principal): Promise<MeDto> {
@@ -148,10 +155,21 @@ export class UsersService {
       return invited;
     });
 
+    // Queued only after the invitation commits. If the queue is down the invitation still stands
+    // and the admin passes the link on, as before email existed.
+    const queued = await this.emails.enqueue({
+      template: 'invitation',
+      tenantId: principal.tenantId,
+      userId: user.id,
+      token,
+      requestId: principal.request.requestId,
+    });
+
     return {
       user: toUserDto(user),
       inviteUrl: `${appUrl()}/invite/${token}`,
       expiresAt: inviteExpiresAt.toISOString(),
+      email: queued ? 'queued' : 'not_queued',
     };
   }
 

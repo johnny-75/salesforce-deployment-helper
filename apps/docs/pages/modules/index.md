@@ -4,10 +4,11 @@ Modules are grouped by feature area. Each page covers what the module does, its 
 
 ## Platform
 
-| Module                                                    | What it does                                                |
-| --------------------------------------------------------- | ----------------------------------------------------------- |
-| [Monorepo and CI](/modules/monorepo-ci)                   | Repo layout, shared tooling, CI checks and container images |
-| [Staging infrastructure](/modules/staging-infrastructure) | Single-VPS staging stack with Docker Compose and Caddy      |
+| Module                                                    | What it does                                                       |
+| --------------------------------------------------------- | ------------------------------------------------------------------ |
+| [Monorepo and CI](/modules/monorepo-ci)                   | Repo layout, shared tooling, CI checks and container images        |
+| [Staging infrastructure](/modules/staging-infrastructure) | Single-VPS staging stack with Docker Compose and Caddy             |
+| [Email](/modules/email)                                   | Sends every email (invitations first) through the worker over SMTP |
 
 ## Tenancy and access
 
@@ -16,7 +17,7 @@ Modules are grouped by feature area. Each page covers what the module does, its 
 | [Database and tenancy](/modules/database)     | Prisma schema, migrations, Postgres row-level security   | Live   |
 | [Authentication and RBAC](/modules/auth-rbac) | Who the caller is and what their role lets them do       | Live   |
 | [Sign-in, MFA and SSO](/modules/sign-in)      | SSO (OIDC/SAML), email + TOTP, sessions, forced sign-out | Live   |
-| [Users](/modules/users)                       | List users, invite by email, change roles                | Live   |
+| [Users](/modules/users)                       | List users, invite by email (link emailed), change roles | Live   |
 | [Audit log](/modules/audit-log)               | Append-only record of who did what; daily locked export  | Live   |
 
 ## Coming next

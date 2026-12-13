@@ -25,9 +25,10 @@ Users are never deleted, so audit records always point to a real person.
 
 1. An admin calls `POST /v1/users/invitations` with an email and a role.
 2. The API creates a random 32-byte token and stores only its SHA-256 hash, with an expiry 7 days out.
-3. The response contains the invitation link `<APP_URL>/invite/<token>`. It is shown once; the API can't show it again.
-4. Inviting the same email again replaces the old link, so only the newest one works. The new role applies.
-5. Inviting an email that is already `active` or `disabled` in the workspace returns `409 conflict`.
+3. Once the invitation is saved, the API queues an [email](/modules/email) to the person with the workspace name, who invited them, the role and the link. The worker sends it, retrying for about 4 hours if the mail server is down.
+4. The response also contains the invitation link `<APP_URL>/invite/<token>`, as a fallback if the email doesn't arrive. It is shown once; the API can't show it again. If the job queue is down the invitation still succeeds, `email` in the response is `not_queued`, and the admin sends the link themselves.
+5. Inviting the same email again replaces the old link, so only the newest one works, and sends a new email. The new role applies. An email still waiting in the queue with the old link is dropped, not sent.
+6. Inviting an email that is already `active` or `disabled` in the workspace returns `409 conflict`.
 
 The same email can be invited to different workspaces; each workspace gets its own user row.
 
@@ -60,11 +61,7 @@ Rules:
 
 Issuing, completing and failed attempts are all written to the [audit log](/modules/audit-log#what-is-recorded). The token never is.
 
-::: warning Not built yet
-
-- **Sending emails.** The admin copies the link from the response and sends it themselves.
-- **Audit events.** Invitations, accepted invitations, role changes, forced sign-outs and MFA resets are written to the [audit log](/modules/audit-log#what-is-recorded).
-  :::
+Invitations, invitation emails sent or finally failed, accepted invitations, role changes, forced sign-outs and MFA resets are written to the [audit log](/modules/audit-log#what-is-recorded). The invitation link never is.
 
 ### Role changes
 
@@ -84,9 +81,10 @@ Issuing, completing and failed attempts are all written to the [audit log](/modu
 
 ## Setup
 
-No set-up beyond the database. For working invitation and password reset links, set `APP_URL` to the web app's base URL. Staging sets it to `https://<SITE_DOMAIN>` automatically.
+No set-up beyond the database. For working invitation and password reset links, set `APP_URL` to the web app's base URL. Staging sets it to `https://<SITE_DOMAIN>` automatically. For invitation emails, set up [email](/modules/email#setup); locally they land in Mailpit at http://localhost:8025.
 
 ## Testing
 
-- `apps/api/src/tenant-isolation.test.ts` covers inviting, re-inviting, inviting an existing member, invalid input, role changes, and the last-admin rule.
+- `apps/api/src/tenant-isolation.test.ts` covers inviting (and queueing the email with the same link), re-inviting (a new email with the new link), inviting when the email can't be queued, inviting an existing member, invalid input, role changes, and the last-admin rule.
+- `apps/worker/src/email/` tests cover the invitation email itself; see [Email](/modules/email#testing).
 - `apps/api/src/auth/password-reset.test.ts` (needs the database) covers password reset: the 1-hour link and stored hash, admin-only issuing, invited users and other workspaces, used, replaced and expired links, the MFA code (missing, wrong, 5 wrong cancels the link), recovery codes instead of the MFA code (wrong one counted against the link, not spent when the link fails, spent on success), users without MFA, clearing the lockout, ending sessions, SSO enforcement (also after the link was issued), the runbook path, and the audit events.
