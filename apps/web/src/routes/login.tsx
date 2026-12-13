@@ -5,6 +5,7 @@ import { z } from "zod";
 import { ApiErrorPanel } from "@/components/api-error-panel";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { SignInCodeSteps } from "@/components/auth/sign-in-code-steps";
+import { WorkspaceSso } from "@/components/auth/workspace-sso";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -173,6 +174,7 @@ function LoginPage() {
           </Button>
         </form>
       )}
+      {step.name === "email" && <WorkspaceSso returnTo={returnTo} />}
       {step.name === "password" && (
         <div className="mt-6 space-y-5">
           <div className="flex flex-wrap items-center gap-x-3">

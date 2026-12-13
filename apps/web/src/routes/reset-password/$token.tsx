@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ShieldCheck } from "lucide-react";
 import { ApiErrorPanel } from "@/components/api-error-panel";
+import { AuthShell } from "@/components/auth/auth-shell";
 import { CodeField } from "@/components/auth/code-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -90,9 +90,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
     error instanceof ApiError &&
     (error.status === 403 || error.status === 404 || error.status === 410);
   return (
-    <main className="mx-auto max-w-lg px-4 py-10 sm:px-8">
-      <ShieldCheck className="mb-6 size-8 text-primary" aria-hidden="true" />
-      <h1 className="text-3xl font-semibold">{done ? "Password changed" : "Reset password"}</h1>
+    <AuthShell heading={done ? "Password changed" : "Reset password"}>
       {done ? (
         <>
           <p role="status" className="mt-4 text-muted-foreground">
@@ -181,6 +179,6 @@ export function ResetPasswordForm({ token }: { token: string }) {
           )}
         </>
       )}
-    </main>
+    </AuthShell>
   );
 }

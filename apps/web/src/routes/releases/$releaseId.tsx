@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowLeft, Check, CircleAlert, CircleCheck, X } from "lucide-react";
 import { ApiErrorPanel } from "@/components/api-error-panel";
-import { AppHeader } from "@/components/app-header";
+import { EmptyState, Page, Panel } from "@/components/layout/page";
 import { SeverityBadge, StateBadge } from "@/components/releases/badges";
 import { CHECK_LABELS, STATE_LABELS, formatDateTime, shortSha } from "@/components/releases/labels";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -45,72 +45,72 @@ function ReleasePage() {
   const { releaseId } = Route.useParams();
   const release = useQuery(releaseQuery(releaseId));
   return (
-    <div className="min-h-screen">
-      <AppHeader />
-      <main className="mx-auto max-w-5xl px-4 py-10 sm:px-8">
+    <Page
+      title={release.data?.branch ?? "Release"}
+      description={release.data?.projectName ?? undefined}
+      actions={release.data && <StateBadge state={release.data.state} />}
+      back={
         <Link
           to="/releases"
           className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft size={14} aria-hidden="true" /> All releases
         </Link>
-        <div className="mt-6">
-          {release.isPending ? (
-            <div className="space-y-4" role="status" aria-label="Loading release">
-              <Skeleton className="h-10 w-2/3" />
-              <Skeleton className="h-16 w-full" />
-              <Skeleton className="h-40 w-full" />
-            </div>
-          ) : release.isError ? (
-            <ApiErrorPanel
-              error={release.error}
-              onRetry={() => void release.refetch()}
-              retrying={release.isFetching}
-            />
-          ) : (
-            <ReleaseReport release={release.data} />
-          )}
-        </div>
-      </main>
-    </div>
+      }
+    >
+      <div>
+        {release.isPending ? (
+          <div className="space-y-4" role="status" aria-label="Loading release">
+            <Skeleton className="h-10 w-2/3" />
+            <Skeleton className="h-16 w-full" />
+            <Skeleton className="h-40 w-full" />
+          </div>
+        ) : release.isError ? (
+          <ApiErrorPanel
+            error={release.error}
+            onRetry={() => void release.refetch()}
+            retrying={release.isFetching}
+          />
+        ) : (
+          <ReleaseReport release={release.data} />
+        )}
+      </div>
+    </Page>
   );
 }
 
 function ReleaseReport({ release }: { release: ReleaseDetail }) {
   const run = release.latestCheckRun ?? null;
   return (
-    <>
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
-        <h1 className="min-w-0 break-words text-3xl font-semibold">{release.branch}</h1>
-        <div className="shrink-0 pt-1.5">
-          <StateBadge state={release.state} />
-        </div>
-      </div>
-      <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
-        <Fact label="Project" value={release.projectName ?? "—"} />
-        <Fact label="Commit" value={shortSha(release.commitSha)} mono />
-        <Fact label="Created by" value={release.createdBy} />
-        <Fact label="Approved by" value={release.approvedBy ?? "Not approved"} />
-      </dl>
-
-      <StateSteps state={release.state} />
-
-      <section aria-labelledby="report-heading" className="mt-10">
-        <h2 id="report-heading" className="text-xl font-semibold">
+    <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+      <section aria-labelledby="report-heading" className="min-w-0 xl:order-1">
+        <h2 id="report-heading" className="text-lg font-semibold">
           Check report
         </h2>
         {run ? (
           <CheckReport run={run} live={isInProgress(release.state)} />
         ) : (
-          <div className="mt-4 rounded-lg border border-dashed p-8 text-center">
-            <p className="font-medium">No checks have run yet</p>
-            <p className="mt-1 text-sm text-muted-foreground">
+          <div className="mt-4">
+            <EmptyState title="No checks have run yet">
               Run the checks on this release to see drift, pre-flight and validation findings here.
-            </p>
+            </EmptyState>
           </div>
         )}
       </section>
-    </>
+      <div className="order-first grid gap-6 md:grid-cols-2 xl:order-2 xl:grid-cols-1">
+        <Panel title="Details">
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-4 text-sm">
+            <Fact label="Project" value={release.projectName ?? "—"} />
+            <Fact label="Commit" value={shortSha(release.commitSha)} mono />
+            <Fact label="Created by" value={release.createdBy} />
+            <Fact label="Approved by" value={release.approvedBy ?? "Not approved"} />
+          </dl>
+        </Panel>
+        <Panel title="Progress">
+          <StateSteps state={release.state} />
+        </Panel>
+      </div>
+    </div>
   );
 }
 
@@ -125,13 +125,13 @@ function Fact({ label, value, mono }: { label: string; value: string; mono?: boo
 
 function StateSteps({ state }: { state: ReleaseState }) {
   return (
-    <ol aria-label="Release progress" className="mt-8 flex flex-wrap gap-x-2 gap-y-3 border-y py-4">
+    <ol aria-label="Release progress" className="space-y-3">
       {releaseSteps(state).map((step, index) => (
         <li
           key={step.state}
           aria-current={step.status === "current" ? "step" : undefined}
           className={cn(
-            "flex items-center gap-1.5 text-sm",
+            "flex items-center gap-2.5 text-sm",
             step.status === "upcoming" && "text-muted-foreground",
             step.status === "current" && "font-semibold",
             step.status === "failed" && "font-semibold text-destructive",
@@ -155,11 +155,6 @@ function StateSteps({ state }: { state: ReleaseState }) {
             )}
           </span>
           {step.status === "failed" ? "Deploy failed" : STATE_LABELS[step.state]}
-          {index < 6 ? (
-            <span aria-hidden="true" className="ml-1 text-muted-foreground">
-              ›
-            </span>
-          ) : null}
         </li>
       ))}
     </ol>
@@ -177,7 +172,7 @@ function CheckReport({ run, live }: { run: CheckRun; live: boolean }) {
       <div
         role="status"
         className={cn(
-          "mt-4 flex items-start gap-3 rounded-lg border p-4 text-sm",
+          "mt-4 flex items-start gap-3 rounded-xl border p-4 text-sm",
           blocking > 0
             ? "border-destructive/30 bg-destructive/5"
             : finished
@@ -227,7 +222,7 @@ function CheckReport({ run, live }: { run: CheckRun; live: boolean }) {
           <section
             key={group.check}
             aria-labelledby={`check-${group.check}`}
-            className="rounded-lg border"
+            className="overflow-hidden rounded-xl border bg-card shadow-xs"
           >
             <h3
               id={`check-${group.check}`}

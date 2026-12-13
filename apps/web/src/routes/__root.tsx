@@ -11,6 +11,13 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, type ReactNode } from "react";
 
+import { AppShell, OperatorShell } from "../components/layout/app-shell";
+import {
+  isOperatorPath,
+  isOperatorPublicPath,
+  operatorMeQuery,
+  operatorSignedOutReason,
+} from "../lib/operator-api";
 import { meQuery } from "../lib/password-reset-api";
 import { isPublicPath, signedOutReason } from "../lib/session";
 import { sendToSignIn } from "../router";
@@ -19,7 +26,7 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 
 function NotFoundComponent() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
+    <div className="flex min-h-[70vh] flex-1 items-center justify-center px-4">
       <div className="max-w-md text-center">
         <h1 className="text-7xl font-bold text-foreground">404</h1>
         <h2 className="mt-4 text-xl font-semibold text-foreground">Page not found</h2>
@@ -97,12 +104,46 @@ function RootComponent() {
   return (
     <>
       <HeadContent />
-      <SignedInGate>
+      <Gate>
         {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
         <Outlet />
-      </SignedInGate>
+      </Gate>
     </>
   );
+}
+
+/** The operator console and the customer app never share a session, a gate or a frame. */
+function Gate({ children }: { children: ReactNode }) {
+  const operator = useLocation({ select: (location) => isOperatorPath(location.pathname) });
+  return operator ? (
+    <OperatorGate>{children}</OperatorGate>
+  ) : (
+    <SignedInGate>{children}</SignedInGate>
+  );
+}
+
+/** Console pages need an operator session; a customer session, admins included, is refused by the API. */
+function OperatorGate({ children }: { children: ReactNode }) {
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const needsSession = !isOperatorPublicPath(pathname);
+  const me = useQuery({ ...operatorMeQuery, enabled: needsSession });
+  const signedOut = operatorSignedOutReason(me.error) !== null;
+  useEffect(() => {
+    if (needsSession && signedOut) sendToSignIn(me.error);
+  }, [needsSession, signedOut, me.error, pathname]);
+  if (!needsSession) return children;
+  if (me.isPending) {
+    return (
+      <p
+        role="status"
+        className="flex min-h-svh items-center justify-center p-8 text-sm text-muted-foreground"
+      >
+        Checking your operator sign-in…
+      </p>
+    );
+  }
+  if (signedOut) return null;
+  return <OperatorShell>{children}</OperatorShell>;
 }
 
 /** Every page except sign-in, invitation and password reset needs a session; the API decides. */
@@ -116,12 +157,16 @@ function SignedInGate({ children }: { children: ReactNode }) {
   }, [needsSession, signedOut, me.error, pathname]);
   if (needsSession && me.isPending) {
     return (
-      <p role="status" className="p-8 text-sm text-muted-foreground">
+      <p
+        role="status"
+        className="flex min-h-svh items-center justify-center p-8 text-sm text-muted-foreground"
+      >
         Checking your sign-in…
       </p>
     );
   }
   // An unreachable API is not "signed out": let the page explain what failed.
   if (needsSession && signedOut) return null;
-  return children;
+  // Signed-in pages share the app frame; sign-in, invitation and reset bring their own.
+  return needsSession ? <AppShell>{children}</AppShell> : children;
 }

@@ -9,7 +9,7 @@ import { CodeField } from "@/components/auth/code-field";
 import { RecoveryCodesPanel } from "@/components/auth/recovery-codes-panel";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api-client";
-import { recoveryCodesAreLow, verifyMfa } from "@/lib/mfa-api";
+import { recoveryCodesAreLow, verifyMfa, type VerifyResult } from "@/lib/mfa-api";
 
 type Step =
   | { name: "code" }
@@ -24,12 +24,20 @@ export function SignInCodeSteps({
   setup,
   onSignedIn,
   onStartOver,
+  verifyCode = verifyMfa,
+  authenticatorOnly = false,
+  shell: Shell = AuthShell,
 }: {
   /** Present on first sign-in, when the authenticator app still has to be set up. */
   setup?: { otpauthUrl: string; secret: string } | undefined;
   onSignedIn: () => void;
   /** The code step can no longer finish (it ran out or the account locked), or the user gave up. */
   onStartOver: (error?: unknown) => void;
+  /** The operator console checks codes at its own endpoint. */
+  verifyCode?: (input: { code: string } | { recoveryCode: string }) => Promise<VerifyResult>;
+  /** Operators have no recovery codes. */
+  authenticatorOnly?: boolean;
+  shell?: typeof AuthShell;
 }) {
   const queryClient = useQueryClient();
   const [step, setStep] = useState<Step>({ name: "code" });
@@ -37,7 +45,7 @@ export function SignInCodeSteps({
   const [code, setCode] = useState("");
   const [recovery, setRecovery] = useState(false);
   const verify = useMutation({
-    mutationFn: verifyMfa,
+    mutationFn: verifyCode,
     gcTime: 0,
     onSuccess: (result) => {
       setCode("");
@@ -50,7 +58,12 @@ export function SignInCodeSteps({
     onError: (value) => {
       verify.reset();
       // The 10 minutes ran out or the account locked: the password step has to be redone.
-      if (value instanceof ApiError && (value.code === "unauthenticated" || value.status === 429))
+      if (
+        value instanceof ApiError &&
+        (value.code === "unauthenticated" ||
+          value.code === "operator_unauthenticated" ||
+          value.status === 429)
+      )
         onStartOver(value);
       else setError(value);
     },
@@ -63,16 +76,16 @@ export function SignInCodeSteps({
 
   if (step.name === "new-codes") {
     return (
-      <AuthShell heading="Save your recovery codes">
+      <Shell heading="Save your recovery codes">
         <div className="mt-6">
           <RecoveryCodesPanel codes={step.codes} doneLabel="Continue" onDone={onSignedIn} />
         </div>
-      </AuthShell>
+      </Shell>
     );
   }
   if (step.name === "codes-left") {
     return (
-      <AuthShell heading="You're signed in">
+      <Shell heading="You're signed in">
         <div className="mt-6 space-y-5">
           <p role="status">
             That recovery code is now used up. You have{" "}
@@ -101,11 +114,11 @@ export function SignInCodeSteps({
             Continue
           </Button>
         </div>
-      </AuthShell>
+      </Shell>
     );
   }
   return (
-    <AuthShell heading={setup ? "Set up your authenticator app" : "Enter your code"}>
+    <Shell heading={setup ? "Set up your authenticator app" : "Enter your code"}>
       {error != null && (
         <div className="mt-6">
           <ApiErrorPanel
@@ -131,7 +144,7 @@ export function SignInCodeSteps({
           recovery={recovery}
           // Recovery codes only exist once MFA setup is confirmed.
           onToggleRecovery={
-            setup
+            setup || authenticatorOnly
               ? undefined
               : () => {
                   setRecovery((value) => !value);
@@ -149,7 +162,7 @@ export function SignInCodeSteps({
           </Button>
         </div>
       </form>
-    </AuthShell>
+    </Shell>
   );
 }
 
