@@ -55,8 +55,10 @@ export type {
   SsoDomainStatus,
   SsoProtocol,
   Tenant,
+  TenantKey,
   User,
   UserStatus,
+  VaultSecret,
 } from './generated/prisma/client.js';
 
 /** A Prisma client bound to one transaction in which `app.tenant_id` is set. */

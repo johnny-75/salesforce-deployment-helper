@@ -59,6 +59,9 @@ importers:
       '@sfdh/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@sfdh/token-vault':
+        specifier: workspace:*
+        version: link:../../packages/token-vault
       '@sfdh/types':
         specifier: workspace:*
         version: link:../../packages/types
@@ -371,6 +374,9 @@ importers:
       '@sfdh/sf-client':
         specifier: workspace:*
         version: link:../../packages/sf-client
+      '@sfdh/token-vault':
+        specifier: workspace:*
+        version: link:../../packages/token-vault
       '@sfdh/types':
         specifier: workspace:*
         version: link:../../packages/types
@@ -461,6 +467,31 @@ importers:
         specifier: ^22.20.7
         version: 22.20.7
 
+  packages/token-vault:
+    dependencies:
+      '@aws-sdk/client-kms':
+        specifier: ^3.1189.0
+        version: 3.1189.0
+      '@sfdh/db':
+        specifier: workspace:*
+        version: link:../db
+      '@sfdh/types':
+        specifier: workspace:*
+        version: link:../types
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.7
+        version: 22.20.7
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@22.20.7)(jsdom@20.0.3)(vite@8.4.2(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+
   packages/types:
     devDependencies:
       '@types/node':
@@ -550,6 +581,10 @@ packages:
 
   '@aws-sdk/checksums@3.1002.9':
     resolution: {integrity: sha512-p6uSD4qGEqcHhe9nt9Q7j3cLD7WogBXgIN5q8y5puREscQbC182X9ls0BpHlQD0ww1K7M7lOa1N2uXqCJXrQ6A==}
+    engines: {node: '>=20.0.0'}
+
+  '@aws-sdk/client-kms@3.1189.0':
+    resolution: {integrity: sha512-kH5gkhnUFnIoOhCCPL1Kq9VpE1ZKjUp/tL8YHHrouKpmyVtTJ38Rpf67qpDkBjzphXY7x5e1/U8vqu+Ou10S9w==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/client-s3@3.1189.0':
@@ -5904,6 +5939,17 @@ snapshots:
       '@aws-sdk/core': 3.981.4
       '@aws-sdk/types': 3.975.2
       '@smithy/core': 3.42.1
+      '@smithy/types': 4.21.0
+      tslib: 2.9.1
+
+  '@aws-sdk/client-kms@3.1189.0':
+    dependencies:
+      '@aws-sdk/core': 3.981.4
+      '@aws-sdk/credential-provider-node': 3.972.102
+      '@aws-sdk/types': 3.975.2
+      '@smithy/core': 3.42.1
+      '@smithy/fetch-http-handler': 5.8.1
+      '@smithy/node-http-handler': 4.14.2
       '@smithy/types': 4.21.0
       tslib: 2.9.1
 

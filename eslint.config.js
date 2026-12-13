@@ -4,6 +4,17 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
+const WORKER_ONLY = {
+  group: ['@sfdh/sf-client', '@sfdh/git-client', 'jsforce', '@aws-sdk/*', '@octokit/*'],
+  message: 'Only apps/worker may call Salesforce, Git or S3. Enqueue a job instead.',
+};
+
+const REVEAL_ONLY = {
+  group: ['@sfdh/token-vault/reveal'],
+  message:
+    'Only apps/worker and the API auth module may decrypt tokens. Store them with TokenVault and let a worker job read them.',
+};
+
 export default tseslint.config(
   {
     ignores: [
@@ -45,20 +56,19 @@ export default tseslint.config(
     rules: reactHooks.configs.recommended.rules,
   },
   {
-    // Only the worker may talk to Salesforce, Git and S3.
+    // Only the worker may talk to Salesforce, Git and S3; only the worker and the API's auth
+    // module may decrypt stored tokens.
     files: ['apps/api/**', 'apps/web/**', 'apps/cli/**', 'packages/checks-engine/**'],
     rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            {
-              group: ['@sfdh/sf-client', '@sfdh/git-client', 'jsforce', '@aws-sdk/*', '@octokit/*'],
-              message: 'Only apps/worker may call Salesforce, Git or S3. Enqueue a job instead.',
-            },
-          ],
-        },
-      ],
+      'no-restricted-imports': ['error', { patterns: [WORKER_ONLY, REVEAL_ONLY] }],
+    },
+  },
+  {
+    // The auth module (OAuth callbacks, token refresh) may decrypt; it still never calls Salesforce
+    // metadata APIs, Git or S3 directly.
+    files: ['apps/api/src/auth/**'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [WORKER_ONLY] }],
     },
   },
   prettier,

@@ -22,6 +22,7 @@
     "@sfdh/db": "workspace:*",
     "@sfdh/git-client": "workspace:*",
     "@sfdh/sf-client": "workspace:*",
+    "@sfdh/token-vault": "workspace:*",
     "@sfdh/types": "workspace:*",
     "bullmq": "^6.7.13",
     "ioredis": "^6.1.1",

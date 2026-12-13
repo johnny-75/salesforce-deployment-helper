@@ -62,6 +62,21 @@ Sign-in encrypts TOTP secrets and OIDC client secrets with `AUTH_ENCRYPTION_KEY`
    ```
    Then sign in as `admin@acme.test` with that password and enrol an authenticator app. Never seed production.
 
+## One-time step: token vault master key
+
+The [token vault](/modules/token-vault) encrypts Salesforce and Git tokens with a key per workspace, and each workspace key is wrapped by `TOKEN_VAULT_MASTER_KEY`. The api and worker containers won't start without it. Do these steps once, **before merging** the release that adds the token vault.
+
+1. **Generate the key.** On your machine: `openssl rand -base64 32`. Don't reuse `AUTH_ENCRYPTION_KEY`.
+2. **Add it to the server.**
+   ```bash
+   cd /opt/sfdh
+   nano .env        # add: TOKEN_VAULT_MASTER_KEY=<value from step 1>
+   chmod 600 .env
+   ```
+3. **Check it's set.** `grep -c '^TOKEN_VAULT_MASTER_KEY=.' .env` must print `1`. Otherwise the deploy fails with `set TOKEN_VAULT_MASTER_KEY in .env`.
+4. **Save it in your password manager**, separately from the database backups. If it's lost or changed, every stored token is unreadable and every org and repository must be reconnected. Anyone with both the key and a database backup can decrypt the tokens in it.
+5. **Merge.** The deploy's `migrate` step adds the `tenant_keys` and `vault_secrets` tables.
+
 ## One-time step: audit export bucket
 
 The worker copies each day's audit log to a bucket with Object Lock at 00:15 UTC. Object Lock can only be switched on when a bucket is created. Do these steps once, after the first deploy that includes the audit log.

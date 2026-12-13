@@ -70,6 +70,10 @@ services:
       API_PUBLIC_URL: https://${SITE_DOMAIN}/api
       # Encrypts TOTP and OIDC client secrets. Changing it invalidates them (users re-enrol MFA).
       AUTH_ENCRYPTION_KEY: ${AUTH_ENCRYPTION_KEY:?set AUTH_ENCRYPTION_KEY in .env}
+      # Token vault: per-workspace keys wrapped by this master key (stores tokens; never reads them back
+      # outside the auth module).
+      TOKEN_VAULT_PROVIDER: local
+      TOKEN_VAULT_MASTER_KEY: ${TOKEN_VAULT_MASTER_KEY:?set TOKEN_VAULT_MASTER_KEY in .env}
       # The API is reachable only through Caddy, so X-Forwarded-For can be trusted for client IPs.
       TRUST_PROXY: 'true'
     depends_on:
@@ -109,6 +113,9 @@ services:
       SMTP_USER: ${SMTP_USER:-no-reply@felizen.com}
       SMTP_PASSWORD: ${SMTP_PASSWORD:?set SMTP_PASSWORD in .env}
       EMAIL_FROM: ${EMAIL_FROM:-Salesforce Prod Deployment Helper <no-reply@felizen.com>}
+      # Token vault: decrypts Salesforce and Git tokens in memory for one job at a time.
+      TOKEN_VAULT_PROVIDER: local
+      TOKEN_VAULT_MASTER_KEY: ${TOKEN_VAULT_MASTER_KEY:?set TOKEN_VAULT_MASTER_KEY in .env}
       # Leave headroom under mem_limit for zip buffers outside the V8 heap.
       NODE_OPTIONS: --max-old-space-size=768
     depends_on:

@@ -50,6 +50,10 @@ export default defineConfig({
         ],
       },
       {
+        text: 'Modules: Connections',
+        items: [{ text: 'Token vault', link: '/modules/token-vault' }],
+      },
+      {
         text: 'API reference',
         items: [
           { text: 'Conventions', link: '/api/' },
