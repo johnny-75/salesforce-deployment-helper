@@ -61,30 +61,36 @@ model Tenant {
 }
 
 model User {
-  id              String     @id @default(uuid(7)) @db.Uuid
-  tenantId        String     @map("tenant_id") @db.Uuid
+  id                     String     @id @default(uuid(7)) @db.Uuid
+  tenantId               String     @map("tenant_id") @db.Uuid
   /// Stored lower-cased; unique within a tenant. One person may belong to several tenants.
-  email           String
-  name            String?
-  role            Role
-  status          UserStatus @default(invited)
-  invitedById     String?    @map("invited_by_id") @db.Uuid
+  email                  String
+  name                   String?
+  role                   Role
+  status                 UserStatus @default(invited)
+  invitedById            String?    @map("invited_by_id") @db.Uuid
   /// SHA-256 of the invitation token; the token itself is never stored.
-  inviteTokenHash String?    @unique @map("invite_token_hash")
-  inviteExpiresAt DateTime?  @map("invite_expires_at") @db.Timestamptz(3)
-  lastLoginAt     DateTime?  @map("last_login_at") @db.Timestamptz(3)
+  inviteTokenHash        String?    @unique @map("invite_token_hash")
+  inviteExpiresAt        DateTime?  @map("invite_expires_at") @db.Timestamptz(3)
+  lastLoginAt            DateTime?  @map("last_login_at") @db.Timestamptz(3)
   /// scrypt hash for email/password sign-in; null for users who only sign in through SSO.
-  passwordHash    String?    @map("password_hash")
+  passwordHash           String?    @map("password_hash")
   /// TOTP secret, AES-256-GCM encrypted by the API. Set at enrolment, confirmed by mfaEnabledAt.
-  mfaSecret       String?    @map("mfa_secret")
-  mfaEnabledAt    DateTime?  @map("mfa_enabled_at") @db.Timestamptz(3)
+  mfaSecret              String?    @map("mfa_secret")
+  mfaEnabledAt           DateTime?  @map("mfa_enabled_at") @db.Timestamptz(3)
   /// Last accepted TOTP time step, so a code cannot be used twice.
-  mfaLastStep     BigInt?    @map("mfa_last_step")
+  mfaLastStep            BigInt?    @map("mfa_last_step")
   /// Failed password or MFA attempts since the last successful sign-in.
-  failedLogins    Int        @default(0) @map("failed_logins")
-  lockedUntil     DateTime?  @map("locked_until") @db.Timestamptz(3)
-  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  failedLogins           Int        @default(0) @map("failed_logins")
+  lockedUntil            DateTime?  @map("locked_until") @db.Timestamptz(3)
+  /// SHA-256 of the one-time password reset token an admin issued; the token itself is never
+  /// stored. Issuing a new link overwrites it, so only the newest link works.
+  passwordResetTokenHash String?    @unique @map("password_reset_token_hash")
+  passwordResetExpiresAt DateTime?  @map("password_reset_expires_at") @db.Timestamptz(3)
+  /// Wrong MFA codes entered on the current reset link; the link is cancelled at the limit.
+  passwordResetFailures  Int        @default(0) @map("password_reset_failures")
+  createdAt              DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   invitedBy User?     @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)

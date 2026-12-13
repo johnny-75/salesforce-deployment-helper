@@ -137,6 +137,29 @@ Run these within 15 minutes. If any check fails, roll back.
 10. **There's enough memory.** In `docker stats --no-stream`, api stays under 384 MB and worker under 1 GB.
 11. **Record the deploy.** Post the SHA, the time and the results in the team channel.
 
+## When the only admin forgets their password
+
+Admins normally reset each other's passwords in the app. If a workspace's only admin is locked out, an operator issues the link from the server instead. The command applies the same rules as the app and writes a `user.password_reset.requested` audit event with the system as actor and `via: runbook`.
+
+1. **Confirm who is asking.** Check through a channel you already trust (the customer's known contact, a ticket from their verified domain) that the request really comes from that admin. The link lets whoever holds it set the password.
+2. **Issue the link.** On the server, with the workspace slug and the admin's email:
+   ```bash
+   dc exec api node node_modules/@sfdh/db/dist/cli.js reset-password <workspace> <email> [--reset-mfa]
+   ```
+   It prints the link and when it expires (1 hour). Errors say what's wrong, for example `No user … in workspace "…".`
+   If they lost their phone as well, add `--reset-mfa`. That also clears their authenticator app (audit event `user.mfa.reset`, `via: runbook`), so no code is asked for and they set up a new app at their next sign-in.
+3. **Send the link to the admin only,** over the trusted channel from step 1. Unless you used `--reset-mfa`, they also need a code from their authenticator app.
+4. **Check it worked.** The admin signs in. The workspace's audit log shows `auth.password_reset.completed`.
+
+Locally, the same command is `pnpm db:reset-password <workspace> <email> [--reset-mfa]`. Sample output:
+
+```text
+Password reset link for admin@acme.test (valid until 2026-12-13T03:03:49.042Z):
+http://localhost:8080/reset-password/5_Uqz7U0FkolzqlMrtB8WT3lERLmgbjVgp0xCBv-BVA
+No authenticator code is needed; they set up an authenticator app at their next sign-in.
+Share the link with them only, over a trusted channel.
+```
+
 ## Rollback
 
 Redeploy the previous image tag. Restore the database only if a migration damaged data. Migrations aren't reversed automatically.

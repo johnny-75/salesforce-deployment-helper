@@ -1,6 +1,6 @@
 # Users endpoints
 
-List the people in a workspace, invite new people, change roles, sign people out and reset their MFA. **Module:** [Users](/modules/users)
+List the people in a workspace, invite new people, change roles, sign people out, reset their MFA and issue password reset links. **Module:** [Users](/modules/users)
 
 ## User object
 
@@ -319,3 +319,72 @@ Anyone who knows the user's password can enrol a new authenticator until the use
 | 400    | `bad_request` | `id` isn't a UUID                      |
 | 403    | `forbidden`   | The caller isn't an admin              |
 | 404    | `not_found`   | No such user in the caller's workspace |
+
+## Issue a password reset link
+
+`POST /v1/users/{id}/password-reset` creates a one-time link that lets a user who signs in with email and password choose a new password. The admin passes the link on, the same way as an invitation link. The link works for 1 hour and only once. Issuing a new link for the same user cancels the previous one.
+
+The user opens the link and sets a new password with [`POST /v1/auth/password-reset/complete`](/api/auth#set-a-new-password-from-a-reset-link). If they have set up an authenticator app, they must also enter a code from it.
+
+**Permission:** `users.manage` (admins only)
+
+### Request
+
+```http
+POST /v1/users/01970000-0000-7000-8000-00000000a003/password-reset
+Cookie: sfdh_session=…
+```
+
+| Parameter | In   | Type          | Required | Description                                                          |
+| --------- | ---- | ------------- | -------- | -------------------------------------------------------------------- |
+| `id`      | path | string (UUID) | Yes      | The user whose password to reset. Must be in the caller's workspace. |
+
+No body.
+
+### Response: 201 Created
+
+```json
+{
+  "user": {
+    "id": "01970000-0000-7000-8000-00000000a003",
+    "email": "dev@acme.test",
+    "name": "Dev Developer",
+    "role": "developer",
+    "status": "active",
+    "invitedAt": null,
+    "inviteExpiresAt": null,
+    "lastLoginAt": "2026-12-12T09:11:38.057Z",
+    "hasPassword": true,
+    "mfaEnabled": false,
+    "createdAt": "2026-12-12T06:35:58.906Z"
+  },
+  "resetUrl": "http://localhost:8080/reset-password/mW3fLm5NLBur6YgIVAxOyeth_sG83Gwaxm0nrs2sGGY",
+  "expiresAt": "2026-12-13T03:04:37.711Z",
+  "mfaRequired": false
+}
+```
+
+| Field         | Type                 | Description                                                                                                                                                           |
+| ------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `user`        | [User](#user-object) | The user the link is for.                                                                                                                                             |
+| `resetUrl`    | string               | `<APP_URL>/reset-password/<token>`. Shown once: only the token's SHA-256 is stored, so the API can't show it again. Send it to the user only, over a trusted channel. |
+| `expiresAt`   | string (ISO 8601)    | When the link stops working: 1 hour after it was issued.                                                                                                              |
+| `mfaRequired` | boolean              | `true` if the user must also enter a code from their authenticator app. `false` if they haven't set one up; they then set one up at their next sign-in.               |
+
+### Behaviour
+
+- Works for any `active` user, including SSO-only users (who then get a password) and admins (including the caller).
+- A user who is locked out after too many failed sign-ins can still use the link. Setting the new password clears the lockout.
+- In a workspace that **enforces** SSO, only admins can get a link. Everyone else signs in through the identity provider.
+- If the user lost their phone as well as their password, first [reset their MFA](#reset-a-user-s-mfa), then issue the link. `mfaRequired` is then `false`.
+- If the workspace's only admin is locked out, nobody can call this endpoint. An operator issues the link with the [runbook command](/operations/deployment-runbook#when-the-only-admin-forgets-their-password).
+
+### Errors
+
+| Status | `code`         | When                                                        | Example `cause`                                                                                                              |
+| ------ | -------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| 400    | `bad_request`  | `id` isn't a UUID                                           | `The request was not valid (must be a user ID).`                                                                             |
+| 403    | `forbidden`    | The caller isn't an admin                                   | `Your role (developer) cannot invite users or change roles.`                                                                 |
+| 403    | `sso_required` | The workspace enforces SSO and the user isn't an admin      | `Your workspace requires single sign-on, so this user signs in through your identity provider and has no password to reset.` |
+| 404    | `not_found`    | No such user in the caller's workspace                      | `The user was not found.`                                                                                                    |
+| 409    | `conflict`     | The user is `invited` (send a new invitation) or `disabled` | `invited@acme.test is invited, so their password cannot be reset.`                                                           |

@@ -17,6 +17,7 @@
     "db:setup": "pnpm --filter @sfdh/db db:setup",
     "db:migrate": "pnpm --filter @sfdh/db db:migrate",
     "db:migrate:dev": "pnpm --filter @sfdh/db db:migrate:dev",
+    "db:reset-password": "pnpm --filter @sfdh/db db:reset-password",
     "docs:dev": "pnpm --filter @sfdh/docs dev"
   },
   "devDependencies": {

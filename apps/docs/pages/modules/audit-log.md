@@ -13,22 +13,25 @@ Records who did what in a workspace, and when: every sign-in (and failed sign-in
 
 ### What is recorded
 
-| Action                     | When                                                                                                                       | Actor                   | Target         |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------- | -------------- |
-| `auth.login.succeeded`     | Email sign-in after the MFA code, or SSO sign-in. `metadata.method` is `password`, `oidc` or `saml`.                       | The user                | —              |
-| `auth.login.failed`        | Wrong password or code, locked account, SSO required, or an SSO response that is invalid or names a non-member.            | The user, if known      | —              |
-| `auth.account.locked`      | The 10th failed attempt in a row locks the account for 15 minutes.                                                         | The user                | The user       |
-| `auth.logout`              | The user signs out.                                                                                                        | The user                | —              |
-| `auth.mfa.enrolled`        | The first accepted code after the QR code was shown.                                                                       | The user                | The user       |
-| `user.invited`             | An admin invites (or re-invites) someone.                                                                                  | The admin               | The new user   |
-| `user.invitation.accepted` | Invitation accepted with a password, or by a first SSO sign-in.                                                            | The new user            | The new user   |
-| `user.role.changed`        | An admin changes a role. `before.role` and `after.role`.                                                                   | The admin               | The user       |
-| `user.sessions.revoked`    | An admin signs a user out everywhere.                                                                                      | The admin               | The user       |
-| `user.mfa.reset`           | An admin resets a user's MFA (lost phone).                                                                                 | The admin               | The user       |
-| `sso_connection.created`   | An admin adds an SSO connection. `after` holds its settings.                                                               | The admin               | The connection |
-| `sso_connection.updated`   | An admin changes one. `before`/`after` hold only the changed settings; a replaced client secret shows as a flag, not text. | The admin               | The connection |
-| `sso_connection.deleted`   | An admin removes one. `before` holds its last settings.                                                                    | The admin               | The connection |
-| `audit_log.exported`       | Anyone downloads the log as CSV or JSON. `metadata` holds the format, the filters and the event count.                     | The person who exported | —              |
+| Action                          | When                                                                                                                                                            | Actor                                  | Target         |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | -------------- |
+| `auth.login.succeeded`          | Email sign-in after the MFA code, or SSO sign-in. `metadata.method` is `password`, `oidc` or `saml`.                                                            | The user                               | —              |
+| `auth.login.failed`             | Wrong password or code, locked account, SSO required, or an SSO response that is invalid or names a non-member.                                                 | The user, if known                     | —              |
+| `auth.account.locked`           | The 10th failed attempt in a row locks the account for 15 minutes.                                                                                              | The user                               | The user       |
+| `auth.logout`                   | The user signs out.                                                                                                                                             | The user                               | —              |
+| `auth.mfa.enrolled`             | The first accepted code after the QR code was shown.                                                                                                            | The user                               | The user       |
+| `auth.password_reset.completed` | A user set a new password from a reset link. `metadata`: `mfa`, `revokedSessions`, `lockoutCleared`.                                                            | The user                               | The user       |
+| `auth.password_reset.failed`    | A reset link was refused. `metadata.reason`: `link_expired`, `account_not_active`, `sso_required`, `invalid_mfa_code` or `link_cancelled` (5th wrong code).     | The user                               | The user       |
+| `user.invited`                  | An admin invites (or re-invites) someone.                                                                                                                       | The admin                              | The new user   |
+| `user.invitation.accepted`      | Invitation accepted with a password, or by a first SSO sign-in.                                                                                                 | The new user                           | The new user   |
+| `user.role.changed`             | An admin changes a role. `before.role` and `after.role`.                                                                                                        | The admin                              | The user       |
+| `user.sessions.revoked`         | An admin signs a user out everywhere.                                                                                                                           | The admin                              | The user       |
+| `user.mfa.reset`                | An admin resets a user's MFA (lost phone), or an operator does with `sfdh-db reset-password --reset-mfa` (actor: the system, `metadata.via: runbook`).          | The admin                              | The user       |
+| `user.password_reset.requested` | An admin issues a password reset link. `metadata`: `expiresAt`, `via` (`api`, or `runbook` for `sfdh-db reset-password`), `replacedEarlierLink`, `mfaRequired`. | The admin, or the system for `runbook` | The user       |
+| `sso_connection.created`        | An admin adds an SSO connection. `after` holds its settings.                                                                                                    | The admin                              | The connection |
+| `sso_connection.updated`        | An admin changes one. `before`/`after` hold only the changed settings; a replaced client secret shows as a flag, not text.                                      | The admin                              | The connection |
+| `sso_connection.deleted`        | An admin removes one. `before` holds its last settings.                                                                                                         | The admin                              | The connection |
+| `audit_log.exported`            | Anyone downloads the log as CSV or JSON. `metadata` holds the format, the filters and the event count.                                                          | The person who exported                | —              |
 
 Org and repo connections, check runs, overrides, approvals, backups and deploys add their actions to the same catalogue (`AUDIT_ACTIONS` in `@sfdh/types`) as they ship.
 

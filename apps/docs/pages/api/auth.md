@@ -1,6 +1,6 @@
 # Sign-in endpoints
 
-Email + MFA sign-in, sign-out, accepting invitations and single sign-on. **Module:** [Sign-in, MFA and SSO](/modules/sign-in)
+Email + MFA sign-in, sign-out, accepting invitations, password reset and single sign-on. **Module:** [Sign-in, MFA and SSO](/modules/sign-in)
 
 All endpoints on this page are public (no session needed), except `POST /v1/auth/mfa/verify`, which needs the session from `POST /v1/auth/login`. Browsers must send requests with `credentials: 'include'`.
 
@@ -224,6 +224,108 @@ The fields are the same as for [`POST /v1/auth/login`](#sign-in-with-email-and-p
 | 400    | `bad_request`        | Password shorter than 12 characters, or missing when the workspace has no SSO | `A password is required because your workspace does not use single sign-on.`   |
 | 403    | `sso_required`       | A password was given, SSO is enforced and the user isn't an admin             | `Your workspace requires single sign-on.`                                      |
 | 404    | `invitation_invalid` | Unknown, expired or already used token                                        | `This invitation link is not valid. It may have expired or already been used.` |
+
+## Open a password reset link
+
+`POST /v1/auth/password-reset/check` tells the reset page (`<APP_URL>/reset-password/<token>`) whether the link still works, who it is for, and whether to ask for an MFA code. It changes nothing. Admins issue links with [`POST /v1/users/{id}/password-reset`](/api/users#issue-a-password-reset-link).
+
+The token is sent in the body, not the URL, so it doesn't end up in access logs.
+
+### Request
+
+```http
+POST /v1/auth/password-reset/check
+Content-Type: application/json
+
+{ "token": "mW3fLm5NLBur6YgIVAxOyeth_sG83Gwaxm0nrs2sGGY" }
+```
+
+| Field   | Type   | Required | Rules              | Description                        |
+| ------- | ------ | -------- | ------------------ | ---------------------------------- |
+| `token` | string | Yes      | From the reset URL | The part after `/reset-password/`. |
+
+### Response: 200 OK
+
+```json
+{
+  "email": "dev@acme.test",
+  "workspace": { "name": "Acme Corp", "slug": "acme" },
+  "mfaRequired": false,
+  "expiresAt": "2026-12-13T03:04:37.711Z"
+}
+```
+
+| Field            | Type              | Description                                                               |
+| ---------------- | ----------------- | ------------------------------------------------------------------------- |
+| `email`          | string            | The account whose password will change. Show it so the user can check it. |
+| `workspace.name` | string            | The workspace's display name.                                             |
+| `workspace.slug` | string            | The workspace slug.                                                       |
+| `mfaRequired`    | boolean           | Show a field for the 6-digit code from the authenticator app.             |
+| `expiresAt`      | string (ISO 8601) | When the link stops working.                                              |
+
+### Errors
+
+| Status | `code`                   | When                                                                                       | `cause`                                                                                                            |
+| ------ | ------------------------ | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| 403    | `sso_required`           | The workspace started enforcing SSO after the link was issued, and the user isn't an admin | `Your workspace requires single sign-on, so you sign in through your identity provider and have no password here.` |
+| 404    | `password_reset_invalid` | Unknown, expired, already used or replaced link, or the account is no longer active        | `This password reset link is not valid. It has expired, has already been used, or was replaced by a newer link.`   |
+
+The `fix` for `password_reset_invalid` is `Ask an admin in your workspace for a new link.`
+
+## Set a new password from a reset link
+
+`POST /v1/auth/password-reset/complete` sets the new password. On success:
+
+- the link stops working;
+- the account's lockout and failed-attempt count are cleared;
+- every session of the user is ended, in every browser;
+- an `auth.password_reset.completed` [audit event](/modules/audit-log#what-is-recorded) is written.
+
+It doesn't sign the user in and sets no cookie. Send them to the login page (prefill `email` and `workspace`) to sign in with the new password and their MFA code.
+
+### Request
+
+```http
+POST /v1/auth/password-reset/complete
+Content-Type: application/json
+
+{
+  "token": "mW3fLm5NLBur6YgIVAxOyeth_sG83Gwaxm0nrs2sGGY",
+  "password": "a brand new passphrase 42",
+  "code": "123456"
+}
+```
+
+| Field      | Type   | Required                     | Rules                                     | Description                                                                              |
+| ---------- | ------ | ---------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `token`    | string | Yes                          | From the reset URL                        | The part after `/reset-password/`.                                                       |
+| `password` | string | Yes                          | 12–1024 characters                        | The new password. Same rules as when accepting an invitation.                            |
+| `code`     | string | When `mfaRequired` is `true` | 6 digits, an optional space in the middle | The current code from the user's authenticator app. Each code works once, as at sign-in. |
+
+### Response: 200 OK
+
+```json
+{ "status": "password_changed", "email": "dev@acme.test", "workspace": "acme" }
+```
+
+| Field       | Type   | Description                                    |
+| ----------- | ------ | ---------------------------------------------- |
+| `status`    | string | `password_changed`                             |
+| `email`     | string | The account, to prefill the login form.        |
+| `workspace` | string | The workspace slug, to prefill the login form. |
+
+### Errors
+
+| Status | `code`                     | When                                                                                  | `cause`                                                                                                            |
+| ------ | -------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| 400    | `bad_request`              | Password shorter than 12 characters, or the code isn't 6 digits                       | `The request was not valid (password: must be at least 12 characters).`                                            |
+| 400    | `mfa_code_required`        | The user has an authenticator app and `code` is missing                               | `A code from your authenticator app is needed to confirm it is you.`                                               |
+| 401    | `invalid_mfa_code`         | Wrong or already-used code. The link keeps working.                                   | `The code is not correct or has already been used.`                                                                |
+| 403    | `sso_required`             | As for [opening the link](#open-a-password-reset-link)                                | `Your workspace requires single sign-on, so you sign in through your identity provider and have no password here.` |
+| 404    | `password_reset_invalid`   | As for [opening the link](#open-a-password-reset-link)                                | `This password reset link is not valid. It has expired, has already been used, or was replaced by a newer link.`   |
+| 410    | `password_reset_cancelled` | The 5th wrong code on this link. The link is cancelled, so the code can't be guessed. | `A wrong code was entered 5 times, so this password reset link no longer works.`                                   |
+
+Wrong codes on a reset link don't count towards the sign-in lockout; the link has its own limit of 5.
 
 ## Find out whether an email uses SSO
 

@@ -53,6 +53,7 @@ Sign-in has to find a user before it knows their tenant. Narrow `SECURITY DEFINE
 | `auth_find_sso_connection_tenant(uuid)` | Tenant ID of an SSO connection                                    | `Database.findSsoConnectionTenantId` (SAML metadata)                    |
 | `auth_find_auth_flow_tenant(uuid)`      | Tenant ID of an SSO sign-in in progress                           | `Database.findAuthFlowTenantId` (SSO callbacks)                         |
 | `auth_find_invitation_tenant(text)`     | Tenant ID for an invitation token hash                            | `Database.findInvitationTenantId`                                       |
+| `auth_find_password_reset_tenant(text)` | Tenant ID for a password reset token hash                         | `Database.findPasswordResetTenantId`                                    |
 
 ### Tables
 
@@ -74,26 +75,29 @@ One row per customer workspace.
 
 One row per person per tenant. The same email can exist in several tenants, for example a consultant who works for two customers.
 
-| Column              | Type                   | Description                                                       |
-| ------------------- | ---------------------- | ----------------------------------------------------------------- |
-| `id`                | uuid (v7)              | Primary key                                                       |
-| `tenant_id`         | uuid                   | The tenant this user belongs to                                   |
-| `email`             | text                   | Stored lower-case. Unique within a tenant                         |
-| `name`              | text, nullable         | Display name; empty until the user finishes sign-up               |
-| `role`              | enum `role`            | `admin`, `release_manager`, `developer` or `viewer`               |
-| `status`            | enum `user_status`     | `invited` (not yet accepted), `active`, or `disabled`             |
-| `invited_by_id`     | uuid, nullable         | The admin who sent the latest invitation                          |
-| `invite_token_hash` | text, unique, nullable | SHA-256 of the invitation token. The token itself is never stored |
-| `invite_expires_at` | timestamptz, nullable  | When the invitation link stops working (7 days after sending)     |
-| `last_login_at`     | timestamptz, nullable  | Last successful sign-in                                           |
-| `password_hash`     | text, nullable         | scrypt hash for email sign-in; `null` for SSO-only users          |
-| `mfa_secret`        | text, nullable         | TOTP secret, AES-256-GCM encrypted by the API                     |
-| `mfa_enabled_at`    | timestamptz, nullable  | When authenticator enrolment was confirmed                        |
-| `mfa_last_step`     | bigint, nullable       | Last accepted TOTP time step (stops code reuse)                   |
-| `failed_logins`     | integer                | Failed password/code attempts since the last success              |
-| `locked_until`      | timestamptz, nullable  | Sign-in refused until then (after 10 failures)                    |
-| `created_at`        | timestamptz            | When the row was created                                          |
-| `updated_at`        | timestamptz            | Last change                                                       |
+| Column                      | Type                   | Description                                                                   |
+| --------------------------- | ---------------------- | ----------------------------------------------------------------------------- |
+| `id`                        | uuid (v7)              | Primary key                                                                   |
+| `tenant_id`                 | uuid                   | The tenant this user belongs to                                               |
+| `email`                     | text                   | Stored lower-case. Unique within a tenant                                     |
+| `name`                      | text, nullable         | Display name; empty until the user finishes sign-up                           |
+| `role`                      | enum `role`            | `admin`, `release_manager`, `developer` or `viewer`                           |
+| `status`                    | enum `user_status`     | `invited` (not yet accepted), `active`, or `disabled`                         |
+| `invited_by_id`             | uuid, nullable         | The admin who sent the latest invitation                                      |
+| `invite_token_hash`         | text, unique, nullable | SHA-256 of the invitation token. The token itself is never stored             |
+| `invite_expires_at`         | timestamptz, nullable  | When the invitation link stops working (7 days after sending)                 |
+| `last_login_at`             | timestamptz, nullable  | Last successful sign-in                                                       |
+| `password_hash`             | text, nullable         | scrypt hash for email sign-in; `null` for SSO-only users                      |
+| `mfa_secret`                | text, nullable         | TOTP secret, AES-256-GCM encrypted by the API                                 |
+| `mfa_enabled_at`            | timestamptz, nullable  | When authenticator enrolment was confirmed                                    |
+| `mfa_last_step`             | bigint, nullable       | Last accepted TOTP time step (stops code reuse)                               |
+| `failed_logins`             | integer                | Failed password/code attempts since the last success                          |
+| `locked_until`              | timestamptz, nullable  | Sign-in refused until then (after 10 failures)                                |
+| `password_reset_token_hash` | text, unique, nullable | SHA-256 of the current password reset token. The token itself is never stored |
+| `password_reset_expires_at` | timestamptz, nullable  | When the reset link stops working (1 hour after issuing)                      |
+| `password_reset_failures`   | integer                | Wrong MFA codes on the current reset link; the link is cancelled at 5         |
+| `created_at`                | timestamptz            | When the row was created                                                      |
+| `updated_at`                | timestamptz            | Last change                                                                   |
 
 **RLS:** rows of the current tenant only, for both reading and writing. A row can't be inserted into, or moved to, another tenant. **App role rights:** `SELECT`, `INSERT`, `UPDATE`. There is no `DELETE`: users are disabled, never removed, so audit history stays intact.
 
@@ -107,27 +111,29 @@ One row per person per tenant. The same email can exist in several tenants, for 
 
 ### Package API
 
-| Export                                                                | Description                                                       |
-| --------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `new Database({ url, transactionTimeoutMs? })`                        | Connects with the app role. Timeout defaults to 10,000 ms.        |
-| `db.withTenant(tenantId, fn)`                                         | Runs `fn(tx)` in a tenant-scoped transaction; returns its result. |
-| `db.findAuthUserById(id)`                                             | Cross-tenant lookup for sign-in. Returns `AuthUser` or `null`.    |
-| `db.findAuthUsersByEmail(email)`                                      | Cross-tenant lookup for sign-in. Returns `AuthUser[]`.            |
-| `db.findSessionByTokenHash(hash)` and the other `find…` lookups       | Cross-tenant lookups for sessions and SSO (table above).          |
-| `hashPassword(pw)` / `verifyPassword(pw, hash)`                       | scrypt password hashing, shared by the API and the seed script.   |
-| `db.ping()` / `db.close()`                                            | Health check / disconnect.                                        |
-| `TenantTx`, `User`, `Tenant`, `Session`, `SsoConnection`, `Prisma`, … | Types re-exported from the generated client.                      |
+| Export                                                                | Description                                                                                                                   |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `new Database({ url, transactionTimeoutMs? })`                        | Connects with the app role. Timeout defaults to 10,000 ms.                                                                    |
+| `db.withTenant(tenantId, fn)`                                         | Runs `fn(tx)` in a tenant-scoped transaction; returns its result.                                                             |
+| `db.findAuthUserById(id)`                                             | Cross-tenant lookup for sign-in. Returns `AuthUser` or `null`.                                                                |
+| `db.findAuthUsersByEmail(email)`                                      | Cross-tenant lookup for sign-in. Returns `AuthUser[]`.                                                                        |
+| `db.findSessionByTokenHash(hash)` and the other `find…` lookups       | Cross-tenant lookups for sessions and SSO (table above).                                                                      |
+| `hashPassword(pw)` / `verifyPassword(pw, hash)`                       | scrypt password hashing, shared by the API and the seed script.                                                               |
+| `issuePasswordReset(tx, { tenantId, where, actor, via, resetMfa? })`  | Issues a reset link and writes its audit event. Shared by the API and `sfdh-db reset-password`, so both apply the same rules. |
+| `db.ping()` / `db.close()`                                            | Health check / disconnect.                                                                                                    |
+| `TenantTx`, `User`, `Tenant`, `Session`, `SsoConnection`, `Prisma`, … | Types re-exported from the generated client.                                                                                  |
 
 ### `sfdh-db` command
 
 The api image includes this command, so staging runs it with the same code it deploys.
 
-| Command                   | Needs                                  | What it does                                                |
-| ------------------------- | -------------------------------------- | ----------------------------------------------------------- |
-| `sfdh-db migrate`         | `MIGRATE_DATABASE_URL`                 | `prisma migrate deploy`: applies pending migrations         |
-| `sfdh-db ensure-app-role` | `MIGRATE_DATABASE_URL`, `DATABASE_URL` | Creates or updates the login role and adds it to `sfdh_app` |
-| `sfdh-db seed`            | `MIGRATE_DATABASE_URL`                 | Demo tenants Acme and Globex, one user per role             |
-| `sfdh-db setup [--seed]`  | Both                                   | `migrate`, then `ensure-app-role`, then `seed` if asked     |
+| Command                                                    | Needs                                  | What it does                                                                                                                                                                                                                                                                              |
+| ---------------------------------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sfdh-db migrate`                                          | `MIGRATE_DATABASE_URL`                 | `prisma migrate deploy`: applies pending migrations                                                                                                                                                                                                                                       |
+| `sfdh-db ensure-app-role`                                  | `MIGRATE_DATABASE_URL`, `DATABASE_URL` | Creates or updates the login role and adds it to `sfdh_app`                                                                                                                                                                                                                               |
+| `sfdh-db seed`                                             | `MIGRATE_DATABASE_URL`                 | Demo tenants Acme and Globex, one user per role                                                                                                                                                                                                                                           |
+| `sfdh-db setup [--seed]`                                   | Both                                   | `migrate`, then `ensure-app-role`, then `seed` if asked                                                                                                                                                                                                                                   |
+| `sfdh-db reset-password <workspace> <email> [--reset-mfa]` | `DATABASE_URL`, `APP_URL`              | Prints a one-time password reset link for a user, for when the only admin is locked out; `--reset-mfa` also clears their authenticator app ([runbook](/operations/deployment-runbook#when-the-only-admin-forgets-their-password)). Locally: `pnpm db:reset-password acme admin@acme.test` |
 
 ## Setup
 

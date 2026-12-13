@@ -24,23 +24,38 @@ export const loginSchema = z.object({
 });
 export type LoginInput = z.infer<typeof loginSchema>;
 
-export const mfaVerifySchema = z.object({
-  code: z
-    .string({ error: 'is required' })
-    .trim()
-    .regex(/^\d{3}\s?\d{3}$/, 'must be the 6-digit code from your authenticator app'),
-});
+const totpCode = z
+  .string({ error: 'is required' })
+  .trim()
+  .regex(/^\d{3}\s?\d{3}$/, 'must be the 6-digit code from your authenticator app');
+
+/** A one-time token from an emailed or admin-shared link. */
+const linkToken = z.string({ error: 'is required' }).min(1, 'is required').max(200);
+
+/** The same rules wherever a user chooses a password (invitation, password reset). */
+const newPassword = z
+  .string({ error: 'is required' })
+  .min(12, 'must be at least 12 characters')
+  .max(1024, 'must be at most 1024 characters');
+
+export const mfaVerifySchema = z.object({ code: totpCode });
 
 export const acceptInvitationSchema = z.object({
-  token: z.string({ error: 'is required' }).min(1, 'is required').max(200),
+  token: linkToken,
   name: z.string().trim().min(1, 'must not be empty').max(200).optional(),
-  password: z
-    .string()
-    .min(12, 'must be at least 12 characters')
-    .max(1024, 'must be at most 1024 characters')
-    .optional(),
+  password: newPassword.optional(),
 });
 export type AcceptInvitationInput = z.infer<typeof acceptInvitationSchema>;
+
+export const passwordResetCheckSchema = z.object({ token: linkToken });
+
+export const passwordResetCompleteSchema = z.object({
+  token: linkToken,
+  password: newPassword,
+  /** Required when the user has set up an authenticator app. */
+  code: totpCode.optional(),
+});
+export type PasswordResetCompleteInput = z.infer<typeof passwordResetCompleteSchema>;
 
 export const discoverSchema = z.object({ email });
 

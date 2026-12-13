@@ -6,12 +6,19 @@
  *   sfdh-db seed             load demo tenants and users (local and staging only); demo users
  *                            get SEED_USER_PASSWORD as their password when it is set
  *   sfdh-db setup            all three of the above, in order (seed only with --seed)
+ *   sfdh-db reset-password <workspace> <email> [--reset-mfa]
+ *                            print a one-time password reset link for a user (runbook: the
+ *                            only admin of a workspace forgot their password); --reset-mfa also
+ *                            clears their authenticator app (lost phone)
  */
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensureAppRole } from './app-role.js';
+import { SYSTEM_ACTOR } from './audit.js';
+import { Database } from './index.js';
+import { issuePasswordReset, passwordResetPath } from './password-reset.js';
 import { seed } from './seed.js';
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -54,6 +61,54 @@ async function runSeed(): Promise<void> {
   );
 }
 
+/**
+ * Same rules and audit event as the admin endpoint, but run by an operator with database access,
+ * so a workspace whose only admin is locked out can recover. The audit event's actor is the
+ * system, with `via: runbook`.
+ */
+async function resetPassword(args: string[]) {
+  const resetMfa = args.includes('--reset-mfa');
+  const [workspace, email] = args.filter((a) => !a.startsWith('--'));
+  if (!workspace || !email) {
+    throw new Error('Usage: sfdh-db reset-password <workspace> <email> [--reset-mfa]');
+  }
+  const appUrl = requireEnv('APP_URL').replace(/\/+$/, '');
+  const db = new Database({ url: requireEnv('DATABASE_URL') });
+  try {
+    const tenantId = await db.findTenantIdBySlug(workspace.trim().toLowerCase());
+    if (!tenantId) throw new Error(`No workspace "${workspace}". Check the workspace slug.`);
+    const issued = await db.withTenant(tenantId, (tx) =>
+      issuePasswordReset(tx, {
+        tenantId,
+        where: { email: email.trim().toLowerCase() },
+        actor: SYSTEM_ACTOR,
+        via: 'runbook',
+        resetMfa,
+      }),
+    );
+    if (!issued.ok) {
+      const why = {
+        not_found: `No user ${email} in workspace "${workspace}".`,
+        not_active: `${email} is ${issued.user?.status ?? 'not active'}; only active users can reset a password.`,
+        sso_required: `"${workspace}" enforces SSO and ${email} is not an admin; they sign in through the identity provider.`,
+      }[issued.reason];
+      throw new Error(why);
+    }
+    console.log(
+      `Password reset link for ${issued.user.email} (valid until ${issued.expiresAt.toISOString()}):`,
+    );
+    console.log(`${appUrl}${passwordResetPath(issued.token)}`);
+    console.log(
+      issued.user.mfaEnabledAt
+        ? 'They also need a code from their authenticator app (lost phone: run again with --reset-mfa).'
+        : 'No authenticator code is needed; they set up an authenticator app at their next sign-in.',
+    );
+    console.log('Share the link with them only, over a trusted channel.');
+  } finally {
+    await db.close();
+  }
+}
+
 async function main(): Promise<void> {
   const [command, ...flags] = process.argv.slice(2);
   switch (command) {
@@ -63,13 +118,17 @@ async function main(): Promise<void> {
       return appRole();
     case 'seed':
       return runSeed();
+    case 'reset-password':
+      return resetPassword(flags);
     case 'setup':
       migrate();
       await appRole();
       if (flags.includes('--seed')) await runSeed();
       return;
     default:
-      console.error('Usage: sfdh-db <migrate|ensure-app-role|seed|setup [--seed]>');
+      console.error(
+        'Usage: sfdh-db <migrate|ensure-app-role|seed|setup [--seed]|reset-password <workspace> <email> [--reset-mfa]>',
+      );
       process.exitCode = 1;
   }
 }
