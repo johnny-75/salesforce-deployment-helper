@@ -40,7 +40,17 @@ Current references: `docs/sprint-1/users.md` and `docs/sprint-1/sso-connections.
 - `POST /api/v1/sso-connections/{id}/domains/{domain}/verify`, no body: `202 { domain, check: "queued" }`. Re-read the list every two seconds for up to one minute until `lastCheckedAt` changes; render the worker's domain warning cause and fix.
 - SSO by workspace: full-page navigation to `/api/v1/auth/sso/start?workspace=<slug>&returnTo=<safe-in-app-path>`; never fetch. Available from `/login` without a verified email domain and as a new-tab Test sign-in action on connections.
 
-Pages: `/users` (read-only without `users.manage`) and `/settings/sso` (admins only). SFDH-112 deactivate/reactivate/cancel controls are intentionally not included.
+Pages: `/users` (read-only without `users.manage`) and `/settings/sso` (admins only).
+
+## SFDH-112: user lifecycle
+
+Reference: `docs/sprint-1/users.md`. All three operations require `users.manage`, have no body, and use validated responses in `src/lib/users-api.ts`.
+
+- `POST /api/v1/users/{id}/deactivate`: 200 updated User with `status: "disabled"`. Ends sessions, blocks password/SSO/reset access and permanently cancels open reset links. Credentials, role and historical references are preserved. The API refuses self-deactivation and last-active-admin deactivation with a cause and fix.
+- `POST /api/v1/users/{id}/reactivate`: 200 updated User with `status: "active"`. Preserves credentials and role; does not restore sessions or cancelled reset links.
+- `DELETE /api/v1/users/{id}/invitation`: 204, validated with `z.void()`. Invited users only; removes the pending user, invalidates the link and permits a fresh invitation for the same email. Accepted users are never deleted.
+
+The Users page offers Deactivate for active users, Reactivate for disabled users, and Cancel invitation for invited users, each with confirmation. Disabled users have no reset/sign-out/MFA actions until reactivated. API refusals (including concurrent changes, self/last-admin safeguards and reinviting disabled users) retain the API's cause and next step. Successful changes refresh Users, session information and audit events; cancelled/deactivated links are cleared from page memory. The API owns authorization, status transitions, session revocation and audit before/after records.
 
 ## SFDH-110: operator console
 

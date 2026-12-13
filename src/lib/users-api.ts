@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { apiPatch, apiPost } from "./api-client";
+import { apiDelete, apiPatch, apiPost } from "./api-client";
 import { userSchema } from "./password-reset-api";
 
 export const roles = ["admin", "release_manager", "developer", "viewer"] as const;
@@ -38,3 +38,20 @@ export const signOutUser = (id: string) =>
   );
 export const resetUserMfa = (id: string) =>
   apiPost(`/api/v1/users/${encodeURIComponent(id)}/mfa/reset`, userSchema);
+
+export type UserLifecycleAction = "deactivate" | "reactivate" | "cancel-invitation";
+export function userLifecycleAction(
+  permissions: readonly string[],
+  status: WorkspaceUser["status"],
+): UserLifecycleAction | undefined {
+  if (!canManageUsers(permissions)) return undefined;
+  if (status === "active") return "deactivate";
+  if (status === "disabled") return "reactivate";
+  return "cancel-invitation";
+}
+export const deactivateUser = (id: string) =>
+  apiPost(`/api/v1/users/${encodeURIComponent(id)}/deactivate`, userSchema);
+export const reactivateUser = (id: string) =>
+  apiPost(`/api/v1/users/${encodeURIComponent(id)}/reactivate`, userSchema);
+export const cancelUserInvitation = (id: string) =>
+  apiDelete(`/api/v1/users/${encodeURIComponent(id)}/invitation`, z.void());
