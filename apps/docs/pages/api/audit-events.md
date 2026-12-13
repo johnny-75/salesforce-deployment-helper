@@ -180,6 +180,11 @@ x-sfdh-user-id: 01970000-0000-7000-8000-00000000a001
     { "action": "auth.account.locked", "label": "Account locked after failed sign-ins" },
     { "action": "auth.logout", "label": "Signed out" },
     { "action": "auth.mfa.enrolled", "label": "Set up two-factor authentication" },
+    { "action": "auth.mfa.recovery_code.used", "label": "Signed in with a recovery code" },
+    {
+      "action": "auth.mfa.recovery_codes.regenerated",
+      "label": "Generated new recovery codes"
+    },
     { "action": "auth.password_reset.completed", "label": "Reset their password" },
     { "action": "auth.password_reset.failed", "label": "Password reset failed" },
     { "action": "user.invited", "label": "Invited a user" },

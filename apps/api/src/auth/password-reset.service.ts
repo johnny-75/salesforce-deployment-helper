@@ -12,6 +12,7 @@ import { AUTH_CONFIG, type AuthConfig } from './auth.config.js';
 import type { PasswordResetCompleteInput } from './auth.schemas.js';
 import { hashPassword, SecretBox } from './crypto.js';
 import { mfaSecretContext, userActor } from './login.service.js';
+import { countRecoveryCodes, recoveryCodeHash } from './recovery-codes.js';
 import { type SessionContext, SessionService } from './session.service.js';
 import { verifyTotp } from './totp.js';
 
@@ -19,8 +20,10 @@ import { verifyTotp } from './totp.js';
 export interface PasswordResetLink {
   email: string;
   workspace: { name: string; slug: string };
-  /** Ask for a code from the authenticator app as well. */
+  /** Ask for a code from the authenticator app (or a recovery code) as well. */
   mfaRequired: boolean;
+  /** The user has unused recovery codes, so offer "Use a recovery code" instead. */
+  recoveryCodesAvailable: boolean;
   expiresAt: string;
 }
 
@@ -33,7 +36,12 @@ export interface PasswordResetDone {
 
 /** Why a reset link was refused, as stored in the audit event's metadata. */
 type ResetFailureReason =
-  'link_expired' | 'account_not_active' | 'sso_required' | 'invalid_mfa_code' | 'link_cancelled';
+  | 'link_expired'
+  | 'account_not_active'
+  | 'sso_required'
+  | 'invalid_mfa_code'
+  | 'invalid_recovery_code'
+  | 'link_cancelled';
 
 const linkInvalid = () =>
   new AppError(
@@ -55,7 +63,7 @@ type Loaded = { ok: true; user: User } | { ok: false; reason: ResetFailureReason
 
 /**
  * The user's side of a password reset: open an admin-issued link, choose a new password and
- * confirm with an authenticator code. Success clears the lockout and ends every session.
+ * confirm with an authenticator code or a recovery code. Success clears the lockout and ends every session.
  */
 @Injectable()
 export class PasswordResetService {
@@ -83,6 +91,8 @@ export class PasswordResetService {
         email: loaded.user.email,
         workspace: { name: tenant.name, slug: tenant.slug },
         mfaRequired: loaded.user.mfaEnabledAt !== null,
+        recoveryCodesAvailable:
+          loaded.user.mfaEnabledAt !== null && (await countRecoveryCodes(tx, loaded.user.id)) > 0,
         expiresAt: (loaded.user.passwordResetExpiresAt ?? new Date()).toISOString(),
       };
     });
@@ -104,13 +114,28 @@ export class PasswordResetService {
       const { user } = loaded;
 
       let step: number | null = null;
-      if (user.mfaEnabledAt) {
+      let recoveryCodesRemaining: number | null = null;
+      if (user.mfaEnabledAt && input.recoveryCode !== undefined) {
+        // Spent in this transaction: if the link turns out to be gone, the rollback keeps it.
+        const spent = await tx.mfaRecoveryCode.updateMany({
+          where: {
+            userId: user.id,
+            codeHash: recoveryCodeHash(user.id, input.recoveryCode),
+            usedAt: null,
+          },
+          data: { usedAt: new Date() },
+        });
+        if (spent.count !== 1) {
+          return { ok: false as const, reason: 'invalid_recovery_code' as const, user };
+        }
+        recoveryCodesRemaining = await countRecoveryCodes(tx, user.id);
+      } else if (user.mfaEnabledAt) {
         if (!input.code) {
           throw new AppError(
             400,
             'mfa_code_required',
-            'A code from your authenticator app is needed to confirm it is you.',
-            'Enter the current 6-digit code from your authenticator app. If you no longer have it, ask an admin to reset your MFA and send you a new link.',
+            'A code from your authenticator app, or one of your recovery codes, is needed to confirm it is you.',
+            'Enter the current 6-digit code from your authenticator app, or a recovery code you saved. If you have neither, ask an admin to reset your MFA and send you a new link.',
           );
         }
         if (!user.mfaSecret) throw linkInvalid();
@@ -147,12 +172,31 @@ export class PasswordResetService {
 
       const revokedSessions = await this.sessions.revokeAllForUser(tx, user.id);
       const wasLocked = user.lockedUntil !== null && user.lockedUntil.getTime() > Date.now();
+      const usedRecoveryCode = recoveryCodesRemaining !== null;
+      const target = { type: 'user', id: user.id, label: user.email };
+      if (usedRecoveryCode) {
+        await this.audit.record(tx, {
+          tenantId,
+          action: 'auth.mfa.recovery_code.used',
+          actor: userActor(user),
+          target,
+          metadata: { recoveryCodesRemaining, via: 'password_reset' },
+          request: context,
+        });
+      }
       await this.audit.record(tx, {
         tenantId,
         action: 'auth.password_reset.completed',
         actor: userActor(user),
-        target: { type: 'user', id: user.id, label: user.email },
-        metadata: { mfa: step !== null, revokedSessions, lockoutCleared: wasLocked },
+        target,
+        metadata: {
+          mfa: step !== null || usedRecoveryCode,
+          ...((step !== null || usedRecoveryCode) && {
+            mfaMethod: usedRecoveryCode ? 'recovery_code' : 'totp',
+          }),
+          revokedSessions,
+          lockoutCleared: wasLocked,
+        },
         request: context,
       });
       const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId } });
@@ -163,7 +207,9 @@ export class PasswordResetService {
     const { user } = outcome;
     if (!user) throw linkInvalid();
 
-    if (outcome.reason !== 'invalid_mfa_code') {
+    const wrongCode =
+      outcome.reason === 'invalid_mfa_code' || outcome.reason === 'invalid_recovery_code';
+    if (!wrongCode) {
       await this.failed(user, outcome.reason, context);
       throw outcome.reason === 'sso_required' ? ssoRequired() : linkInvalid();
     }
@@ -171,17 +217,21 @@ export class PasswordResetService {
     const counted = await this.countWrongCode(tenantId, user.id, hash);
     // The link was used or replaced while this request ran, so it no longer works either way.
     if (counted === 'gone') throw linkInvalid();
-    await this.failed(
-      user,
-      counted === 'cancelled' ? 'link_cancelled' : 'invalid_mfa_code',
-      context,
-    );
+    await this.failed(user, counted === 'cancelled' ? 'link_cancelled' : outcome.reason, context);
     if (counted === 'cancelled') {
       throw new AppError(
         410,
         'password_reset_cancelled',
         `A wrong code was entered ${MAX_PASSWORD_RESET_FAILURES} times, so this password reset link no longer works.`,
         'Ask an admin in your workspace for a new link. If you no longer have your authenticator app, ask them to reset your MFA too.',
+      );
+    }
+    if (outcome.reason === 'invalid_recovery_code') {
+      throw new AppError(
+        401,
+        'invalid_recovery_code',
+        'The recovery code is not correct or has already been used.',
+        'Check it against the codes you saved; each one works only once. If you have none left, ask an admin in your workspace to reset your MFA.',
       );
     }
     throw new AppError(

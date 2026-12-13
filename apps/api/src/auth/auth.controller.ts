@@ -19,6 +19,7 @@ import {
   mfaVerifySchema,
   passwordResetCheckSchema,
   passwordResetCompleteSchema,
+  regenerateRecoveryCodesSchema,
   safeReturnTo,
   ssoStartSchema,
 } from './auth.schemas.js';
@@ -71,7 +72,10 @@ export class AuthController {
     return this.withSession(reply, signIn);
   }
 
-  /** Email sign-in, step 2: the TOTP code. Also confirms enrolment the first time. */
+  /**
+   * Email sign-in, step 2: the TOTP code or a recovery code. Confirming enrolment the first time
+   * returns the user's recovery codes, once.
+   */
   @Post('mfa/verify')
   @HttpCode(200)
   @AllowMfaPending()
@@ -81,9 +85,24 @@ export class AuthController {
     @Req() request: AuthRequest,
     @Res({ passthrough: true }) reply: AuthReply,
   ): Promise<SignInResult> {
-    const { code } = parse(mfaVerifySchema, body);
-    const signIn = await this.login.verifyMfa(principal, code, requestContext(request));
+    const input = parse(mfaVerifySchema, body);
+    const signIn = await this.login.verifyMfa(principal, input, requestContext(request));
     return this.withSession(reply, signIn);
+  }
+
+  /** New recovery codes for the signed-in user (password + TOTP); earlier codes stop working. */
+  @Post('mfa/recovery-codes')
+  @HttpCode(201)
+  regenerateRecoveryCodes(
+    @CurrentPrincipal() principal: Principal,
+    @Body() body: unknown,
+    @Req() request: AuthRequest,
+  ): Promise<{ recoveryCodes: string[] }> {
+    return this.login.regenerateRecoveryCodes(
+      principal,
+      parse(regenerateRecoveryCodesSchema, body),
+      requestContext(request),
+    );
   }
 
   /** Ends the current session. Safe to call when already signed out. */

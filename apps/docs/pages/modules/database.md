@@ -103,7 +103,7 @@ One row per person per tenant. The same email can exist in several tenants, for 
 
 #### Sign-in tables
 
-`sso_connections`, `sso_domains`, `sessions` and `auth_flows` hold SSO settings, sessions and SSO sign-ins in progress. All have `tenant_id` and a `tenant_isolation` policy. The app role can't delete sessions (they are revoked) or update a session's token. See [Sign-in, MFA and SSO](/modules/sign-in#data).
+`sso_connections`, `sso_domains`, `sessions` and `auth_flows` hold SSO settings, sessions and SSO sign-ins in progress. All have `tenant_id` and a `tenant_isolation` policy. The app role can't delete sessions (they are revoked) or update a session's token. `mfa_recovery_codes` holds the hashes of each user's MFA recovery codes; the app role can only set `used_at` on a row, or delete a user's set when it is replaced. See [Sign-in, MFA and SSO](/modules/sign-in#data).
 
 #### Audit tables
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { normaliseRecoveryCode } from './recovery-codes.js';
 
 const email = z
   .string({ error: 'is required' })
@@ -38,7 +39,36 @@ const newPassword = z
   .min(12, 'must be at least 12 characters')
   .max(1024, 'must be at most 1024 characters');
 
-export const mfaVerifySchema = z.object({ code: totpCode });
+/** Accepted with or without the dash, in any case; parsed to the stored form. */
+const recoveryCode = z
+  .string({ error: 'is required' })
+  .max(40, 'must be a recovery code like abcde-fghjk')
+  .transform((value, ctx) => {
+    const normalised = normaliseRecoveryCode(value);
+    if (normalised === null) {
+      ctx.addIssue({ code: 'custom', message: 'must be a recovery code like abcde-fghjk' });
+      return z.NEVER;
+    }
+    return normalised;
+  });
+
+/** The second sign-in step: the authenticator code, or one of the user's recovery codes. */
+export const mfaVerifySchema = z
+  .object({ code: totpCode.optional(), recoveryCode: recoveryCode.optional() })
+  .refine(
+    (v) => (v.code === undefined) !== (v.recoveryCode === undefined),
+    'give either code (from your authenticator app) or recoveryCode, not both',
+  );
+export type MfaVerifyInput = z.infer<typeof mfaVerifySchema>;
+
+export const regenerateRecoveryCodesSchema = z.object({
+  password: z
+    .string({ error: 'is required' })
+    .min(1, 'is required')
+    .max(1024, 'must be at most 1024 characters'),
+  code: totpCode,
+});
+export type RegenerateRecoveryCodesInput = z.infer<typeof regenerateRecoveryCodesSchema>;
 
 export const acceptInvitationSchema = z.object({
   token: linkToken,
@@ -49,12 +79,18 @@ export type AcceptInvitationInput = z.infer<typeof acceptInvitationSchema>;
 
 export const passwordResetCheckSchema = z.object({ token: linkToken });
 
-export const passwordResetCompleteSchema = z.object({
-  token: linkToken,
-  password: newPassword,
-  /** Required when the user has set up an authenticator app. */
-  code: totpCode.optional(),
-});
+export const passwordResetCompleteSchema = z
+  .object({
+    token: linkToken,
+    password: newPassword,
+    /** When the user has set up an authenticator app, this or `recoveryCode` is required. */
+    code: totpCode.optional(),
+    recoveryCode: recoveryCode.optional(),
+  })
+  .refine(
+    (v) => v.code === undefined || v.recoveryCode === undefined,
+    'give either code (from your authenticator app) or recoveryCode, not both',
+  );
 export type PasswordResetCompleteInput = z.infer<typeof passwordResetCompleteSchema>;
 
 export const discoverSchema = z.object({ email });
