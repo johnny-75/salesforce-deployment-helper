@@ -29,13 +29,14 @@ A workspace admin can **enforce** SSO on a connection. Password sign-in is then 
 
 Protections:
 
-| Threat                         | Defence                                                                                                        |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| Password guessing              | Account locks for 15 minutes after 10 failed password or code attempts in a row.                               |
-| Finding out which emails exist | A wrong password and an unknown email get the same error and take the same time (a dummy hash is checked).     |
-| Code reuse                     | Each TOTP time step is accepted once (`users.mfa_last_step`, claimed with a conditional update).               |
-| Password storage               | scrypt (N=2^15, r=8, p=3; OWASP profile), random salt; parameters stored with each hash so they can be raised. |
-| TOTP secret theft from the DB  | Secrets are AES-256-GCM encrypted with `AUTH_ENCRYPTION_KEY`, bound to the user ID.                            |
+| Threat                         | Defence                                                                                                                                                       |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Password guessing              | Account locks for 15 minutes after 10 failed password or code attempts in a row.                                                                              |
+| Finding out which emails exist | A wrong password and an unknown email get the same error and take the same time (a dummy hash is checked).                                                    |
+| Code reuse                     | Each TOTP time step is accepted once (`users.mfa_last_step`, claimed with a conditional update).                                                              |
+| Password storage               | scrypt (N=2^15, r=8, p=3; OWASP profile), random salt; parameters stored with each hash so they can be raised.                                                |
+| TOTP secret theft from the DB  | Secrets are AES-256-GCM encrypted with `AUTH_ENCRYPTION_KEY`, bound to the user ID.                                                                           |
+| Forgotten password             | An admin issues a [password reset link](/modules/users#password-reset) (1 hour, single use, hash stored). Using it needs the MFA code and ends every session. |
 
 ### Single sign-on
 
@@ -86,13 +87,13 @@ The global guard runs these in order:
 
 ### Data
 
-| Table             | Purpose                                                                                                       |
-| ----------------- | ------------------------------------------------------------------------------------------------------------- |
-| `users` (columns) | `password_hash`, `mfa_secret` (encrypted), `mfa_enabled_at`, `mfa_last_step`, `failed_logins`, `locked_until` |
-| `sso_connections` | One per IdP per workspace. OIDC client secret encrypted.                                                      |
-| `sso_domains`     | Email domain → connection. The domain is the primary key, so a domain has one owner.                          |
-| `sessions`        | One per signed-in browser.                                                                                    |
-| `auth_flows`      | SSO sign-ins in progress (10 minutes, single use).                                                            |
+| Table             | Purpose                                                                                                                                                                                            |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `users` (columns) | `password_hash`, `mfa_secret` (encrypted), `mfa_enabled_at`, `mfa_last_step`, `failed_logins`, `locked_until`, `password_reset_token_hash`, `password_reset_expires_at`, `password_reset_failures` |
+| `sso_connections` | One per IdP per workspace. OIDC client secret encrypted.                                                                                                                                           |
+| `sso_domains`     | Email domain → connection. The domain is the primary key, so a domain has one owner.                                                                                                               |
+| `sessions`        | One per signed-in browser.                                                                                                                                                                         |
+| `auth_flows`      | SSO sign-ins in progress (10 minutes, single use).                                                                                                                                                 |
 
 All have `tenant_id` and row-level security. See [Database and tenancy](/modules/database#cross-tenant-lookups-for-sign-in) for the cross-tenant lookup functions.
 
@@ -155,29 +156,30 @@ For the web app team. All calls go to the API base URL (`/api` on staging; same 
   4. On `mfa_setup_required`: render `otpauthUrl` as a QR code and show `secret` for manual entry. On `mfa_required`: ask for the code. Then call `POST /v1/auth/mfa/verify`.
   5. If the page loads with `?error=…&cause=…&fix=…`, show `cause` and `fix` (an SSO problem).
 - **Invitation page** (`/invite/<token>`): call [`POST /v1/auth/invitations/accept`](/api/auth#accept-an-invitation) with the token, the name and a password (at least 12 characters). Continue with MFA enrolment as above. If the workspace uses SSO, the password is optional: on `status: "accepted"`, navigate to `ssoStartUrl`.
+- **Password reset page** (`/reset-password/<token>`): call [`POST /v1/auth/password-reset/check`](/api/auth#open-a-password-reset-link) with the token. Show `email` and the workspace name, a new-password field (at least 12 characters) and, if `mfaRequired`, a 6-digit code field. Submit to [`POST /v1/auth/password-reset/complete`](/api/auth#set-a-new-password-from-a-reset-link), then go to the login page with `email` and `workspace` filled in. On an error, show `cause` and `fix`.
 - **Any `401`** from another endpoint means the session ended (idle, signed out by an admin, or never signed in): send the user to the login page and show `error.cause`. `401 mfa_required` means "go to the code step".
 - **Sign out:** `POST /v1/auth/logout`.
-- **Admin screens:** SSO settings with the [SSO connections endpoints](/api/sso-connections); "Sign out everywhere" and "Reset MFA" buttons on the users list with [`POST /v1/users/{id}/sign-out`](/api/users#sign-a-user-out-everywhere) and [`POST /v1/users/{id}/mfa/reset`](/api/users#reset-a-user-s-mfa).
+- **Admin screens:** SSO settings with the [SSO connections endpoints](/api/sso-connections); "Sign out everywhere" and "Reset MFA" buttons on the users list with [`POST /v1/users/{id}/sign-out`](/api/users#sign-a-user-out-everywhere) and [`POST /v1/users/{id}/mfa/reset`](/api/users#reset-a-user-s-mfa); "Reset password" with [`POST /v1/users/{id}/password-reset`](/api/users#issue-a-password-reset-link), showing `resetUrl` once with a copy button and `expiresAt`.
 
 ## API
 
 - [Sign-in endpoints](/api/auth): login, MFA, logout, invitations, SSO.
 - [SSO connections](/api/sso-connections): admin settings.
-- [Users endpoints](/api/users): forced sign-out and MFA reset.
+- [Users endpoints](/api/users): forced sign-out, MFA reset and password reset links.
 
 ## Testing
 
 - `apps/api/src/auth/primitives.test.ts`: TOTP against the RFC 6238 test vectors, replay and drift window, AES-GCM tamper and context checks, password hashing, cookie format, `returnTo` sanitising, config validation.
 - `apps/api/src/auth/auth.test.ts` (needs the database): email sign-in and enrolment, the MFA-step restriction, wrong codes and replays, lockout, 12-hour idle timeout, activity keeping a session alive, forced sign-out (and RBAC on it), logout, MFA reset, the origin check, invitations, SSO connection admin (secret never returned, domain conflicts across workspaces, enforcement), end-to-end OIDC against a fake IdP with signed ID tokens and PKCE, and end-to-end SAML with signed assertions (tampered, wrong request and other-browser cases refused).
+- `apps/api/src/auth/password-reset.test.ts` (needs the database): password reset end to end; see [Users](/modules/users#testing).
 - `packages/db/src/rls.test.ts`: the new tables are covered by the "RLS on every table with `tenant_id`" check.
 
 ## Limitations and next steps
 
 - **Audit events.** Sign-ins, failed sign-ins, lockouts, sign-outs, MFA enrolment and resets, forced sign-outs and SSO connection changes are written to the [audit log](/modules/audit-log#what-is-recorded). A failed sign-in for an email that is in no workspace isn't, because there's no workspace to record it in.
-- **No password reset yet.** A forgotten password can't be reset; SSO users aren't affected. A lost phone is handled: an admin resets MFA. Planned in two steps:
-  - _Admin-issued reset link_ (Sprint 1): an admin creates a one-time link (valid 1 hour) and passes it on. The user sets a new password, confirms with an MFA code, and is signed out everywhere.
-  - _Self-service reset email_ (Sprint 6, after deploy notifications add email sending): a "Forgot password?" link on the sign-in page emails the user a reset link. The response is the same whether or not the email has an account.
-- **No MFA recovery codes yet.** Planned for Sprint 1: 10 single-use codes shown once at MFA setup, usable instead of the authenticator code, regenerated on demand and deleted by an admin MFA reset.
+- **Password reset needs an admin.** An admin issues the [reset link](/modules/users#password-reset) and passes it on. Planned for Sprint 6, after deploy notifications add email sending: a "Forgot password?" link on the sign-in page emails the user a reset link. The response will be the same whether or not the email has an account.
+- **The web app has no reset page yet.** The `/reset-password/<token>` page is built in the web app with the other sign-in screens (see [Web app integration](#web-app-integration)).
+- **No MFA recovery codes yet.** Planned for Sprint 1: 10 single-use codes shown once at MFA setup, usable instead of the authenticator code (also when setting a new password from a reset link), regenerated on demand and deleted by an admin MFA reset.
 - **Domain ownership isn't verified** (no DNS check). The first workspace to claim a domain owns it; signing in by workspace slug always works. Planned for Sprint 2: a new domain stays pending until the admin publishes a DNS TXT record; only verified domains route users to SSO or count for SSO enforcement, and the first workspace to verify a domain gets it.
 - **The IdP user is matched by email,** not by the IdP's stable subject ID. Renamed emails need the user's email changed here too.
 - **No SAML single logout** and no encrypted assertions.

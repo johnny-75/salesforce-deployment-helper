@@ -1,6 +1,6 @@
 # Users
 
-Admins invite people by email and change their roles. Everyone in a workspace can see who else is in it.
+Admins invite people by email, change their roles and help them back in when they forget their password. Everyone in a workspace can see who else is in it.
 
 **Feature area:** Tenancy and access · **Code:** `apps/api/src/users`
 
@@ -37,6 +37,29 @@ Accepting: the `/invite/<token>` page calls [`POST /v1/auth/invitations/accept`]
 
 Admins can [sign a user out everywhere](/api/users#sign-a-user-out-everywhere) and [reset a user's MFA](/api/users#reset-a-user-s-mfa) (lost phone). See [Sign-in, MFA and SSO](/modules/sign-in).
 
+### Password reset
+
+For a user who signs in with email and password and has forgotten it.
+
+1. An admin calls [`POST /v1/users/{id}/password-reset`](/api/users#issue-a-password-reset-link). The API creates a random 32-byte token, stores only its SHA-256 hash with an expiry 1 hour out, and returns the link `<APP_URL>/reset-password/<token>` once.
+2. The admin passes the link on, as with invitations. Issuing another link for the same user cancels the earlier one.
+3. The user opens the link. The page [checks it](/api/auth#open-a-password-reset-link), then [sets the new password](/api/auth#set-a-new-password-from-a-reset-link) (12–1,024 characters) with a code from the user's authenticator app, if they have one.
+4. The password changes, the lockout clears, and every session of the user ends. The user signs in again with the new password and their MFA code.
+
+Rules:
+
+| Situation                                            | What happens                                                                                                                     |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Link used, expired (1 hour) or replaced              | Refused: `404 password_reset_invalid`, "Ask an admin in your workspace for a new link."                                          |
+| 5 wrong MFA codes on one link                        | The link is cancelled (`410 password_reset_cancelled`), so the 6-digit code can't be guessed                                     |
+| Workspace enforces SSO                               | Only admins get a link (they keep a password as a way in if the IdP is down). Others sign in through the IdP.                    |
+| User has no authenticator app (or an admin reset it) | No code is asked for; the user sets one up at their next sign-in                                                                 |
+| User lost both password and phone                    | Admin resets MFA first, then issues the link                                                                                     |
+| User is `invited` or `disabled`                      | Refused (`409`): send a new invitation, or re-enable the account first                                                           |
+| The workspace's only admin is locked out             | An operator runs `sfdh-db reset-password` ([runbook](/operations/deployment-runbook#when-the-only-admin-forgets-their-password)) |
+
+Issuing, completing and failed attempts are all written to the [audit log](/modules/audit-log#what-is-recorded). The token never is.
+
 ::: warning Not built yet
 
 - **Sending emails.** The admin copies the link from the response and sends it themselves.
@@ -51,17 +74,19 @@ Admins can [sign a user out everywhere](/api/users#sign-a-user-out-everywhere) a
 
 ## API
 
-| Method and path                                           | Permission     | Description                                 |
-| --------------------------------------------------------- | -------------- | ------------------------------------------- |
-| [`GET /v1/me`](/api/me)                                   | signed in      | The caller, their workspace and permissions |
-| [`GET /v1/users`](/api/users#list-users)                  | `users.view`   | Everyone in the workspace                   |
-| [`POST /v1/users/invitations`](/api/users#invite-a-user)  | `users.manage` | Invite by email                             |
-| [`PATCH /v1/users/{id}`](/api/users#change-a-user-s-role) | `users.manage` | Change a role                               |
+| Method and path                                                                | Permission     | Description                                 |
+| ------------------------------------------------------------------------------ | -------------- | ------------------------------------------- |
+| [`GET /v1/me`](/api/me)                                                        | signed in      | The caller, their workspace and permissions |
+| [`GET /v1/users`](/api/users#list-users)                                       | `users.view`   | Everyone in the workspace                   |
+| [`POST /v1/users/invitations`](/api/users#invite-a-user)                       | `users.manage` | Invite by email                             |
+| [`PATCH /v1/users/{id}`](/api/users#change-a-user-s-role)                      | `users.manage` | Change a role                               |
+| [`POST /v1/users/{id}/password-reset`](/api/users#issue-a-password-reset-link) | `users.manage` | Issue a one-time password reset link        |
 
 ## Setup
 
-No set-up beyond the database. For working invitation links, set `APP_URL` to the web app's base URL. Staging sets it to `https://<SITE_DOMAIN>` automatically.
+No set-up beyond the database. For working invitation and password reset links, set `APP_URL` to the web app's base URL. Staging sets it to `https://<SITE_DOMAIN>` automatically.
 
 ## Testing
 
-`apps/api/src/tenant-isolation.test.ts` covers inviting, re-inviting, inviting an existing member, invalid input, role changes, and the last-admin rule.
+- `apps/api/src/tenant-isolation.test.ts` covers inviting, re-inviting, inviting an existing member, invalid input, role changes, and the last-admin rule.
+- `apps/api/src/auth/password-reset.test.ts` (needs the database) covers password reset: the 1-hour link and stored hash, admin-only issuing, invited users and other workspaces, used, replaced and expired links, the MFA code (missing, wrong, 5 wrong cancels the link), users without MFA, clearing the lockout, ending sessions, SSO enforcement (also after the link was issued), the runbook path, and the audit events.

@@ -74,27 +74,30 @@ GET /health
 
 ## Endpoints
 
-| Method and path                                                                   | Permission                |
-| --------------------------------------------------------------------------------- | ------------------------- |
-| [`POST /v1/auth/login`](/api/auth#sign-in-with-email-and-password)                | public                    |
-| [`POST /v1/auth/mfa/verify`](/api/auth#verify-the-mfa-code)                       | session from login        |
-| [`POST /v1/auth/logout`](/api/auth#sign-out)                                      | public                    |
-| [`POST /v1/auth/invitations/accept`](/api/auth#accept-an-invitation)              | public (invitation token) |
-| [`POST /v1/auth/sso/discover`](/api/auth#find-out-whether-an-email-uses-sso)      | public                    |
-| [`GET /v1/auth/sso/start`](/api/auth#start-sso-sign-in)                           | public (browser)          |
-| [`GET /v1/auth/sso/oidc/callback`](/api/auth#sso-callbacks)                       | public (IdP)              |
-| [`POST /v1/auth/sso/saml/{id}/acs`](/api/auth#sso-callbacks)                      | public (IdP)              |
-| [`GET /v1/auth/sso/saml/{id}/metadata`](/api/auth#saml-service-provider-metadata) | public                    |
-| [`GET /v1/me`](/api/me)                                                           | signed in                 |
-| [`GET /v1/users`](/api/users#list-users)                                          | `users.view`              |
-| [`POST /v1/users/invitations`](/api/users#invite-a-user)                          | `users.manage`            |
-| [`PATCH /v1/users/{id}`](/api/users#change-a-user-s-role)                         | `users.manage`            |
-| [`POST /v1/users/{id}/sign-out`](/api/users#sign-a-user-out-everywhere)           | `users.manage`            |
-| [`POST /v1/users/{id}/mfa/reset`](/api/users#reset-a-user-s-mfa)                  | `users.manage`            |
-| [`GET /v1/sso-connections`](/api/sso-connections#list-connections)                | `users.manage`            |
-| [`POST /v1/sso-connections`](/api/sso-connections#create-a-connection)            | `users.manage`            |
-| [`PATCH /v1/sso-connections/{id}`](/api/sso-connections#change-a-connection)      | `users.manage`            |
-| [`DELETE /v1/sso-connections/{id}`](/api/sso-connections#remove-a-connection)     | `users.manage`            |
-| [`GET /v1/audit-events`](/api/audit-events#list-events)                           | `audit.view`              |
-| [`GET /v1/audit-events/actions`](/api/audit-events#list-actions)                  | `audit.view`              |
-| [`GET /v1/audit-events/export`](/api/audit-events#export-events)                  | `audit.view`              |
+| Method and path                                                                           | Permission                |
+| ----------------------------------------------------------------------------------------- | ------------------------- |
+| [`POST /v1/auth/login`](/api/auth#sign-in-with-email-and-password)                        | public                    |
+| [`POST /v1/auth/mfa/verify`](/api/auth#verify-the-mfa-code)                               | session from login        |
+| [`POST /v1/auth/logout`](/api/auth#sign-out)                                              | public                    |
+| [`POST /v1/auth/invitations/accept`](/api/auth#accept-an-invitation)                      | public (invitation token) |
+| [`POST /v1/auth/password-reset/check`](/api/auth#open-a-password-reset-link)              | public (reset token)      |
+| [`POST /v1/auth/password-reset/complete`](/api/auth#set-a-new-password-from-a-reset-link) | public (reset token)      |
+| [`POST /v1/auth/sso/discover`](/api/auth#find-out-whether-an-email-uses-sso)              | public                    |
+| [`GET /v1/auth/sso/start`](/api/auth#start-sso-sign-in)                                   | public (browser)          |
+| [`GET /v1/auth/sso/oidc/callback`](/api/auth#sso-callbacks)                               | public (IdP)              |
+| [`POST /v1/auth/sso/saml/{id}/acs`](/api/auth#sso-callbacks)                              | public (IdP)              |
+| [`GET /v1/auth/sso/saml/{id}/metadata`](/api/auth#saml-service-provider-metadata)         | public                    |
+| [`GET /v1/me`](/api/me)                                                                   | signed in                 |
+| [`GET /v1/users`](/api/users#list-users)                                                  | `users.view`              |
+| [`POST /v1/users/invitations`](/api/users#invite-a-user)                                  | `users.manage`            |
+| [`PATCH /v1/users/{id}`](/api/users#change-a-user-s-role)                                 | `users.manage`            |
+| [`POST /v1/users/{id}/sign-out`](/api/users#sign-a-user-out-everywhere)                   | `users.manage`            |
+| [`POST /v1/users/{id}/mfa/reset`](/api/users#reset-a-user-s-mfa)                          | `users.manage`            |
+| [`POST /v1/users/{id}/password-reset`](/api/users#issue-a-password-reset-link)            | `users.manage`            |
+| [`GET /v1/sso-connections`](/api/sso-connections#list-connections)                        | `users.manage`            |
+| [`POST /v1/sso-connections`](/api/sso-connections#create-a-connection)                    | `users.manage`            |
+| [`PATCH /v1/sso-connections/{id}`](/api/sso-connections#change-a-connection)              | `users.manage`            |
+| [`DELETE /v1/sso-connections/{id}`](/api/sso-connections#remove-a-connection)             | `users.manage`            |
+| [`GET /v1/audit-events`](/api/audit-events#list-events)                                   | `audit.view`              |
+| [`GET /v1/audit-events/actions`](/api/audit-events#list-actions)                          | `audit.view`              |
+| [`GET /v1/audit-events/export`](/api/audit-events#export-events)                          | `audit.view`              |

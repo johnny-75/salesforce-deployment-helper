@@ -17,6 +17,8 @@ import {
   discoverSchema,
   loginSchema,
   mfaVerifySchema,
+  passwordResetCheckSchema,
+  passwordResetCompleteSchema,
   safeReturnTo,
   ssoStartSchema,
 } from './auth.schemas.js';
@@ -28,6 +30,11 @@ import {
   type SignIn,
   type SignInResult,
 } from './login.service.js';
+import {
+  type PasswordResetDone,
+  type PasswordResetLink,
+  PasswordResetService,
+} from './password-reset.service.js';
 import { type AuthReply, type AuthRequest, type Principal, requestContext } from './principal.js';
 import { SessionService } from './session.service.js';
 import { type SsoComplete, type SsoDiscovery, SsoError, SsoService } from './sso.service.js';
@@ -48,6 +55,7 @@ export class AuthController {
     @Inject(LoginService) private readonly login: LoginService,
     @Inject(SsoService) private readonly sso: SsoService,
     @Inject(SessionService) private readonly sessions: SessionService,
+    @Inject(PasswordResetService) private readonly passwordReset: PasswordResetService,
   ) {}
 
   /** Email sign-in, step 1. Always followed by POST /auth/mfa/verify. */
@@ -105,6 +113,28 @@ export class AuthController {
       requestContext(request),
     );
     return this.withSession(reply, signIn);
+  }
+
+  /** Opens a password reset link: who it is for, and whether an MFA code is needed. */
+  @Post('password-reset/check')
+  @HttpCode(200)
+  @Public()
+  checkPasswordReset(@Body() body: unknown): Promise<PasswordResetLink> {
+    return this.passwordReset.check(parse(passwordResetCheckSchema, body).token);
+  }
+
+  /** Sets a new password from a reset link. Ends every session; the user then signs in again. */
+  @Post('password-reset/complete')
+  @HttpCode(200)
+  @Public()
+  completePasswordReset(
+    @Body() body: unknown,
+    @Req() request: AuthRequest,
+  ): Promise<PasswordResetDone> {
+    return this.passwordReset.complete(
+      parse(passwordResetCompleteSchema, body),
+      requestContext(request),
+    );
   }
 
   /** Tells the login page whether this email's domain signs in through SSO. */

@@ -22,6 +22,7 @@
     "db:migrate": "tsx --env-file-if-exists=../../.env src/cli.ts migrate",
     "db:setup": "tsx --env-file-if-exists=../../.env src/cli.ts setup --seed",
     "db:seed": "tsx --env-file-if-exists=../../.env src/cli.ts seed",
+    "db:reset-password": "tsx --env-file-if-exists=../../.env src/cli.ts reset-password",
     "db:migrate:dev": "prisma migrate dev"
   },
   "dependencies": {

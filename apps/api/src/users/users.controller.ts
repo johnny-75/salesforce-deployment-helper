@@ -3,7 +3,13 @@ import { CurrentPrincipal, RequirePermission } from '../auth/decorators.js';
 import type { Principal } from '../auth/principal.js';
 import { parse } from '../errors/validation.js';
 import { inviteUserSchema, updateUserSchema, userIdSchema } from './users.schemas.js';
-import { type InvitationDto, type MeDto, type UserDto, UsersService } from './users.service.js';
+import {
+  type InvitationDto,
+  type MeDto,
+  type PasswordResetDto,
+  type UserDto,
+  UsersService,
+} from './users.service.js';
 
 @Controller('me')
 export class MeController {
@@ -60,5 +66,16 @@ export class UsersController {
   @RequirePermission('users.manage')
   resetMfa(@CurrentPrincipal() principal: Principal, @Param('id') id: string): Promise<UserDto> {
     return this.users.resetMfa(principal, parse(userIdSchema, id));
+  }
+
+  /** Issues a one-time password reset link (1 hour) for the admin to pass on. */
+  @Post(':id/password-reset')
+  @HttpCode(201)
+  @RequirePermission('users.manage')
+  requestPasswordReset(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id') id: string,
+  ): Promise<PasswordResetDto> {
+    return this.users.requestPasswordReset(principal, parse(userIdSchema, id));
   }
 }

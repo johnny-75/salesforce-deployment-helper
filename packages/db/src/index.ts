@@ -5,6 +5,14 @@ import { Prisma, PrismaClient } from './generated/prisma/client.js';
 export { Prisma };
 export { hashPassword, verifyPassword } from './password.js';
 export {
+  issuePasswordReset,
+  type IssuePasswordResetResult,
+  MAX_PASSWORD_RESET_FAILURES,
+  PASSWORD_RESET_TTL_MS,
+  passwordResetPath,
+  passwordResetTokenHash,
+} from './password-reset.js';
+export {
   auditDiff,
   type AuditActor,
   type AuditEventInput,
@@ -159,6 +167,13 @@ export class Database {
   async findInvitationTenantId(tokenHash: string): Promise<string | null> {
     const rows = await this.#client.$queryRaw<TenantIdRow[]>`
       SELECT tenant_id FROM auth_find_invitation_tenant(${tokenHash})`;
+    return rows[0]?.tenant_id ?? null;
+  }
+
+  /** Cross-tenant lookup used only by password reset: the tenant of a reset link. */
+  async findPasswordResetTenantId(tokenHash: string): Promise<string | null> {
+    const rows = await this.#client.$queryRaw<TenantIdRow[]>`
+      SELECT tenant_id FROM auth_find_password_reset_tenant(${tokenHash})`;
     return rows[0]?.tenant_id ?? null;
   }
 

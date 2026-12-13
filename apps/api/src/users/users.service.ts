@@ -1,6 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import { Database, type TenantTx, type User } from '@sfdh/db';
+import {
+  Database,
+  issuePasswordReset,
+  passwordResetPath,
+  type TenantTx,
+  type User,
+} from '@sfdh/db';
 import { ROLE_PERMISSIONS, type Permission, type Role } from '@sfdh/types';
 import type { Principal } from '../auth/principal.js';
 import { SessionService } from '../auth/session.service.js';
@@ -38,6 +44,19 @@ export interface InvitationDto {
   /** Shown once to the inviting admin; only its hash is stored. */
   inviteUrl: string;
   expiresAt: string;
+}
+
+export interface PasswordResetDto {
+  user: UserDto;
+  /** Shown once to the admin, who passes it on; only its hash is stored. */
+  resetUrl: string;
+  expiresAt: string;
+  /** The user must also enter a code from their authenticator app to use the link. */
+  mfaRequired: boolean;
+}
+
+function appUrl(): string {
+  return (process.env.APP_URL ?? '').replace(/\/+$/, '');
 }
 
 export function toUserDto(user: User): UserDto {
@@ -124,10 +143,9 @@ export class UsersService {
       return invited;
     });
 
-    const appUrl = (process.env.APP_URL ?? '').replace(/\/+$/, '');
     return {
       user: toUserDto(user),
-      inviteUrl: `${appUrl}/invite/${token}`,
+      inviteUrl: `${appUrl()}/invite/${token}`,
       expiresAt: inviteExpiresAt.toISOString(),
     };
   }
@@ -201,6 +219,42 @@ export class UsersService {
       });
       return toUserDto(user);
     });
+  }
+
+  /**
+   * Issues a one-time link (valid for 1 hour) that lets the user choose a new password. The
+   * admin passes it on, as with invitations. A newer link replaces any earlier one.
+   */
+  async requestPasswordReset(principal: Principal, userId: string): Promise<PasswordResetDto> {
+    const issued = await this.db.withTenant(principal.tenantId, (tx) =>
+      issuePasswordReset(tx, { ...originOf(principal), where: { id: userId }, via: 'api' }),
+    );
+    if (!issued.ok) {
+      switch (issued.reason) {
+        case 'not_found':
+          throw AppError.notFound('The user');
+        case 'not_active':
+          throw AppError.conflict(
+            `${issued.user?.email ?? 'This user'} is ${issued.user?.status ?? 'not active'}, so their password cannot be reset.`,
+            issued.user?.status === 'invited'
+              ? 'Send them a new invitation instead; they choose a password when they accept it.'
+              : 'Re-enable their account first, then reset the password.',
+          );
+        case 'sso_required':
+          throw new AppError(
+            403,
+            'sso_required',
+            'Your workspace requires single sign-on, so this user signs in through your identity provider and has no password to reset.',
+            'Ask them to choose "Sign in with SSO", and reset their password in your identity provider if needed.',
+          );
+      }
+    }
+    return {
+      user: toUserDto(issued.user),
+      resetUrl: `${appUrl()}${passwordResetPath(issued.token)}`,
+      expiresAt: issued.expiresAt.toISOString(),
+      mfaRequired: issued.user.mfaEnabledAt !== null,
+    };
   }
 
   /** Locks the tenant's active admins so two concurrent demotions cannot remove the last one. */

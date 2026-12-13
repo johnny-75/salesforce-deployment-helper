@@ -48,7 +48,7 @@ const accountLocked = () =>
     429,
     'account_locked',
     'Too many failed sign-in attempts, so the account is locked for 15 minutes.',
-    'Wait 15 minutes and try again, or ask an admin in your workspace to reset your MFA.',
+    'Wait 15 minutes and try again. If you forgot your password, ask an admin in your workspace for a password reset link; if you lost your phone, ask them to reset your MFA.',
   );
 
 export function mfaSecretContext(userId: string): string {
