@@ -3,7 +3,13 @@ import pg from 'pg';
 import { OPERATOR_SETUP_TTL_MS } from './operators.js';
 import { uuidv7 } from './uuid.js';
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/**
+ * local@label.label…: domain labels can't contain a dot, so each dot is the only place one label
+ * ends and the next begins. No two quantifiers can match the same characters, so matching takes
+ * linear time whatever the input (no polynomial backtracking on long strings without an `@`).
+ */
+const EMAIL = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
+const MAX_EMAIL_LENGTH = 254;
 
 export interface CreatedOperator {
   email: string;
@@ -56,7 +62,8 @@ export async function createOperator(
   input: { email: string; name?: string; reset: boolean },
 ): Promise<CreatedOperator> {
   const email = input.email.trim().toLowerCase();
-  if (!EMAIL.test(email) || email.length > 254) {
+  // Length first, so the pattern only ever sees short input.
+  if (email.length > MAX_EMAIL_LENGTH || !EMAIL.test(email)) {
     throw new Error(`"${input.email}" is not a valid email address.`);
   }
   const token = randomBytes(32).toString('base64url');
