@@ -1,6 +1,8 @@
 import { X509Certificate } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { Database, Prisma, type SsoConnection, type TenantTx } from '@sfdh/db';
+import { auditDiff } from '@sfdh/db';
+import { AuditService, originOf } from '../audit/audit.service.js';
 import { AUTH_CONFIG, type AuthConfig } from '../auth/auth.config.js';
 import { SecretBox } from '../auth/crypto.js';
 import type { Principal } from '../auth/principal.js';
@@ -43,6 +45,23 @@ export interface SsoConnectionDto {
   updatedAt: string;
 }
 
+/** What the audit log keeps about a connection: its settings, never its secret. */
+function auditSnapshot(dto: SsoConnectionDto): Record<string, unknown> {
+  return {
+    name: dto.name,
+    protocol: dto.protocol,
+    enabled: dto.enabled,
+    enforced: dto.enforced,
+    domains: dto.domains,
+    ...(dto.oidc && { issuer: dto.oidc.issuer, clientId: dto.oidc.clientId }),
+    ...(dto.saml && {
+      entryPoint: dto.saml.entryPoint,
+      idpIssuer: dto.saml.idpIssuer,
+      idpCertFingerprint: dto.saml.idpCertFingerprint,
+    }),
+  };
+}
+
 @Injectable()
 export class SsoConnectionsService {
   readonly #box: SecretBox;
@@ -51,6 +70,7 @@ export class SsoConnectionsService {
     @Inject(Database) private readonly db: Database,
     @Inject(SsoService) private readonly sso: SsoService,
     @Inject(AUTH_CONFIG) private readonly config: AuthConfig,
+    @Inject(AuditService) private readonly audit: AuditService,
   ) {
     this.#box = new SecretBox(config.encryptionKey);
   }
@@ -96,7 +116,14 @@ export class SsoConnectionsService {
           },
         });
         await this.setDomains(tx, principal.tenantId, id, input.domains);
-        return this.toDto(row, input.domains);
+        const dto = this.toDto(row, input.domains);
+        await this.audit.record(tx, {
+          ...originOf(principal),
+          action: 'sso_connection.created',
+          target: { type: 'sso_connection', id, label: dto.name },
+          after: auditSnapshot(dto),
+        });
+        return dto;
       }),
     );
   }
@@ -108,8 +135,17 @@ export class SsoConnectionsService {
   ): Promise<SsoConnectionDto> {
     const result = await this.mapConflicts(() =>
       this.db.withTenant(principal.tenantId, async (tx) => {
-        const existing = await tx.ssoConnection.findUnique({ where: { id } });
+        const existing = await tx.ssoConnection.findUnique({
+          where: { id },
+          include: { domains: true },
+        });
         if (!existing) throw AppError.notFound('The SSO connection');
+        const was = auditSnapshot(
+          this.toDto(
+            existing,
+            existing.domains.map((d) => d.domain),
+          ),
+        );
         const wrong = (existing.protocol === 'oidc' ? SAML_ONLY : OIDC_ONLY).filter(
           (field) => input[field] !== undefined,
         );
@@ -139,10 +175,23 @@ export class SsoConnectionsService {
           await this.setDomains(tx, principal.tenantId, id, input.domains);
         }
         const domains = await tx.ssoDomain.findMany({ where: { connectionId: id } });
-        return this.toDto(
+        const dto = this.toDto(
           row,
           domains.map((d) => d.domain),
         );
+        const diff = auditDiff(was, auditSnapshot(dto));
+        const secretChanged = input.clientSecret !== undefined;
+        if (diff || secretChanged) {
+          await this.audit.record(tx, {
+            ...originOf(principal),
+            action: 'sso_connection.updated',
+            target: { type: 'sso_connection', id, label: dto.name },
+            ...(diff && { before: diff.before, after: diff.after }),
+            // The secret itself is never logged, only that it was replaced.
+            ...(secretChanged && { metadata: { clientSecretReplaced: true } }),
+          });
+        }
+        return dto;
       }),
     );
     this.sso.forget(id);
@@ -151,8 +200,23 @@ export class SsoConnectionsService {
 
   async remove(principal: Principal, id: string): Promise<void> {
     await this.db.withTenant(principal.tenantId, async (tx) => {
+      const existing = await tx.ssoConnection.findUnique({
+        where: { id },
+        include: { domains: true },
+      });
       const deleted = await tx.ssoConnection.deleteMany({ where: { id } });
-      if (deleted.count === 0) throw AppError.notFound('The SSO connection');
+      if (!existing || deleted.count === 0) throw AppError.notFound('The SSO connection');
+      await this.audit.record(tx, {
+        ...originOf(principal),
+        action: 'sso_connection.deleted',
+        target: { type: 'sso_connection', id, label: existing.name },
+        before: auditSnapshot(
+          this.toDto(
+            existing,
+            existing.domains.map((d) => d.domain),
+          ),
+        ),
+      });
     });
     this.sso.forget(id);
   }

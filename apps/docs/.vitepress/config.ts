@@ -44,6 +44,7 @@ export default defineConfig({
           { text: 'Authentication and RBAC', link: '/modules/auth-rbac' },
           { text: 'Sign-in, MFA and SSO', link: '/modules/sign-in' },
           { text: 'Users', link: '/modules/users' },
+          { text: 'Audit log', link: '/modules/audit-log' },
         ],
       },
       {
@@ -55,6 +56,7 @@ export default defineConfig({
           { text: 'GET /v1/me', link: '/api/me' },
           { text: 'Users endpoints', link: '/api/users' },
           { text: 'SSO connections', link: '/api/sso-connections' },
+          { text: 'Audit log', link: '/api/audit-events' },
         ],
       },
       {

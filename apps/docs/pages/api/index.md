@@ -36,6 +36,7 @@ Every endpoint needs authentication unless its page says otherwise.
 - Timestamps are ISO 8601 strings in UTC, with milliseconds, for example `2026-12-12T06:35:58.906Z`.
 - Fields that can be empty are always present with the value `null`; they are never left out.
 - Lists are wrapped in an object, such as `{ "users": [...] }`, so fields like paging can be added later without breaking clients.
+- Every response has an `x-request-id` header, a UUID. The same ID is in error bodies and on any audit event the request wrote, so one ID links a support ticket, the logs and the audit log.
 
 ## Status codes
 
@@ -94,3 +95,6 @@ GET /health
 | [`POST /v1/sso-connections`](/api/sso-connections#create-a-connection)            | `users.manage`            |
 | [`PATCH /v1/sso-connections/{id}`](/api/sso-connections#change-a-connection)      | `users.manage`            |
 | [`DELETE /v1/sso-connections/{id}`](/api/sso-connections#remove-a-connection)     | `users.manage`            |
+| [`GET /v1/audit-events`](/api/audit-events#list-events)                           | `audit.view`              |
+| [`GET /v1/audit-events/actions`](/api/audit-events#list-actions)                  | `audit.view`              |
+| [`GET /v1/audit-events/export`](/api/audit-events#export-events)                  | `audit.view`              |

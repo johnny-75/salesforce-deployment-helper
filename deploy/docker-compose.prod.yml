@@ -96,6 +96,10 @@ services:
       S3_ENDPOINT: http://s3:8333
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+      # Daily audit log export to a bucket with Object Lock (see the audit log runbook).
+      S3_AUDIT_BUCKET: ${S3_AUDIT_BUCKET:-sfdh-audit}
+      AUDIT_EXPORT_RETENTION_DAYS: ${AUDIT_EXPORT_RETENTION_DAYS:-365}
+      AUDIT_EXPORT_LOCK_MODE: ${AUDIT_EXPORT_LOCK_MODE:-COMPLIANCE}
       # Leave headroom under mem_limit for zip buffers outside the V8 heap.
       NODE_OPTIONS: --max-old-space-size=768
     depends_on:
@@ -172,13 +176,15 @@ services:
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID in .env}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY in .env}
     # Writes the S3 credentials file from the environment at start-up, so no secret lives in the repo.
+    # -volume.max=0: size the volume limit from free disk; the default 8 runs out at the second
+    # bucket (backups + audit export), since each bucket gets its own volumes.
     entrypoint: ['/bin/sh', '-c']
     command:
       - >-
         printf '{"identities":[{"name":"sfdh","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List","Tagging"]}]}'
         "$$S3_ACCESS_KEY_ID" "$$S3_SECRET_ACCESS_KEY" > /tmp/s3.json
         && exec weed server -dir=/data -s3 -s3.port=8333 -s3.config=/tmp/s3.json
-        -master.volumeSizeLimitMB=1024
+        -master.volumeSizeLimitMB=1024 -volume.max=0
     volumes:
       - s3-data:/data
     healthcheck:

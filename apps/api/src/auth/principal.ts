@@ -1,3 +1,4 @@
+import type { AuditRequest } from '@sfdh/db';
 import type { Role } from '@sfdh/types';
 
 /** The signed-in user a request acts as. Every tenant query is scoped to `tenantId`. */
@@ -8,6 +9,8 @@ export interface Principal {
   role: Role;
   /** The browser session behind the request; null for development header sign-in. */
   sessionId: string | null;
+  /** Where the request came from, for the audit log. */
+  request: AuditRequest;
 }
 
 /** The parts of the HTTP request the auth layer reads and writes. */
@@ -28,10 +31,12 @@ export interface AuthReply {
   send(body?: unknown): unknown;
 }
 
-export function requestContext(request: AuthRequest): {
-  ip: string | undefined;
-  userAgent: string | undefined;
-} {
+/** IP address, user agent and request ID: stored on sessions and on every audit event. */
+export function requestContext(request: AuthRequest): Required<AuditRequest> {
   const ua = request.headers['user-agent'];
-  return { ip: request.ip, userAgent: typeof ua === 'string' ? ua : undefined };
+  return {
+    ip: request.ip,
+    userAgent: typeof ua === 'string' ? ua : undefined,
+    requestId: request.id,
+  };
 }

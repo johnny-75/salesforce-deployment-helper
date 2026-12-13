@@ -10,12 +10,18 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AuditRouteImport } from './routes/audit'
 import { Route as ReleasesIndexRouteImport } from './routes/releases/index'
 import { Route as ReleasesReleaseIdRouteImport } from './routes/releases/$releaseId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuditRoute = AuditRouteImport.update({
+  id: '/audit',
+  path: '/audit',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ReleasesIndexRoute = ReleasesIndexRouteImport.update({
@@ -31,30 +37,34 @@ const ReleasesReleaseIdRoute = ReleasesReleaseIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/audit': typeof AuditRoute
   '/releases/$releaseId': typeof ReleasesReleaseIdRoute
   '/releases/': typeof ReleasesIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/audit': typeof AuditRoute
   '/releases/$releaseId': typeof ReleasesReleaseIdRoute
   '/releases': typeof ReleasesIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/audit': typeof AuditRoute
   '/releases/$releaseId': typeof ReleasesReleaseIdRoute
   '/releases/': typeof ReleasesIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/releases/$releaseId' | '/releases/'
+  fullPaths: '/' | '/audit' | '/releases/$releaseId' | '/releases/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/releases/$releaseId' | '/releases'
-  id: '__root__' | '/' | '/releases/$releaseId' | '/releases/'
+  to: '/' | '/audit' | '/releases/$releaseId' | '/releases'
+  id: '__root__' | '/' | '/audit' | '/releases/$releaseId' | '/releases/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AuditRoute: typeof AuditRoute
   ReleasesReleaseIdRoute: typeof ReleasesReleaseIdRoute
   ReleasesIndexRoute: typeof ReleasesIndexRoute
 }
@@ -66,6 +76,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/audit': {
+      id: '/audit'
+      path: '/audit'
+      fullPath: '/audit'
+      preLoaderRoute: typeof AuditRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/releases/': {
@@ -87,6 +104,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AuditRoute: AuditRoute,
   ReleasesReleaseIdRoute: ReleasesReleaseIdRoute,
   ReleasesIndexRoute: ReleasesIndexRoute,
 }

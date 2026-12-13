@@ -14,6 +14,10 @@ Set in `.env` at the repo root (copy `.env.example`).
 | `S3_ACCESS_KEY_ID`             | worker             | `sfdh`                                                     | S3 access key.                                                                                                                      |
 | `S3_SECRET_ACCESS_KEY`         | worker             | `sfdh-local-secret`                                        | S3 secret key.                                                                                                                      |
 | `S3_BACKUP_BUCKET`             | worker             | `sfdh-backups`                                             | Bucket for prod backups.                                                                                                            |
+| `S3_REGION`                    | worker             | `eu-west-1`                                                | S3 region. Default `us-east-1`; SeaweedFS ignores it.                                                                               |
+| `S3_AUDIT_BUCKET`              | worker             | `sfdh-audit`                                               | Bucket for the daily audit log export. Must have Object Lock. Unset: no export (the worker logs a warning).                         |
+| `AUDIT_EXPORT_RETENTION_DAYS`  | worker             | `1`                                                        | How long each export is locked. Default 365. Use `1` locally.                                                                       |
+| `AUDIT_EXPORT_LOCK_MODE`       | worker             | `GOVERNANCE`                                               | `COMPLIANCE` (default: nobody can delete early) or `GOVERNANCE` (an S3 admin can). Use `GOVERNANCE` locally.                        |
 | `APP_URL`                      | api                | `http://localhost:8080`                                    | Web app base URL: invitation links, and where users land after SSO.                                                                 |
 | `API_PUBLIC_URL`               | api                | `http://localhost:3000`                                    | API base URL as browsers and IdPs reach it. SSO callback URLs are built from it. Required in production.                            |
 | `AUTH_ENCRYPTION_KEY`          | api                | output of `openssl rand -base64 32`                        | 32-byte key (base64) encrypting TOTP and OIDC client secrets. Optional locally (a development key is used); required in production. |
@@ -29,18 +33,21 @@ Set in `.env` at the repo root (copy `.env.example`).
 
 Set in `/opt/sfdh/.env` on the server (template: `deploy/.env.example`). Generate passwords with `openssl rand -hex 32`. Use hex only: passwords go into database URLs.
 
-| Variable               | Required | Description                                                                                                                                                          |
-| ---------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SITE_DOMAIN`          | Yes      | Public domain, e.g. `staging.felizen.com`. DNS must point at the server.                                                                                             |
-| `ACME_EMAIL`           | Yes      | Let's Encrypt sends certificate expiry warnings here.                                                                                                                |
-| `IMAGE_PREFIX`         | Yes      | `ghcr.io/<owner>/salesforce-deployment-helper`                                                                                                                       |
-| `IMAGE_TAG`            | Yes      | Commit SHA to run. Set by `deploy.sh` on every deploy.                                                                                                               |
-| `POSTGRES_PASSWORD`    | Yes      | Password of the Postgres owner `sfdh`.                                                                                                                               |
-| `APP_DB_PASSWORD`      | Yes      | Password of `sfdh_api`, the role the api and worker connect as. Added with tenant isolation.                                                                         |
-| `S3_ACCESS_KEY_ID`     | Yes      | S3 access key.                                                                                                                                                       |
-| `S3_SECRET_ACCESS_KEY` | Yes      | S3 secret key.                                                                                                                                                       |
-| `AUTH_ENCRYPTION_KEY`  | Yes      | `openssl rand -base64 32`. Encrypts TOTP and OIDC client secrets. Keep it stable: changing it makes every user re-enrol MFA and admins re-enter OIDC client secrets. |
-| `CORS_ORIGINS`         | No       | Browser origins allowed to call the API cross-origin, such as the Lovable preview. Also allowed to make state-changing requests with a session cookie.               |
+| Variable                      | Required | Description                                                                                                                                                          |
+| ----------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SITE_DOMAIN`                 | Yes      | Public domain, e.g. `staging.felizen.com`. DNS must point at the server.                                                                                             |
+| `ACME_EMAIL`                  | Yes      | Let's Encrypt sends certificate expiry warnings here.                                                                                                                |
+| `IMAGE_PREFIX`                | Yes      | `ghcr.io/<owner>/salesforce-deployment-helper`                                                                                                                       |
+| `IMAGE_TAG`                   | Yes      | Commit SHA to run. Set by `deploy.sh` on every deploy.                                                                                                               |
+| `POSTGRES_PASSWORD`           | Yes      | Password of the Postgres owner `sfdh`.                                                                                                                               |
+| `APP_DB_PASSWORD`             | Yes      | Password of `sfdh_api`, the role the api and worker connect as. Added with tenant isolation.                                                                         |
+| `S3_ACCESS_KEY_ID`            | Yes      | S3 access key.                                                                                                                                                       |
+| `S3_SECRET_ACCESS_KEY`        | Yes      | S3 secret key.                                                                                                                                                       |
+| `AUTH_ENCRYPTION_KEY`         | Yes      | `openssl rand -base64 32`. Encrypts TOTP and OIDC client secrets. Keep it stable: changing it makes every user re-enrol MFA and admins re-enter OIDC client secrets. |
+| `CORS_ORIGINS`                | No       | Browser origins allowed to call the API cross-origin, such as the Lovable preview. Also allowed to make state-changing requests with a session cookie.               |
+| `S3_AUDIT_BUCKET`             | No       | Audit export bucket. Default `sfdh-audit`. Must be created with Object Lock (see the runbook).                                                                       |
+| `AUDIT_EXPORT_RETENTION_DAYS` | No       | Days each daily audit export is locked. Default 365.                                                                                                                 |
+| `AUDIT_EXPORT_LOCK_MODE`      | No       | Default `COMPLIANCE`: nobody can delete an export early. Keep it in production.                                                                                      |
 
 The Compose file derives the rest: `DATABASE_URL`, `MIGRATE_DATABASE_URL`, `REDIS_URL`, `APP_URL` (`https://<SITE_DOMAIN>`), `API_PUBLIC_URL` (`https://<SITE_DOMAIN>/api`), `TRUST_PROXY=true` and `NODE_ENV=production`.
 

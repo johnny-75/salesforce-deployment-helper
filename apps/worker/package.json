@@ -11,10 +11,15 @@
     "dev": "tsx watch src/main.ts",
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "audit:create-bucket": "tsx --env-file-if-exists=../../.env src/audit-export/cli.ts create-bucket",
+    "audit:export": "tsx --env-file-if-exists=../../.env src/audit-export/cli.ts run",
+    "audit:verify": "tsx --env-file-if-exists=../../.env src/audit-export/cli.ts verify"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1189.0",
     "@sfdh/checks-engine": "workspace:*",
+    "@sfdh/db": "workspace:*",
     "@sfdh/git-client": "workspace:*",
     "@sfdh/sf-client": "workspace:*",
     "@sfdh/types": "workspace:*",
@@ -23,6 +28,9 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
-    "tsx": "^4.23.15"
+    "@types/pg": "^8.23.1",
+    "pg": "^8.23.1",
+    "tsx": "^4.23.15",
+    "vitest": "^5.1.2"
   }
 }

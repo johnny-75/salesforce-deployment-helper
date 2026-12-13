@@ -173,7 +173,7 @@ For the web app team. All calls go to the API base URL (`/api` on staging; same 
 
 ## Limitations and next steps
 
-- **Audit events.** Sign-ins, failed sign-ins, forced sign-outs, MFA resets and SSO changes aren't written to the audit log yet; they will be when the Audit log module ships.
+- **Audit events.** Sign-ins, failed sign-ins, lockouts, sign-outs, MFA enrolment and resets, forced sign-outs and SSO connection changes are written to the [audit log](/modules/audit-log#what-is-recorded). A failed sign-in for an email that is in no workspace isn't, because there's no workspace to record it in.
 - **No password reset yet.** A forgotten password can't be reset; SSO users aren't affected. A lost phone is handled: an admin resets MFA. Planned in two steps:
   - _Admin-issued reset link_ (Sprint 1): an admin creates a one-time link (valid 1 hour) and passes it on. The user sets a new password, confirms with an MFA code, and is signed out everywhere.
   - _Self-service reset email_ (Sprint 6, after deploy notifications add email sending): a "Forgot password?" link on the sign-in page emails the user a reset link. The response is the same whether or not the email has an account.

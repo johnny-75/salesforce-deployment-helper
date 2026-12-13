@@ -17,12 +17,12 @@ Modules are grouped by feature area. Each page covers what the module does, its 
 | [Authentication and RBAC](/modules/auth-rbac) | Who the caller is and what their role lets them do       | Live   |
 | [Sign-in, MFA and SSO](/modules/sign-in)      | SSO (OIDC/SAML), email + TOTP, sessions, forced sign-out | Live   |
 | [Users](/modules/users)                       | List users, invite by email, change roles                | Live   |
+| [Audit log](/modules/audit-log)               | Append-only record of who did what; daily locked export  | Live   |
 
 ## Coming next
 
 | Feature area          | Modules                                                     |
 | --------------------- | ----------------------------------------------------------- |
-| Tenancy and access    | Audit log                                                   |
 | Connections           | Token vault, Salesforce orgs, GitHub repos, Projects        |
 | Drift detection       | Release manifest, Prod retrieve, Metadata normaliser, Drift |
 | Validation            | Check-only deploy, Error explainer, Coverage                |

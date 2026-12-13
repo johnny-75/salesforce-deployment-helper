@@ -260,7 +260,7 @@ The signed-out user's next request returns:
     "code": "unauthenticated",
     "cause": "You were signed out, either by you or by an admin in your workspace.",
     "fix": "Sign in and try again.",
-    "requestId": "req-s"
+    "requestId": "ca4431a4-f2e5-44fb-a9d4-3a0964735784"
   }
 }
 ```

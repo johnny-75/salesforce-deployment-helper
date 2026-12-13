@@ -10,17 +10,17 @@ Every error, from every endpoint, returns the same body. It always says what wen
     "code": "forbidden",
     "cause": "Your role (viewer) cannot invite users or change roles.",
     "fix": "Ask an admin in your workspace to do this, or to change your role.",
-    "requestId": "req-c"
+    "requestId": "8c64676f-11c3-44fb-9e62-4a2e6770921a"
   }
 }
 ```
 
-| Field             | Type   | Description                                                                                    |
-| ----------------- | ------ | ---------------------------------------------------------------------------------------------- |
-| `error.code`      | string | Machine-readable error type, from the table below. Branch on this, not on the text.            |
-| `error.cause`     | string | What went wrong, in plain language. Safe to show to the user.                                  |
-| `error.fix`       | string | What the user can do next. Safe to show to the user.                                           |
-| `error.requestId` | string | ID of this request in the server logs. Show it on 500 errors so users can quote it to support. |
+| Field             | Type   | Description                                                                                                                                             |
+| ----------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `error.code`      | string | Machine-readable error type, from the table below. Branch on this, not on the text.                                                                     |
+| `error.cause`     | string | What went wrong, in plain language. Safe to show to the user.                                                                                           |
+| `error.fix`       | string | What the user can do next. Safe to show to the user.                                                                                                    |
+| `error.requestId` | string | ID of this request (a UUID), also in the `x-request-id` header and on any audit event it wrote. Show it on 500 errors so users can quote it to support. |
 
 ## Error codes
 
@@ -53,7 +53,7 @@ Every error, from every endpoint, returns the same body. It always says what wen
     "code": "bad_request",
     "cause": "The request was not valid (email: must be a valid email address; role: must be one of admin, release_manager, developer, viewer).",
     "fix": "Correct the fields listed and try again.",
-    "requestId": "req-a"
+    "requestId": "31c25159-7748-40c2-8461-9fa1199fd002"
   }
 }
 ```
@@ -66,7 +66,7 @@ Every error, from every endpoint, returns the same body. It always says what wen
     "code": "unauthenticated",
     "cause": "You are not signed in.",
     "fix": "Sign in and try again.",
-    "requestId": "req-2"
+    "requestId": "81310eb5-1c71-42f4-ab6f-dc7c2e77eec2"
   }
 }
 ```
@@ -81,7 +81,7 @@ Other `unauthenticated` causes: "You were signed out, either by you or by an adm
     "code": "mfa_required",
     "cause": "You have not finished signing in.",
     "fix": "Enter the 6-digit code from your authenticator app.",
-    "requestId": "req-q"
+    "requestId": "8a94641b-1a50-4106-993f-64039644174d"
   }
 }
 ```
@@ -96,7 +96,7 @@ SSO problems happen during browser redirects, so they arrive as query parameters
     "code": "not_found",
     "cause": "The user was not found.",
     "fix": "Check the link or ID. It may have been removed, or it belongs to another workspace.",
-    "requestId": "req-4"
+    "requestId": "7cb97520-ddf1-4a5c-b5e8-93481d276628"
   }
 }
 ```
@@ -108,8 +108,8 @@ SSO problems happen during browser redirects, so they arrive as query parameters
   "error": {
     "code": "internal_error",
     "cause": "Something went wrong on our side.",
-    "fix": "Try again. If it keeps happening, contact support and quote request ID req-7.",
-    "requestId": "req-7"
+    "fix": "Try again. If it keeps happening, contact support and quote request ID 9ed1aafc-a010-4171-9c9b-ac7b14b2d332.",
+    "requestId": "9ed1aafc-a010-4171-9c9b-ac7b14b2d332"
   }
 }
 ```
