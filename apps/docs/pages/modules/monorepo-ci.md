@@ -55,7 +55,7 @@ The `test` task passes `CI`, `DATABASE_URL` and `MIGRATE_DATABASE_URL` through t
 | Build and push images         | Push to `main`               | Builds the `api`, `worker`, `web` and `docs` images and pushes them to GHCR, tagged with the commit SHA.                           |
 | Deploy to staging             | Push to `main`, after images | Runs the deploy on the VPS. See [Staging infrastructure](/modules/staging-infrastructure).                                         |
 
-CodeQL (`codeql.yml`) scans every PR, every push to `main` and runs weekly. Dependabot opens weekly update PRs for npm, GitHub Actions and Docker base images.
+CodeQL (`codeql.yml`) scans every PR, every push to `main` and runs weekly. Dependabot opens weekly update PRs for npm, GitHub Actions and Docker base images. Major Node.js version bumps to the Docker images are ignored: moving to a new Node LTS is a deliberate upgrade that also changes `engines` in `package.json` and `.nvmrc`.
 
 ## Setup
 
