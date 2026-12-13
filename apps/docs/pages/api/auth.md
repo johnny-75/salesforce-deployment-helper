@@ -2,7 +2,7 @@
 
 Email + MFA sign-in, sign-out, accepting invitations, password reset and single sign-on. **Module:** [Sign-in, MFA and SSO](/modules/sign-in)
 
-All endpoints on this page are public (no session needed), except `POST /v1/auth/mfa/verify`, which needs the session from `POST /v1/auth/login`. Browsers must send requests with `credentials: 'include'`.
+All endpoints on this page are public (no session needed), except `POST /v1/auth/mfa/verify`, which needs the session from `POST /v1/auth/login`, and `POST /v1/auth/mfa/recovery-codes`, which needs a signed-in session. Browsers must send requests with `credentials: 'include'`.
 
 ## The session cookie
 
@@ -90,11 +90,11 @@ Sets a session cookie that only works for `POST /v1/auth/mfa/verify`, for 10 min
 
 ## Verify the MFA code
 
-`POST /v1/auth/mfa/verify` is step 2 of email sign-in. The first successful code also confirms MFA enrolment.
+`POST /v1/auth/mfa/verify` is step 2 of email sign-in. Send either the code from the authenticator app or one of the user's [recovery codes](/modules/sign-in#recovery-codes). The first successful authenticator code confirms MFA enrolment and returns the user's 10 recovery codes, once.
 
 **Authentication:** the session cookie from `POST /v1/auth/login`.
 
-### Request
+### Request: authenticator code
 
 ```http
 POST /v1/auth/mfa/verify
@@ -104,31 +104,159 @@ Cookie: sfdh_session=0Eog-5rGXcJrnNqaTlYVQjexoavkBB0EoJGwWN2javg
 { "code": "492039" }
 ```
 
-| Field  | Type   | Required | Rules                                        | Description                                                                                                          |
-| ------ | ------ | -------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `code` | string | Yes      | 6 digits; one space in the middle is allowed | The current code from the user's authenticator app. Codes 30 seconds either side are accepted; each code works once. |
+### Request: recovery code
+
+```http
+POST /v1/auth/mfa/verify
+Content-Type: application/json
+Cookie: sfdh_session=0Eog-5rGXcJrnNqaTlYVQjexoavkBB0EoJGwWN2javg
+
+{ "recoveryCode": "m4kft-ndfz3" }
+```
+
+Send exactly one of the two fields.
+
+| Field          | Type   | Required                       | Rules                                                                                   | Description                                                                                                          |
+| -------------- | ------ | ------------------------------ | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `code`         | string | One of `code` / `recoveryCode` | 6 digits; one space in the middle is allowed                                            | The current code from the user's authenticator app. Codes 30 seconds either side are accepted; each code works once. |
+| `recoveryCode` | string | One of `code` / `recoveryCode` | 10 letters and digits, with or without the dash, any case (`m4kft-ndfz3`, `M4KFTNDFZ3`) | One of the user's unused recovery codes. Each code works once. Only accepted once MFA setup is confirmed.            |
 
 ### Response: 200 OK
 
 Ends the MFA-step session and sets a **new** `sfdh_session` cookie for the signed-in session.
 
+Usual sign-in with the authenticator app:
+
 ```json
 { "status": "signed_in" }
 ```
 
-| Field    | Type   | Description                    |
-| -------- | ------ | ------------------------------ |
-| `status` | string | Always `signed_in` on success. |
+The first sign-in, which confirms MFA setup. Show the codes once, with copy and download buttons, and ask the user to store them safely; they are never shown again:
+
+```json
+{
+  "status": "signed_in",
+  "recoveryCodes": [
+    "m4kft-ndfz3",
+    "v764b-pwhed",
+    "mtmcp-2rvf5",
+    "dc3wz-rwzz3",
+    "xvzy4-7cxdn",
+    "hnydz-s86d7",
+    "z7zqd-zyct6",
+    "dtd5p-6gtpz",
+    "z2cg6-rganx",
+    "sq67s-m8rfv"
+  ]
+}
+```
+
+Signed in with a recovery code:
+
+```json
+{ "status": "signed_in", "recoveryCodesRemaining": 9 }
+```
+
+| Field                    | Type     | Description                                                                                                                                                   |
+| ------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `status`                 | string   | Always `signed_in` on success.                                                                                                                                |
+| `recoveryCodes`          | string[] | Only when this code confirmed MFA setup. 10 single-use codes, format `xxxxx-xxxxx`. Only their hashes are stored, so this is the only time they can be shown. |
+| `recoveryCodesRemaining` | number   | Only when the user signed in with a recovery code. Unused codes left; suggest [generating a new set](#generate-new-recovery-codes) when it gets low.          |
 
 ### Errors
 
-| Status | `code`             | When                                                         | `cause`                                                                                   |
-| ------ | ------------------ | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| 400    | `bad_request`      | `code` isn't 6 digits                                        | `The request was not valid (code: must be the 6-digit code from your authenticator app).` |
-| 401    | `invalid_mfa_code` | Wrong code, or a code that was already used                  | `The code is not correct or has already been used.`                                       |
-| 401    | `unauthenticated`  | No session, or the 10 minutes ran out                        | `You are not signed in.`                                                                  |
-| 409    | `conflict`         | The session has already passed MFA                           | `You have already entered your code for this sign-in.`                                    |
-| 429    | `account_locked`   | Too many failed attempts; the MFA-step session is also ended | `Too many failed sign-in attempts, so the account is locked for 15 minutes.`              |
+| Status | `code`                  | When                                                                 | `cause`                                                                                                 |
+| ------ | ----------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| 400    | `bad_request`           | `code` isn't 6 digits                                                | `The request was not valid (code: must be the 6-digit code from your authenticator app).`               |
+| 400    | `bad_request`           | `recoveryCode` can't be a recovery code (wrong length or characters) | `The request was not valid (recoveryCode: must be a recovery code like abcde-fghjk).`                   |
+| 400    | `bad_request`           | Both fields, or neither                                              | `The request was not valid (give either code (from your authenticator app) or recoveryCode, not both).` |
+| 401    | `invalid_mfa_code`      | Wrong code, or a code that was already used                          | `The code is not correct or has already been used.`                                                     |
+| 401    | `invalid_recovery_code` | Wrong recovery code, one already used, or one from a replaced set    | `The recovery code is not correct or has already been used.`                                            |
+| 401    | `unauthenticated`       | No session, or the 10 minutes ran out                                | `You are not signed in.`                                                                                |
+| 409    | `conflict`              | The session has already passed MFA                                   | `You have already entered your code for this sign-in.`                                                  |
+| 429    | `account_locked`        | Too many failed attempts; the MFA-step session is also ended         | `Too many failed sign-in attempts, so the account is locked for 15 minutes.`                            |
+
+Wrong authenticator codes and wrong recovery codes both count toward the lockout (10 in a row, 15 minutes).
+
+```json
+{
+  "error": {
+    "code": "invalid_recovery_code",
+    "cause": "The recovery code is not correct or has already been used.",
+    "fix": "Check it against the codes you saved; each one works only once. If you have none left, ask an admin in your workspace to reset your MFA.",
+    "requestId": "d113b51a-4f53-418a-b143-2206e86458bb"
+  }
+}
+```
+
+## Generate new recovery codes
+
+`POST /v1/auth/mfa/recovery-codes` replaces the signed-in user's recovery codes with a new set of 10. Every earlier code, used or not, stops working. The user confirms with their password and a current authenticator code.
+
+**Authentication:** a signed-in session (not one still at the MFA step). Only for users who sign in with email, password and an authenticator app.
+
+### Request
+
+```http
+POST /v1/auth/mfa/recovery-codes
+Content-Type: application/json
+Cookie: sfdh_session=…
+
+{
+  "password": "local-demo-password",
+  "code": "492039"
+}
+```
+
+| Field      | Type   | Required | Rules                                        | Description                                                                                             |
+| ---------- | ------ | -------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `password` | string | Yes      | 1–1024 characters                            | The user's current password.                                                                            |
+| `code`     | string | Yes      | 6 digits; one space in the middle is allowed | The current code from the authenticator app. A recovery code isn't accepted here. Each code works once. |
+
+### Response: 201 Created
+
+```json
+{
+  "recoveryCodes": [
+    "fvcut-wv2xj",
+    "t5xyp-v5b93",
+    "gzhk7-5bemq",
+    "kf87n-c3h5t",
+    "4um54-e9y47",
+    "rxhf4-yxh3a",
+    "dhg6c-xpq8c",
+    "tj8kv-6n6uu",
+    "9gg2d-6y6gx",
+    "y8ed2-7wf8b"
+  ]
+}
+```
+
+| Field           | Type     | Description                                                                           |
+| --------------- | -------- | ------------------------------------------------------------------------------------- |
+| `recoveryCodes` | string[] | The new set: 10 single-use codes, format `xxxxx-xxxxx`. Shown this once, never again. |
+
+### Errors
+
+| Status | `code`                    | When                                                                                      | `cause`                                                                                                              |
+| ------ | ------------------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| 400    | `bad_request`             | Missing field, or `code` isn't 6 digits                                                   | `The request was not valid (code: must be the 6-digit code from your authenticator app).`                            |
+| 401    | `unauthenticated`         | Not signed in                                                                             | `You are not signed in.`                                                                                             |
+| 401    | `mfa_required`            | The session hasn't passed the MFA step                                                    | —                                                                                                                    |
+| 403    | `reauthentication_failed` | Wrong password, or a wrong or already-used authenticator code. Counts toward the lockout. | `The password or authenticator code is not correct, so no new recovery codes were made.`                             |
+| 409    | `conflict`                | The user signs in through SSO only (no password or authenticator app)                     | `Recovery codes are only for email and password sign-in with an authenticator app, which this account does not use.` |
+| 429    | `account_locked`          | The account is locked, or this attempt was the 10th failure in a row                      | `Too many failed sign-in attempts, so the account is locked for 15 minutes.`                                         |
+
+```json
+{
+  "error": {
+    "code": "reauthentication_failed",
+    "cause": "The password or authenticator code is not correct, so no new recovery codes were made.",
+    "fix": "Enter your current password and the current 6-digit code from your authenticator app. After 10 wrong attempts the account locks for 15 minutes.",
+    "requestId": "9d73b769-e04d-470d-a878-839fc75b6604"
+  }
+}
+```
 
 ## Sign out
 

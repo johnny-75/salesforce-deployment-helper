@@ -337,7 +337,8 @@ describe.skipIf(!appUrl || !ownerUrl)('sign-in, MFA, sessions and SSO', () => {
         payload: { code: currentCode(totpSecrets[emails.dev] ?? '') },
       });
       expect(ok.status).toBe(200);
-      expect(ok.body).toEqual({ status: 'signed_in' });
+      // Confirming enrolment also returns the recovery codes, once (see recovery-codes.test.ts).
+      expect(ok.body).toEqual({ status: 'signed_in', recoveryCodes: expect.any(Array) });
       const full = ok.cookies.sfdh_session?.value ?? '';
       expect(full).not.toBe(pending);
 

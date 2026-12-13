@@ -25,18 +25,31 @@ A workspace admin can **enforce** SSO on a connection. Password sign-in is then 
 
 1. `POST /v1/auth/login` checks the email and password. On success it sets a session cookie that only works for the MFA step for 10 minutes.
 2. The first time, the response has `status: "mfa_setup_required"` with a QR-code URL. Later sign-ins return `status: "mfa_required"`.
-3. `POST /v1/auth/mfa/verify` checks the code. On success the MFA-step session is ended and a **new** session cookie is issued, so a token seen before the second factor is useless.
+3. `POST /v1/auth/mfa/verify` checks the code (or a [recovery code](#recovery-codes)). On success the MFA-step session is ended and a **new** session cookie is issued, so a token seen before the second factor is useless.
 
 Protections:
 
 | Threat                         | Defence                                                                                                                                                       |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Password guessing              | Account locks for 15 minutes after 10 failed password or code attempts in a row.                                                                              |
+| Password guessing              | Account locks for 15 minutes after 10 failed password, code or recovery code attempts in a row.                                                               |
 | Finding out which emails exist | A wrong password and an unknown email get the same error and take the same time (a dummy hash is checked).                                                    |
 | Code reuse                     | Each TOTP time step is accepted once (`users.mfa_last_step`, claimed with a conditional update).                                                              |
 | Password storage               | scrypt (N=2^15, r=8, p=3; OWASP profile), random salt; parameters stored with each hash so they can be raised.                                                |
 | TOTP secret theft from the DB  | Secrets are AES-256-GCM encrypted with `AUTH_ENCRYPTION_KEY`, bound to the user ID.                                                                           |
 | Forgotten password             | An admin issues a [password reset link](/modules/users#password-reset) (1 hour, single use, hash stored). Using it needs the MFA code and ends every session. |
+
+### Recovery codes
+
+Backup codes, so a lost phone doesn't lock the user out until an admin can reset their MFA.
+
+- **Issued at MFA setup.** The authenticator code that confirms enrolment also returns 10 codes in the `POST /v1/auth/mfa/verify` response. They are shown once; only hashes are stored.
+- **Format.** `xxxxx-xxxxx`: lower-case letters and digits without look-alikes (no `0`, `1`, `i`, `l`, `o`), about 49 bits each. Accepted with or without the dash, in any case, so `M4KFTNDFZ3` works for `m4kft-ndfz3`.
+- **Single use.** At the MFA step, `{ "recoveryCode": "…" }` replaces `{ "code": "…" }`. Spending a code is a conditional update (`used_at IS NULL`), so two requests with the same code can't both succeed. Wrong codes count toward the lockout.
+- **New set.** `POST /v1/auth/mfa/recovery-codes`, with the password and a current authenticator code, deletes every earlier code and returns 10 new ones.
+- **MFA reset.** An admin MFA reset (or `sfdh-db reset-password --reset-mfa`) deletes the codes; the next enrolment issues a new set.
+- **Profile.** `GET /v1/me` returns `recoveryCodesRemaining`.
+- **Storage.** `SHA-256(user ID + ":" + normalised code)`. The codes are random and high-entropy, so a slow hash adds nothing; the user ID stops one user's code matching another's row.
+- **Audit.** Each use writes `auth.mfa.recovery_code.used`; a new set writes `auth.mfa.recovery_codes.regenerated`. See [the audit log](/modules/audit-log#what-is-recorded).
 
 ### Single sign-on
 
@@ -87,13 +100,14 @@ The global guard runs these in order:
 
 ### Data
 
-| Table             | Purpose                                                                                                                                                                                            |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `users` (columns) | `password_hash`, `mfa_secret` (encrypted), `mfa_enabled_at`, `mfa_last_step`, `failed_logins`, `locked_until`, `password_reset_token_hash`, `password_reset_expires_at`, `password_reset_failures` |
-| `sso_connections` | One per IdP per workspace. OIDC client secret encrypted.                                                                                                                                           |
-| `sso_domains`     | Email domain → connection. The domain is the primary key, so a domain has one owner.                                                                                                               |
-| `sessions`        | One per signed-in browser.                                                                                                                                                                         |
-| `auth_flows`      | SSO sign-ins in progress (10 minutes, single use).                                                                                                                                                 |
+| Table                | Purpose                                                                                                                                                                                            |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `users` (columns)    | `password_hash`, `mfa_secret` (encrypted), `mfa_enabled_at`, `mfa_last_step`, `failed_logins`, `locked_until`, `password_reset_token_hash`, `password_reset_expires_at`, `password_reset_failures` |
+| `sso_connections`    | One per IdP per workspace. OIDC client secret encrypted.                                                                                                                                           |
+| `sso_domains`        | Email domain → connection. The domain is the primary key, so a domain has one owner.                                                                                                               |
+| `sessions`           | One per signed-in browser.                                                                                                                                                                         |
+| `mfa_recovery_codes` | One row per recovery code: `user_id`, `code_hash`, `used_at`. The app role can't change anything but `used_at`; a new set deletes the old rows.                                                    |
+| `auth_flows`         | SSO sign-ins in progress (10 minutes, single use).                                                                                                                                                 |
 
 All have `tenant_id` and row-level security. See [Database and tenancy](/modules/database#cross-tenant-lookups-for-sign-in) for the cross-tenant lookup functions.
 
@@ -153,17 +167,19 @@ For the web app team. All calls go to the API base URL (`/api` on staging; same 
   1. Ask for the email. Call [`POST /v1/auth/sso/discover`](/api/auth#find-out-whether-an-email-uses-sso).
   2. If `sso` is `true`: show "Sign in with SSO", which navigates the whole page (not `fetch`) to `startUrl`, adding `&returnTo=<path>` if needed. If `enforced` is `true`, hide the password field (admins can still use it from a "Sign in with password" link).
   3. Otherwise: ask for the password, call `POST /v1/auth/login`. On `409 workspace_required`, ask for the workspace and retry with `workspace`.
-  4. On `mfa_setup_required`: render `otpauthUrl` as a QR code and show `secret` for manual entry. On `mfa_required`: ask for the code. Then call `POST /v1/auth/mfa/verify`.
-  5. If the page loads with `?error=…&cause=…&fix=…`, show `cause` and `fix` (an SSO problem).
+  4. On `mfa_setup_required`: render `otpauthUrl` as a QR code and show `secret` for manual entry. On `mfa_required`: ask for the code, with a "Use a recovery code" link that switches the field. Then call `POST /v1/auth/mfa/verify` with `code` or `recoveryCode`.
+  5. If the response has `recoveryCodes` (first sign-in), show them once before continuing, with copy and download buttons and an "I've saved them" checkbox. If it has `recoveryCodesRemaining`, warn when it's 3 or fewer.
+  6. If the page loads with `?error=…&cause=…&fix=…`, show `cause` and `fix` (an SSO problem).
 - **Invitation page** (`/invite/<token>`): call [`POST /v1/auth/invitations/accept`](/api/auth#accept-an-invitation) with the token, the name and a password (at least 12 characters). Continue with MFA enrolment as above. If the workspace uses SSO, the password is optional: on `status: "accepted"`, navigate to `ssoStartUrl`.
 - **Password reset page** (`/reset-password/<token>`): call [`POST /v1/auth/password-reset/check`](/api/auth#open-a-password-reset-link) with the token. Show `email` and the workspace name, a new-password field (at least 12 characters) and, if `mfaRequired`, a 6-digit code field. Submit to [`POST /v1/auth/password-reset/complete`](/api/auth#set-a-new-password-from-a-reset-link), then go to the login page with `email` and `workspace` filled in. On an error, show `cause` and `fix`.
 - **Any `401`** from another endpoint means the session ended (idle, signed out by an admin, or never signed in): send the user to the login page and show `error.cause`. `401 mfa_required` means "go to the code step".
 - **Sign out:** `POST /v1/auth/logout`.
+- **Profile / security page:** show `recoveryCodesRemaining` from [`GET /v1/me`](/api/me), and a "Generate new codes" button that asks for the password and an authenticator code and calls [`POST /v1/auth/mfa/recovery-codes`](/api/auth#generate-new-recovery-codes). Show the new codes once.
 - **Admin screens:** SSO settings with the [SSO connections endpoints](/api/sso-connections); "Sign out everywhere" and "Reset MFA" buttons on the users list with [`POST /v1/users/{id}/sign-out`](/api/users#sign-a-user-out-everywhere) and [`POST /v1/users/{id}/mfa/reset`](/api/users#reset-a-user-s-mfa); "Reset password" with [`POST /v1/users/{id}/password-reset`](/api/users#issue-a-password-reset-link), showing `resetUrl` once with a copy button and `expiresAt`.
 
 ## API
 
-- [Sign-in endpoints](/api/auth): login, MFA, logout, invitations, SSO.
+- [Sign-in endpoints](/api/auth): login, MFA, recovery codes, logout, invitations, SSO.
 - [SSO connections](/api/sso-connections): admin settings.
 - [Users endpoints](/api/users): forced sign-out, MFA reset and password reset links.
 
@@ -171,6 +187,7 @@ For the web app team. All calls go to the API base URL (`/api` on staging; same 
 
 - `apps/api/src/auth/primitives.test.ts`: TOTP against the RFC 6238 test vectors, replay and drift window, AES-GCM tamper and context checks, password hashing, cookie format, `returnTo` sanitising, config validation.
 - `apps/api/src/auth/auth.test.ts` (needs the database): email sign-in and enrolment, the MFA-step restriction, wrong codes and replays, lockout, 12-hour idle timeout, activity keeping a session alive, forced sign-out (and RBAC on it), logout, MFA reset, the origin check, invitations, SSO connection admin (secret never returned, domain conflicts across workspaces, enforcement), end-to-end OIDC against a fake IdP with signed ID tokens and PKCE, and end-to-end SAML with signed assertions (tampered, wrong request and other-browser cases refused).
+- `apps/api/src/auth/recovery-codes.test.ts`: code format and normalising (no database); and, with the database, codes issued once at enrolment and stored only as hashes, sign-in with a code (with or without the dash), reuse and a race between two requests refused, another user's code refused, lockout after 10 wrong codes, generating a new set (password and code required; earlier codes stop working), admin MFA reset deleting the codes, and the count on `GET /v1/me`.
 - `apps/api/src/auth/password-reset.test.ts` (needs the database): password reset end to end; see [Users](/modules/users#testing).
 - `packages/db/src/rls.test.ts`: the new tables are covered by the "RLS on every table with `tenant_id`" check.
 
@@ -179,7 +196,8 @@ For the web app team. All calls go to the API base URL (`/api` on staging; same 
 - **Audit events.** Sign-ins, failed sign-ins, lockouts, sign-outs, MFA enrolment and resets, forced sign-outs and SSO connection changes are written to the [audit log](/modules/audit-log#what-is-recorded). A failed sign-in for an email that is in no workspace isn't, because there's no workspace to record it in.
 - **Password reset needs an admin.** An admin issues the [reset link](/modules/users#password-reset) and passes it on. Planned for Sprint 6, after deploy notifications add email sending: a "Forgot password?" link on the sign-in page emails the user a reset link. The response will be the same whether or not the email has an account.
 - **The web app has no reset page yet.** The `/reset-password/<token>` page is built in the web app with the other sign-in screens (see [Web app integration](#web-app-integration)).
-- **No MFA recovery codes yet.** Planned for Sprint 1: 10 single-use codes shown once at MFA setup, usable instead of the authenticator code (also when setting a new password from a reset link), regenerated on demand and deleted by an admin MFA reset.
+- **Recovery codes only work at sign-in.** They aren't accepted when setting a new password from a reset link, or instead of the authenticator code when generating a new set. A user who lost their phone and forgot their password needs an admin to reset both.
+- **The web app has no recovery-code screens yet.** Showing the codes at setup, the "Use a recovery code" option and the profile page are built with the other sign-in screens (see [Web app integration](#web-app-integration)).
 - **Domain ownership isn't verified** (no DNS check). The first workspace to claim a domain owns it; signing in by workspace slug always works. Planned for Sprint 2: a new domain stays pending until the admin publishes a DNS TXT record; only verified domains route users to SSO or count for SSO enforcement, and the first workspace to verify a domain gets it.
 - **The IdP user is matched by email,** not by the IdP's stable subject ID. Renamed emails need the user's email changed here too.
 - **No SAML single logout** and no encrypted assertions.

@@ -27,7 +27,7 @@ No parameters and no body.
     "inviteExpiresAt": null,
     "lastLoginAt": null,
     "hasPassword": true,
-    "mfaEnabled": false,
+    "mfaEnabled": true,
     "createdAt": "2026-12-12T06:35:58.906Z"
   },
   "tenant": {
@@ -43,18 +43,20 @@ No parameters and no body.
     "reports.view",
     "audit.view",
     "users.view"
-  ]
+  ],
+  "recoveryCodesRemaining": 9
 }
 ```
 
-| Field         | Type          | Description                                                                                                      |
-| ------------- | ------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `user`        | object        | The signed-in user. Same shape as in [Users](/api/users#user-object).                                            |
-| `tenant`      | object        | The workspace the user is signed in to.                                                                          |
-| `tenant.id`   | string (UUID) | Workspace ID.                                                                                                    |
-| `tenant.name` | string        | Display name, for example in the header of the app.                                                              |
-| `tenant.slug` | string        | Short URL-safe name.                                                                                             |
-| `permissions` | string[]      | Everything the user's role allows. Use it to show or hide actions. See [Roles and permissions](/reference/rbac). |
+| Field                    | Type          | Description                                                                                                                            |
+| ------------------------ | ------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `user`                   | object        | The signed-in user. Same shape as in [Users](/api/users#user-object).                                                                  |
+| `tenant`                 | object        | The workspace the user is signed in to.                                                                                                |
+| `tenant.id`              | string (UUID) | Workspace ID.                                                                                                                          |
+| `tenant.name`            | string        | Display name, for example in the header of the app.                                                                                    |
+| `tenant.slug`            | string        | Short URL-safe name.                                                                                                                   |
+| `permissions`            | string[]      | Everything the user's role allows. Use it to show or hide actions. See [Roles and permissions](/reference/rbac).                       |
+| `recoveryCodesRemaining` | number        | Unused [MFA recovery codes](/modules/sign-in#recovery-codes) the user has left, 0–10. Always 0 for users who sign in through SSO only. |
 
 ## Errors
 

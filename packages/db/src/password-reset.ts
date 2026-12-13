@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { type AuditActor, type AuditRequest, recordAuditEvent } from './audit.js';
 import type { Prisma, User } from './generated/prisma/client.js';
+import { clearMfaEnrolment } from './mfa.js';
 
 /** A reset link works for one hour. */
 export const PASSWORD_RESET_TTL_MS = 60 * 60_000;
@@ -40,7 +41,7 @@ export async function issuePasswordReset(
     /** How the link was issued, kept on the audit event. */
     via: 'api' | 'runbook';
     /**
-     * Also clear the authenticator enrolment (lost phone), with its own `user.mfa.reset` audit
+     * Also clear the authenticator enrolment and recovery codes (lost phone), with its own `user.mfa.reset` audit
      * event. For the runbook only; in the app an admin resets MFA separately.
      */
     resetMfa?: boolean;
@@ -58,10 +59,7 @@ export async function issuePasswordReset(
 
   const mfaWasEnabled = target.mfaEnabledAt !== null;
   if (input.resetMfa) {
-    await tx.user.update({
-      where: { id: target.id },
-      data: { mfaSecret: null, mfaEnabledAt: null, mfaLastStep: null },
-    });
+    const { unusedRecoveryCodes } = await clearMfaEnrolment(tx, target.id);
     await recordAuditEvent(tx, {
       tenantId: input.tenantId,
       action: 'user.mfa.reset',
@@ -69,7 +67,7 @@ export async function issuePasswordReset(
       target: { type: 'user', id: target.id, label: target.email },
       before: { mfaEnabled: mfaWasEnabled },
       after: { mfaEnabled: false },
-      metadata: { via: input.via },
+      metadata: { via: input.via, unusedRecoveryCodes },
       ...(input.request && { request: input.request }),
     });
   }

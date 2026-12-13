@@ -277,7 +277,7 @@ Admins can sign themselves out this way too. To stop someone signing back in, th
 
 ## Reset a user's MFA
 
-`POST /v1/users/{id}/mfa/reset` is for a lost or replaced phone. It removes the user's authenticator enrolment, unlocks the account and signs them out everywhere. Their next email sign-in shows a new QR code.
+`POST /v1/users/{id}/mfa/reset` is for a lost or replaced phone. It removes the user's authenticator enrolment, deletes their [recovery codes](/modules/sign-in#recovery-codes), unlocks the account and signs them out everywhere. Their next email sign-in shows a new QR code, and confirming it issues a new set of recovery codes.
 
 **Permission:** `users.manage` (admins only)
 
