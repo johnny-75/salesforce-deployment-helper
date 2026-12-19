@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
+  FolderKanban,
   KeyRound,
   LogOut,
   MoreHorizontal,
@@ -25,6 +26,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { TableCell, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { RoleSelect } from "./role-select";
+import { ProjectAccessDialog } from "./project-access-dialog";
 import {
   changeUserRole,
   resetUserMfa,
@@ -33,6 +35,7 @@ import {
   deactivateUser,
   reactivateUser,
   cancelUserInvitation,
+  projectAccessSummary,
   userLifecycleAction,
   type UserLifecycleAction,
   type WorkspaceUser,
@@ -62,6 +65,7 @@ export function UserRow({
     null,
   );
   const [selectedRole, setSelectedRole] = useState(user.role);
+  const [editingProjects, setEditingProjects] = useState(false);
   const [error, setError] = useState<unknown>();
   const [message, setMessage] = useState("");
   const action = useMutation({
@@ -134,6 +138,7 @@ export function UserRow({
     },
   });
   const manage = permissions.includes("users.manage");
+  const projects = projectAccessSummary(user);
   const lifecycle = userLifecycleAction(permissions, user.status);
   const lifecycleLabel =
     lifecycle === "deactivate"
@@ -174,6 +179,11 @@ export function UserRow({
         </StackedCell>
         <StackedCell label="Role" className="whitespace-nowrap">
           {user.role.replaceAll("_", " ")}
+        </StackedCell>
+        <StackedCell label="Projects" className="max-w-72">
+          <span className={projects.all ? "text-muted-foreground" : "break-words"}>
+            {projects.text}
+          </span>
         </StackedCell>
         <StackedCell label="Status">
           <StatusIndicator
@@ -237,6 +247,17 @@ export function UserRow({
                 >
                   <ShieldCheck />
                   Update role
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={action.isPending}
+                  onSelect={() => {
+                    setError(undefined);
+                    setMessage("");
+                    setEditingProjects(true);
+                  }}
+                >
+                  <FolderKanban />
+                  Projects and roles
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 {user.status === "invited" ? (
@@ -313,7 +334,7 @@ export function UserRow({
       </TableRow>
       {((error != null && !confirm) || message) && (
         <TableRow>
-          <TableCell colSpan={manage ? 6 : 5}>
+          <TableCell colSpan={manage ? 7 : 6}>
             {error != null && !confirm ? (
               <ApiErrorPanel error={error} onRetry={() => setError(undefined)} retrying={false} />
             ) : (
@@ -321,6 +342,16 @@ export function UserRow({
             )}
           </TableCell>
         </TableRow>
+      )}
+      {editingProjects && (
+        <ProjectAccessDialog
+          user={user}
+          onClose={() => setEditingProjects(false)}
+          onSaved={(text) => {
+            setEditingProjects(false);
+            setMessage(text);
+          }}
+        />
       )}
       <Dialog
         open={confirm !== null}

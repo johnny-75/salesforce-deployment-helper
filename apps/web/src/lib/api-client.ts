@@ -64,6 +64,11 @@ export function apiPatch<T>(path: string, schema: z.ZodType<T>, body: unknown): 
   return apiRequest(path, schema, { method: "PATCH", body: JSON.stringify(body) });
 }
 
+/** Browser-only full replacement with a validated response. */
+export function apiPut<T>(path: string, schema: z.ZodType<T>, body: unknown): Promise<T> {
+  return apiRequest(path, schema, { method: "PUT", body: JSON.stringify(body) });
+}
+
 /** Browser-only deletion; a 204 response is checked with z.void(). */
 export function apiDelete<T>(path: string, schema: z.ZodType<T>): Promise<T> {
   return apiRequest(path, schema, { method: "DELETE" });

@@ -8,14 +8,21 @@ import {
   type TenantTx,
   type User,
 } from '@sfdh/db';
-import { ROLE_PERMISSIONS, type Permission, type Role } from '@sfdh/types';
+import {
+  isProjectScoped,
+  type Permission,
+  type ProjectAccess,
+  type ProjectRole,
+  type Role,
+  workspacePermissions,
+} from '@sfdh/types';
 import type { Principal } from '../auth/principal.js';
 import { countRecoveryCodes } from '../auth/recovery-codes.js';
 import { SessionService } from '../auth/session.service.js';
 import { AuditService, originOf } from '../audit/audit.service.js';
 import { EMAIL_QUEUE_TOKEN, type EmailQueue } from '../email/email-queue.js';
 import { AppError } from '../errors/app-error.js';
-import type { InviteUserInput, UpdateUserInput } from './users.schemas.js';
+import type { InviteUserInput, ProjectAccessInput, UpdateUserInput } from './users.schemas.js';
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -33,12 +40,26 @@ export interface UserDto {
   hasPassword: boolean;
   /** Has finished authenticator-app enrolment. */
   mfaEnabled: boolean;
+  /** `all`: their role applies in every project. `selected`: only in `projects`. */
+  projectAccess: ProjectAccess;
+  /**
+   * With `selected`, the projects and the role in each, by name. Someone who is limited to
+   * selected projects themselves only sees the projects they share with this user.
+   */
+  projects: UserProjectDto[];
   createdAt: string;
+}
+
+export interface UserProjectDto {
+  id: string;
+  name: string;
+  role: ProjectRole;
 }
 
 export interface MeDto {
   user: UserDto;
   tenant: { id: string; name: string; slug: string };
+  /** Workspace-wide permissions. In a project, see that project's `permissions`. */
   permissions: readonly Permission[];
   /** Unused MFA recovery codes; 0 for users without an authenticator app (SSO only). */
   recoveryCodesRemaining: number;
@@ -69,7 +90,31 @@ function appUrl(): string {
   return (process.env.APP_URL ?? '').replace(/\/+$/, '');
 }
 
-export function toUserDto(user: User): UserDto {
+type UserProjectRow = { role: ProjectRole; project: { id: string; name: string } };
+
+/** The user's project roles, as the DTO lists them (sorted by project name). */
+function projectsOf(rows: UserProjectRow[] = []): UserProjectDto[] {
+  return rows
+    .map((row) => ({ id: row.project.id, name: row.project.name, role: row.role }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * Loads a user's project roles with the project names, in the same query as the user. A viewer
+ * limited to selected projects only sees the projects they are in themselves.
+ */
+export function userProjectsInclude(principal: Principal) {
+  return {
+    projectRoles: {
+      where: isProjectScoped(principal)
+        ? { project: { memberships: { some: { userId: principal.userId } } } }
+        : {},
+      select: { role: true, project: { select: { id: true, name: true } } },
+    },
+  } as const;
+}
+
+export function toUserDto(user: User & { projectRoles?: UserProjectRow[] }): UserDto {
   return {
     id: user.id,
     email: user.email,
@@ -81,6 +126,8 @@ export function toUserDto(user: User): UserDto {
     lastLoginAt: user.lastLoginAt?.toISOString() ?? null,
     hasPassword: user.passwordHash !== null,
     mfaEnabled: user.mfaEnabledAt !== null,
+    projectAccess: isProjectScoped(user) ? 'selected' : 'all',
+    projects: isProjectScoped(user) ? projectsOf(user.projectRoles) : [],
     createdAt: user.createdAt.toISOString(),
   };
 }
@@ -96,13 +143,18 @@ export class UsersService {
 
   async me(principal: Principal): Promise<MeDto> {
     return this.db.withTenant(principal.tenantId, async (tx) => {
-      const user = await tx.user.findUnique({ where: { id: principal.userId } });
-      const tenant = await tx.tenant.findUnique({ where: { id: principal.tenantId } });
+      const [user, tenant] = await Promise.all([
+        tx.user.findUnique({
+          where: { id: principal.userId },
+          include: userProjectsInclude(principal),
+        }),
+        tx.tenant.findUnique({ where: { id: principal.tenantId } }),
+      ]);
       if (!user || !tenant) throw AppError.unauthenticated();
       return {
         user: toUserDto(user),
         tenant: { id: tenant.id, name: tenant.name, slug: tenant.slug },
-        permissions: ROLE_PERMISSIONS[user.role],
+        permissions: workspacePermissions(user),
         recoveryCodesRemaining: await countRecoveryCodes(tx, user.id),
       };
     });
@@ -110,7 +162,10 @@ export class UsersService {
 
   async list(principal: Principal): Promise<UserDto[]> {
     const users = await this.db.withTenant(principal.tenantId, (tx) =>
-      tx.user.findMany({ orderBy: [{ createdAt: 'asc' }, { email: 'asc' }] }),
+      tx.user.findMany({
+        include: userProjectsInclude(principal),
+        orderBy: [{ createdAt: 'asc' }, { email: 'asc' }],
+      }),
     );
     return users.map(toUserDto);
   }
@@ -132,17 +187,23 @@ export class UsersService {
             : 'Change their role from the users list instead.',
         );
       }
+      // Admins always have access to every project, so re-inviting as admin ends any limits.
+      const endsLimits = input.role === 'admin' && !!existing?.projectScoped;
+      if (endsLimits) await tx.projectMembership.deleteMany({ where: { userId: existing.id } });
       const data = {
         role: input.role,
         invitedById: principal.userId,
         inviteTokenHash,
         inviteExpiresAt,
+        ...(endsLimits && { projectScoped: false }),
       };
       // Re-inviting replaces the old link, so only the newest invitation works.
+      const include = userProjectsInclude(principal);
       const invited = existing
-        ? await tx.user.update({ where: { id: existing.id }, data })
+        ? await tx.user.update({ where: { id: existing.id }, data, include })
         : await tx.user.create({
             data: { ...data, tenantId: principal.tenantId, email: input.email, status: 'invited' },
+            include,
           });
       await this.audit.record(tx, {
         ...originOf(principal),
@@ -175,7 +236,10 @@ export class UsersService {
 
   async update(principal: Principal, userId: string, input: UpdateUserInput): Promise<UserDto> {
     const user = await this.db.withTenant(principal.tenantId, async (tx) => {
-      const target = await tx.user.findUnique({ where: { id: userId } });
+      const target = await tx.user.findUnique({
+        where: { id: userId },
+        include: userProjectsInclude(principal),
+      });
       if (!target) throw AppError.notFound('The user');
       if (target.role === input.role) return target;
       if (target.role === 'admin' && target.status === 'active') {
@@ -186,20 +250,115 @@ export class UsersService {
           'change this role',
         );
       }
+      // Admins always have access to every project, so making someone an admin ends their limits.
+      const endsLimits = input.role === 'admin' && target.projectScoped;
+      if (endsLimits) await tx.projectMembership.deleteMany({ where: { userId: target.id } });
       const updated = await tx.user.update({
         where: { id: target.id },
-        data: { role: input.role },
+        data: { role: input.role, ...(endsLimits && { projectScoped: false }) },
+        include: userProjectsInclude(principal),
       });
       await this.audit.record(tx, {
         ...originOf(principal),
         action: 'user.role.changed',
         target: { type: 'user', id: target.id, label: target.email },
-        before: { role: target.role },
-        after: { role: updated.role },
+        before: { role: target.role, ...(endsLimits && { projectAccess: 'selected' }) },
+        after: { role: updated.role, ...(endsLimits && { projectAccess: 'all' }) },
       });
       return updated;
     });
     return toUserDto(user);
+  }
+
+  /**
+   * "All projects" (the workspace role in every project) or "Selected projects" with a role in
+   * each. Saving replaces the user's list. Admins always have access to every project.
+   */
+  async setProjectAccess(
+    principal: Principal,
+    userId: string,
+    input: ProjectAccessInput,
+  ): Promise<UserDto> {
+    return this.db.withTenant(principal.tenantId, async (tx) => {
+      // Locked, so two admins saving at once cannot interleave their lists.
+      const locked = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+      const target = locked[0]
+        ? await tx.user.findUnique({
+            where: { id: userId },
+            include: {
+              projectRoles: {
+                select: { role: true, project: { select: { id: true, name: true } } },
+              },
+            },
+          })
+        : null;
+      if (!target) throw AppError.notFound('The user');
+      const wanted = input.access === 'selected' ? input.projects : [];
+      if (input.access === 'selected' && target.role === 'admin') {
+        throw AppError.conflict(
+          `${target.email} is an admin, and admins always have access to every project.`,
+          'Change their workspace role first, then choose their projects.',
+        );
+      }
+      const projects = wanted.length
+        ? await tx.project.findMany({
+            where: { id: { in: wanted.map((p) => p.projectId) } },
+            select: { id: true, name: true },
+          })
+        : [];
+      if (projects.length !== wanted.length) {
+        throw AppError.badRequest(
+          'One or more of the chosen projects no longer exist.',
+          'Reload the page and choose the projects again.',
+        );
+      }
+
+      const name = new Map(projects.map((p) => [p.id, p.name]));
+      const before = {
+        projectAccess: target.projectScoped ? 'selected' : 'all',
+        projects: projectsOf(target.projectRoles).map(({ id, name, role }) => ({ id, name, role })),
+      };
+      const after = {
+        projectAccess: input.access,
+        projects: wanted
+          .map((p) => ({ id: p.projectId, name: name.get(p.projectId) ?? '', role: p.role }))
+          .sort((a, b) => a.name.localeCompare(b.name)),
+      };
+      const changed = JSON.stringify(before) !== JSON.stringify(after);
+      if (changed) {
+        await tx.projectMembership.deleteMany({ where: { userId: target.id } });
+        if (wanted.length) {
+          await tx.projectMembership.createMany({
+            data: wanted.map((p) => ({
+              tenantId: principal.tenantId,
+              projectId: p.projectId,
+              userId: target.id,
+              role: p.role,
+            })),
+          });
+        }
+        if (target.projectScoped !== (input.access === 'selected')) {
+          await tx.user.update({
+            where: { id: target.id },
+            data: { projectScoped: input.access === 'selected' },
+          });
+        }
+        await this.audit.record(tx, {
+          ...originOf(principal),
+          action: 'user.project_access.changed',
+          target: { type: 'user', id: target.id, label: target.email },
+          before,
+          after,
+        });
+      }
+      return toUserDto(
+        await tx.user.findUniqueOrThrow({
+          where: { id: target.id },
+          include: userProjectsInclude(principal),
+        }),
+      );
+    });
   }
 
   /** Forced sign-out: every session of the user ends, and their next request is rejected. */
@@ -225,7 +384,10 @@ export class UsersService {
    */
   async resetMfa(principal: Principal, userId: string): Promise<UserDto> {
     return this.db.withTenant(principal.tenantId, async (tx) => {
-      const target = await tx.user.findUnique({ where: { id: userId } });
+      const target = await tx.user.findUnique({
+        where: { id: userId },
+        include: userProjectsInclude(principal),
+      });
       if (!target) throw AppError.notFound('The user');
       const { user, unusedRecoveryCodes } = await clearMfaEnrolment(tx, target.id, {
         failedLogins: 0,
@@ -240,7 +402,7 @@ export class UsersService {
         after: { mfaEnabled: false },
         metadata: { revokedSessions, unusedRecoveryCodes },
       });
-      return toUserDto(user);
+      return toUserDto({ ...user, projectRoles: target.projectRoles });
     });
   }
 
@@ -272,8 +434,16 @@ export class UsersService {
           );
       }
     }
+    const projectRoles = isProjectScoped(issued.user)
+      ? await this.db.withTenant(principal.tenantId, (tx) =>
+          tx.projectMembership.findMany({
+            where: { userId: issued.user.id, ...userProjectsInclude(principal).projectRoles.where },
+            select: { role: true, project: { select: { id: true, name: true } } },
+          }),
+        )
+      : [];
     return {
-      user: toUserDto(issued.user),
+      user: toUserDto({ ...issued.user, projectRoles }),
       resetUrl: `${appUrl()}${passwordResetPath(issued.token)}`,
       expiresAt: issued.expiresAt.toISOString(),
       mfaRequired: issued.user.mfaEnabledAt !== null,
@@ -286,7 +456,10 @@ export class UsersService {
    */
   async deactivate(principal: Principal, userId: string): Promise<UserDto> {
     return this.db.withTenant(principal.tenantId, async (tx) => {
-      const target = await tx.user.findUnique({ where: { id: userId } });
+      const target = await tx.user.findUnique({
+        where: { id: userId },
+        include: userProjectsInclude(principal),
+      });
       if (!target) throw AppError.notFound('The user');
       if (target.status === 'disabled') return toUserDto(target);
       if (target.status === 'invited') {
@@ -329,7 +502,12 @@ export class UsersService {
         after: { status: 'disabled' },
         metadata: { revokedSessions, resetLinkCancelled: target.passwordResetTokenHash !== null },
       });
-      return toUserDto(await tx.user.findUniqueOrThrow({ where: { id: target.id } }));
+      return toUserDto(
+        await tx.user.findUniqueOrThrow({
+          where: { id: target.id },
+          include: userProjectsInclude(principal),
+        }),
+      );
     });
   }
 
@@ -339,7 +517,10 @@ export class UsersService {
    */
   async reactivate(principal: Principal, userId: string): Promise<UserDto> {
     return this.db.withTenant(principal.tenantId, async (tx) => {
-      const target = await tx.user.findUnique({ where: { id: userId } });
+      const target = await tx.user.findUnique({
+        where: { id: userId },
+        include: userProjectsInclude(principal),
+      });
       if (!target) throw AppError.notFound('The user');
       if (target.status === 'active') return toUserDto(target);
       if (target.status === 'invited') {
@@ -360,7 +541,12 @@ export class UsersService {
         before: { status: target.status },
         after: { status: 'active' },
       });
-      return toUserDto(await tx.user.findUniqueOrThrow({ where: { id: target.id } }));
+      return toUserDto(
+        await tx.user.findUniqueOrThrow({
+          where: { id: target.id },
+          include: userProjectsInclude(principal),
+        }),
+      );
     });
   }
 

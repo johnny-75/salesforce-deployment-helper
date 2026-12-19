@@ -10,6 +10,8 @@ import {
   deactivateUser,
   reactivateUser,
   cancelUserInvitation,
+  projectAccessSummary,
+  setUserProjectAccess,
 } from "./users-api";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -21,6 +23,8 @@ const user = {
   status: "invited",
   hasPassword: false,
   mfaEnabled: false,
+  projectAccess: "all",
+  projects: [],
 };
 describe("SFDH-111 user management", () => {
   it("offers management only with users.manage", () => {
@@ -239,5 +243,44 @@ describe("SFDH-112 user lifecycle", () => {
       status: 409,
       nextStep: "Deactivate them instead.",
     });
+  });
+});
+
+describe("roles per project", () => {
+  it("summarises a user's projects for the Projects column", () => {
+    expect(projectAccessSummary({ projectAccess: "all", projects: [] })).toEqual({
+      all: true,
+      text: "All projects",
+    });
+    expect(projectAccessSummary({ projectAccess: "selected", projects: [] }).text).toBe(
+      "No projects",
+    );
+    expect(
+      projectAccessSummary({
+        projectAccess: "selected",
+        projects: [
+          { id: "a", name: "Sales Cloud", role: "release_manager" },
+          { id: "b", name: "Service Cloud", role: "developer" },
+        ],
+      }).text,
+    ).toBe("Sales Cloud (release manager), Service Cloud (developer)");
+  });
+  it("replaces a user's project access with PUT", async () => {
+    const saved = {
+      ...user,
+      projectAccess: "selected",
+      projects: [{ id: "a", name: "Sales Cloud", role: "viewer" }],
+    };
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify(saved)));
+    vi.stubGlobal("fetch", fetcher);
+    const input = {
+      access: "selected" as const,
+      projects: [{ projectId: "a", role: "viewer" as const }],
+    };
+    expect((await setUserProjectAccess("u1", input)).projects).toHaveLength(1);
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/v1/users/u1/project-access",
+      expect.objectContaining({ method: "PUT", body: JSON.stringify(input) }),
+    );
   });
 });

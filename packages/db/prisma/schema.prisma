@@ -78,6 +78,9 @@ model User {
   email                  String
   name                   String?
   role                   Role
+  /// False: the workspace role applies in every project. True: the user only sees the projects in
+  /// their project memberships, with the role given there (never true for admins).
+  projectScoped          Boolean    @default(false) @map("project_scoped")
   status                 UserStatus @default(invited)
   invitedById            String?    @map("invited_by_id") @db.Uuid
   /// SHA-256 of the invitation token; the token itself is never stored.
@@ -111,8 +114,10 @@ model User {
   orgOAuthFlows   OrgOAuthFlow[]
   gitInstallFlows GitInstallFlow[]
   projectDrafts   ProjectDraft[]
+  projectRoles    ProjectMembership[]
 
   @@unique([tenantId, email])
+  @@unique([id, tenantId])
   @@index([email])
   @@map("users")
 }
@@ -738,6 +743,7 @@ model Project {
   repoConnection RepoConnection         @relation(fields: [repoConnectionId, tenantId], references: [id, tenantId], onDelete: Restrict)
   prodOrg        OrgConnection          @relation(fields: [prodOrgConnectionId, tenantId], references: [id, tenantId], onDelete: Restrict)
   validationOrgs ProjectValidationOrg[]
+  memberships    ProjectMembership[]
 
   @@unique([id, tenantId])
   @@index([tenantId])
@@ -760,6 +766,35 @@ model ProjectValidationOrg {
   @@index([orgConnectionId])
   @@index([tenantId])
   @@map("project_validation_orgs")
+}
+
+/// Roles a user limited to selected projects can have in one of them. Admins always have access to
+/// every project, so there is no admin project role.
+enum ProjectRole {
+  release_manager
+  developer
+  viewer
+
+  @@map("project_role")
+}
+
+/// A user's role in one project. Only used for users with `projectScoped`: they see only these
+/// projects. Removed with the project or the user.
+model ProjectMembership {
+  tenantId  String      @map("tenant_id") @db.Uuid
+  projectId String      @map("project_id") @db.Uuid
+  userId    String      @map("user_id") @db.Uuid
+  role      ProjectRole
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project Project @relation(fields: [projectId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  user    User    @relation(fields: [userId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@id([userId, projectId])
+  @@index([projectId])
+  @@index([tenantId])
+  @@map("project_memberships")
 }
 
 /// The New project wizard's progress, kept on the server so connecting an org or installing the

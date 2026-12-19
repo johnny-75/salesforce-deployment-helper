@@ -9,7 +9,7 @@ import {
   Patch,
   Post,
 } from '@nestjs/common';
-import { CurrentPrincipal, RequirePermission } from '../auth/decorators.js';
+import { CurrentPrincipal, ProjectRoute, RequirePermission } from '../auth/decorators.js';
 import type { Principal } from '../auth/principal.js';
 import { parse } from '../errors/validation.js';
 import {
@@ -19,9 +19,17 @@ import {
   updateProjectDraftSchema,
   updateProjectSchema,
 } from './projects.schemas.js';
-import { type ProjectDraftDto, type ProjectDto, ProjectsService } from './projects.service.js';
+import {
+  type ProjectAccessUserDto,
+  type ProjectDraftDto,
+  type ProjectDto,
+  ProjectsService,
+} from './projects.service.js';
 
-/** Projects. Everyone signed in can read them; changing settings needs `projects.manage`. */
+/**
+ * Projects. Everyone signed in can read the projects they have access to (all of them, unless an
+ * admin limited them to selected projects); changing settings needs `projects.manage` there.
+ */
 @Controller('projects')
 export class ProjectsController {
   constructor(@Inject(ProjectsService) private readonly projects: ProjectsService) {}
@@ -32,11 +40,24 @@ export class ProjectsController {
   }
 
   @Get(':id')
+  @ProjectRoute()
   get(@CurrentPrincipal() principal: Principal, @Param('id') id: string): Promise<ProjectDto> {
     return this.projects.get(principal, parse(projectIdSchema, id));
   }
 
+  /** Who can work in the project, and whether through their workspace role or a project role. */
+  @Get(':id/access')
+  @ProjectRoute()
+  @RequirePermission('users.view')
+  access(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id') id: string,
+  ): Promise<{ users: ProjectAccessUserDto[] }> {
+    return this.projects.access(principal, parse(projectIdSchema, id));
+  }
+
   @Patch(':id')
+  @ProjectRoute()
   @RequirePermission('projects.manage')
   update(
     @CurrentPrincipal() principal: Principal,
@@ -74,6 +95,7 @@ export class ProjectDraftsController {
   }
 
   @Get(':id')
+  @ProjectRoute()
   get(@CurrentPrincipal() principal: Principal, @Param('id') id: string): Promise<ProjectDraftDto> {
     return this.projects.getDraft(principal, parse(projectDraftIdSchema, id));
   }

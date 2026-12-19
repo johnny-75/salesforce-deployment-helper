@@ -10,6 +10,15 @@ export const userSchema = z.object({
   status: z.enum(["invited", "active", "disabled"]),
   hasPassword: z.boolean(),
   mfaEnabled: z.boolean(),
+  /** `all`: the role applies in every project. `selected`: only in `projects`, with their roles. */
+  projectAccess: z.enum(["all", "selected"]),
+  projects: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      role: z.enum(["release_manager", "developer", "viewer"]),
+    }),
+  ),
   invitedAt: z.string().nullable().optional(),
   inviteExpiresAt: z.string().nullable().optional(),
   lastLoginAt: z.string().nullable().optional(),

@@ -52,6 +52,8 @@ The API logs a warning at start-up whenever the header is trusted. The Docker im
 
 The matrix lives in `@sfdh/types` (`ROLE_PERMISSIONS`, `can(role, permission)`), so the API and the web app use the same rules. `GET /v1/me` returns the caller's permissions, so the web app can hide actions the user can't take. See [Roles and permissions](/reference/rbac) for what each permission covers.
 
+**Roles per project.** An admin can limit a user to selected projects with a role in each (see [Roles per project](/reference/rbac#roles-per-project)). The principal carries `projectScoped`, returned by the same sign-in lookup as the role, so users with all projects cost no extra query. On a route marked `@ProjectRoute()`, the guard resolves the user's role in that project through `ProjectAccessService` (one indexed lookup, only for limited users): a project they aren't in answers `404`, and `@RequirePermission()` is checked against the project role. Elsewhere, a limited user only has their workspace-wide permissions.
+
 Separation of duties is stricter than the matrix: a release manager can approve deploys, but never their own release. That rule arrives with the Approvals feature.
 
 ### Adding a protected route
@@ -66,6 +68,8 @@ export class ReleasesController {
   }
 }
 ```
+
+A route that acts on one project adds `@ProjectRoute()` (the route parameter holding the project ID, `id` by default), so the permission is checked against the user's role in that project. Never check roles inside a service.
 
 Every route is protected by default. Use `@Public()` only for health checks and for sign-in endpoints. Use `@SkipOriginCheck()` only for endpoints an outside site posts to by design (the SAML ACS).
 

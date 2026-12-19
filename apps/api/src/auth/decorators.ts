@@ -6,6 +6,7 @@ export const IS_PUBLIC = 'sfdh:public';
 export const REQUIRED_PERMISSION = 'sfdh:permission';
 export const ALLOW_MFA_PENDING = 'sfdh:allow-mfa-pending';
 export const SKIP_ORIGIN_CHECK = 'sfdh:skip-origin-check';
+export const PROJECT_ROUTE = 'sfdh:project-route';
 
 /** The route needs no sign-in (health checks and the sign-in endpoints themselves). */
 export const Public = (): MethodDecorator & ClassDecorator => SetMetadata(IS_PUBLIC, true);
@@ -24,6 +25,14 @@ export const SkipOriginCheck = (): MethodDecorator & ClassDecorator =>
 /** The signed-in user's role must grant this permission (RBAC matrix in @sfdh/types). */
 export const RequirePermission = (permission: Permission): MethodDecorator & ClassDecorator =>
   SetMetadata(REQUIRED_PERMISSION, permission);
+
+/**
+ * The route acts on one project, whose ID is the `param` route parameter. The auth guard resolves
+ * the user's access to it: a user limited to other projects gets 404 (so names stay private), and
+ * `@RequirePermission()` is checked against their role in this project.
+ */
+export const ProjectRoute = (param = 'id'): MethodDecorator & ClassDecorator =>
+  SetMetadata(PROJECT_ROUTE, param);
 
 /** Injects the signed-in user. Only valid on routes behind the auth guard. */
 export const CurrentPrincipal = createParamDecorator(

@@ -35,9 +35,9 @@ import {
 } from "@/components/ui/sidebar";
 import { operatorMeQuery } from "@/lib/operator-api";
 import { meQuery } from "@/lib/password-reset-api";
-import { canManageUsers } from "@/lib/users-api";
 
-type Item = { title: string; to: string; icon: LucideIcon; managersOnly?: boolean };
+/** `permission`: shown only to people whose `/me` permissions include it. */
+type Item = { title: string; to: string; icon: LucideIcon; permission?: string };
 
 /** The side menu. A new page gets an entry here, in the group it belongs to. */
 const GROUPS: { label: string; items: Item[] }[] = [
@@ -47,7 +47,7 @@ const GROUPS: { label: string; items: Item[] }[] = [
       { title: "Overview", to: "/", icon: LayoutDashboard },
       { title: "Projects", to: "/projects", icon: FolderKanban },
       { title: "Releases", to: "/releases", icon: Rocket },
-      { title: "Audit log", to: "/audit", icon: ScrollText },
+      { title: "Audit log", to: "/audit", icon: ScrollText, permission: "audit.view" },
     ],
   },
   {
@@ -61,7 +61,7 @@ const GROUPS: { label: string; items: Item[] }[] = [
     label: "Administration",
     items: [
       { title: "Users", to: "/users", icon: Users },
-      { title: "Single sign-on", to: "/settings/sso", icon: KeyRound, managersOnly: true },
+      { title: "Single sign-on", to: "/settings/sso", icon: KeyRound, permission: "users.manage" },
     ],
   },
   { label: "Account", items: [{ title: "Security", to: "/security", icon: UserCog }] },
@@ -205,7 +205,7 @@ function ShellFrame({
 /** The frame around every signed-in page: side menu, top bar, then the page. */
 export function AppShell({ children }: { children: ReactNode }) {
   const me = useQuery(meQuery);
-  const manage = canManageUsers(me.data?.permissions ?? []);
+  const permissions = me.data?.permissions ?? [];
   const user = me.data?.user;
   return (
     <ShellFrame
@@ -214,9 +214,19 @@ export function AppShell({ children }: { children: ReactNode }) {
       subtitle="Salesforce production"
       groups={GROUPS.map((group) => ({
         ...group,
-        items: group.items.filter((item) => !item.managersOnly || manage),
+        items: group.items.filter(
+          (item) => !item.permission || permissions.includes(item.permission),
+        ),
       }))}
-      person={user && { name: user.name ?? user.email, detail: user.role.replace("_", " ") }}
+      person={
+        user && {
+          name: user.name ?? user.email,
+          detail:
+            user.projectAccess === "selected"
+              ? "Selected projects"
+              : user.role.replaceAll("_", " "),
+        }
+      }
       context={me.data?.tenant.name}
       session={<SessionMenu />}
     >

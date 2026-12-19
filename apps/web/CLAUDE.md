@@ -59,6 +59,7 @@ Optimise as you build. Every change should leave the app at least as fast and li
 | Route `<head>`                                               | `head: pageHead("Projects", { description, noReferrer, operator })`                                                                                                             | `lib/page-head.ts`                                          |
 | Dates, SHAs, counts                                          | `formatDateTime`, `shortSha`, `plural`                                                                                                                                          | `lib/format.ts`                                             |
 | Show controls by permission                                  | `const manage = usePermission(canManageProjects)`                                                                                                                               | `hooks/use-permission.ts`                                   |
+| Show controls inside one project                             | The project's own `permissions` (`canManageProjects(project.permissions)`), never `/me`: a user limited to selected projects has a role per project | `lib/projects-api.ts` |
 | Leave for Salesforce/GitHub/SSO                              | `const start = useRedirectMutation(() => startX().then((r) => r.url))`; disable buttons with `start.leaving`                                                                    | `hooks/use-redirect-mutation.ts`                            |
 | Poll after "Check again"/"Sync"                              | `const { query, track, isWaiting } = useTrackedRefresh({ query, items, stamp, pollWhile })`                                                                                     | `hooks/use-tracked-refresh.ts`                              |
 
@@ -68,7 +69,7 @@ Feature components live in `components/<feature>/` (for example `connections/org
 
 1. Add `src/lib/<feature>-api.ts` with the schemas, `queryOptions`, mutations, labels and `canX`, plus tests for its pure helpers.
 2. Add `src/routes/<path>.tsx` with `head: pageHead(...)`, then `Page` → `StatGrid` → notices → `QueryState` → `Panel`s.
-3. Add it to `GROUPS` in `app-shell.tsx` (`managersOnly` if needed), and to `isPublicPath` only if it works signed out.
+3. Add it to `GROUPS` in `app-shell.tsx` (`permission` if only some people may see it), and to `isPublicPath` only if it works signed out.
 4. Mutations: `useMutation` + `ApiErrorPanel` with `onRetry`, and `invalidateQueries` on the feature's query-key prefix.
 5. Run `pnpm --filter @sfdh/web typecheck && pnpm --filter @sfdh/web lint && pnpm --filter @sfdh/web test`.
 6. Look at the page at 360 px and 390 px (browser dev tools, device mode) as well as on desktop. Check that nothing scrolls sideways, tables stack into cards, and every action can be reached.

@@ -1,15 +1,17 @@
 import { type CanActivate, type ExecutionContext, Inject, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { can, type Permission } from '@sfdh/types';
+import { isProjectScoped, type Permission, workspacePermissions } from '@sfdh/types';
 import { AppError } from '../errors/app-error.js';
 import { AUTH_CONFIG, type AuthConfig } from './auth.config.js';
 import { type AuthFailure, Authenticator } from './authenticator.js';
 import {
   ALLOW_MFA_PENDING,
   IS_PUBLIC,
+  PROJECT_ROUTE,
   REQUIRED_PERMISSION,
   SKIP_ORIGIN_CHECK,
 } from './decorators.js';
+import { leastProjectRoleWith, ProjectAccessService } from './project-access.service.js';
 import { IS_OPERATOR_ROUTE } from '../operator/operator.metadata.js';
 import { type AuthRequest, requestContext } from './principal.js';
 
@@ -43,6 +45,10 @@ function failureCause(failure: AuthFailure, idleTimeoutMs: number): string {
   }
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const roleLabel = (role: string) => role.replaceAll('_', ' ');
+
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /**
@@ -51,7 +57,8 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
  * - every route requires a signed-in, active user unless marked @Public() or it is an operator
  *   console route (those have their own guard and cookie);
  * - a session still waiting for its TOTP code only reaches @AllowMfaPending() routes;
- * - the user's role must grant the route's @RequirePermission().
+ * - the user's role must grant the route's @RequirePermission(); on a @ProjectRoute() that is the
+ *   role in that project (ProjectAccessService), and a project the user is not in is "not found".
  */
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -59,6 +66,7 @@ export class AuthGuard implements CanActivate {
     @Inject(Reflector) private readonly reflector: Reflector,
     @Inject(Authenticator) private readonly authenticator: Authenticator,
     @Inject(AUTH_CONFIG) private readonly config: AuthConfig,
+    @Inject(ProjectAccessService) private readonly projectAccess: ProjectAccessService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -99,23 +107,52 @@ export class AuthGuard implements CanActivate {
       );
     }
     request.mfaPending = result.mfaPending;
-    request.principal = {
+    const principal = {
       userId: user.id,
       tenantId: user.tenantId,
       email: user.email,
       role: user.role,
+      projectScoped: user.projectScoped,
       sessionId: result.sessionId,
       request: requestContext(request),
     };
+    request.principal = principal;
 
     const permission = this.reflector.getAllAndOverride<Permission | undefined>(
       REQUIRED_PERMISSION,
       targets,
     );
-    if (permission && !can(user.role, permission)) {
+    const projectParam = this.reflector.getAllAndOverride<string | undefined>(
+      PROJECT_ROUTE,
+      targets,
+    );
+    if (projectParam) {
+      // A malformed ID is left to the controller's validation, which refuses it (400).
+      const projectId = request.params?.[projectParam];
+      if (!projectId || !UUID.test(projectId)) return true;
+      const grant = await this.projectAccess.grant(principal, projectId);
+      if (!grant) throw AppError.notFound('The project');
+      if (permission && !grant.permissions.includes(permission)) {
+        const least = leastProjectRoleWith(permission);
+        throw AppError.forbidden(
+          isProjectScoped(principal)
+            ? `Your role in this project (${roleLabel(grant.role)}) cannot ${PERMISSION_LABELS[permission]}.`
+            : `Your role (${roleLabel(grant.role)}) cannot ${PERMISSION_LABELS[permission]}.`,
+          least
+            ? `Ask an admin for the ${roleLabel(least)} role in this project.`
+            : 'Ask an admin in your workspace to do this, or to change your role.',
+        );
+      }
+      return true;
+    }
+    if (permission && !workspacePermissions(principal).includes(permission)) {
       throw AppError.forbidden(
-        `Your role (${user.role.replace('_', ' ')}) cannot ${PERMISSION_LABELS[permission]}.`,
-        'Ask an admin in your workspace to do this, or to change your role.',
+        isProjectScoped(principal)
+          ? `You have access to selected projects only, so you cannot ${PERMISSION_LABELS[permission]} outside them.`
+          : `Your role (${roleLabel(user.role)}) cannot ${PERMISSION_LABELS[permission]}.`,
+        isProjectScoped(principal)
+          ? 'Ask an admin in your workspace to do this, or to give you access to all projects.'
+          : 'Ask an admin in your workspace to do this, or to change your role.',
       );
     }
     return true;

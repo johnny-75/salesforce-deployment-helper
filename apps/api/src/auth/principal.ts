@@ -6,7 +6,10 @@ export interface Principal {
   userId: string;
   tenantId: string;
   email: string;
+  /** The workspace role. For project work, see the project grant (ProjectAccessService). */
   role: Role;
+  /** Limited to selected projects, with a role in each (never an admin). */
+  projectScoped: boolean;
   /** The browser session behind the request; null for development header sign-in. */
   sessionId: string | null;
   /** Where the request came from, for the audit log. */
@@ -20,6 +23,8 @@ export interface AuthRequest {
   method?: string;
   headers: Record<string, string | string[] | undefined>;
   principal?: Principal;
+  /** Route parameters (set by the router before guards run). */
+  params?: Record<string, string | undefined>;
   /** Set when the session has passed the password step but not the TOTP step yet. */
   mfaPending?: boolean;
 }
