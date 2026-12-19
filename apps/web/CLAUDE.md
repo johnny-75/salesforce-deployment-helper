@@ -28,6 +28,15 @@ The team builds this app by hand together with each ticket's backend work. It is
 - **Accessibility:** every icon-only button gets an `aria-label`. Repeated row buttons name their item (`aria-label={`Check ${orgLabel(org)} again`}`). Loading uses `role="status"` with a label. Errors use `role="alert"`. Long values use `break-words`/`break-all` and `min-w-0` so nothing overflows on small screens.
 - **Mobile first-class:** every screen must work on a phone, from 360 px up to `max-w-screen-2xl`. No sideways page scroll, and no control or column reachable only by sideways scrolling. Wrap action rows (`flex flex-wrap gap-2`). Use responsive grid columns (`grid sm:grid-cols-2`), never a fixed `grid-cols-2` for content that can be long. Truncate only where the full value is shown elsewhere; otherwise wrap (`break-words`). Every list table is a `StackedTable`, which becomes one card per row below 768 px. Touch targets are at least 40 px (`size-10` icon buttons, `min-h-10` menu items). Dialogs use `max-h-[90dvh] overflow-y-auto`.
 
+## Performance (a priority, not an afterthought)
+
+Optimise as you build. Every change should leave the app at least as fast and light as it was.
+
+- **Bundle:** routes are code-split (`autoCodeSplitting`), so keep heavy code inside the route or a lazily loaded component that needs it. Check what a new dependency costs (`pnpm build` prints chunk sizes) and prefer what is already installed. Import lucide icons by name. Never import a whole library for one helper. The shared first-load chunk (`index-*.js`, about 100 kB gzip today) must not grow without a reason given in the PR.
+- **Network:** one request per piece of data. Share `queryOptions` so pages reuse the cache instead of refetching. Use `select` to subscribe to part of a response (`usePermission` does this). Poll only while something is in progress (`useTrackedRefresh`, `refetchInterval` as a function returning `false` otherwise), never on a fixed timer. Paginate long lists (`useInfiniteQuery`, as the audit log does). Invalidate the narrowest query-key prefix after a mutation.
+- **Rendering:** don't spread `useQuery` results (it subscribes to every field). Derive values while rendering instead of copying them into state plus `useEffect`. Give list items stable `key`s from IDs. Use `useMemo`/`useCallback` only when a measurement or a dependency array needs it, not by reflex. Keep state close to where it is used so a keystroke doesn't re-render the page.
+- **CSS:** Tailwind utilities and the tokens; no runtime CSS-in-JS. Animations respect `prefers-reduced-motion`.
+
 ## Shared building blocks (use these first)
 
 | Need                                                         | Use                                                                                                                                                                             | From                                                        |
