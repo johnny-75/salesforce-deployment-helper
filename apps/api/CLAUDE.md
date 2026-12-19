@@ -11,6 +11,14 @@ One folder per feature: `<feature>.module.ts`, `<feature>.controller.ts`, `<feat
 - **DTOs:** map rows with an exported `toXDto(row)` function in the service file, so tokens and internal columns never leak and other modules can reuse the shape. Timestamps go out as ISO strings.
 - **Schemas:** IDs are `z.uuid({ message: 'must be a … ID' })`. Messages are written for people, because `parse` puts them into the 400 response.
 
+## Performance (a priority, not an afterthought)
+
+- **Queries:** select only the columns the DTO needs. No N+1 queries: load related rows with `include`/`in` in one query, or batch them. Every list that can grow without limit (events, releases, check runs, findings) is paginated with a cursor, as the audit log is. Add a Prisma index for every new filter or sort column, in the same migration.
+- **Transactions:** keep `withTenant` transactions short. Never wait on Redis, HTTP or anything slow inside one. Run independent awaits with `Promise.all`.
+- **Requests:** a request does its DB work and enqueues; anything slow or external belongs in a worker job. Queue calls time out (5 s) instead of hanging.
+- **Payloads:** DTOs carry what the screen needs, not whole rows. Exports stream instead of loading everything into memory.
+- **Worker:** respect the one-deploy-per-org lock, reuse Salesforce/GitHub connections within a job, and poll Salesforce async jobs with backoff.
+
 ## Errors
 
 - Throw `AppError` (`errors/app-error.ts`). Every error has a `code`, a `cause` and a `fix` (the next step); `AppErrorFilter` sends `{ error: { code, cause, fix, requestId } }`. Use the factories (`AppError.badRequest`, `notFound('The project')`, `conflict`, `forbidden`) or `new AppError(status, code, cause, fix)` for a specific code the web app reacts to.

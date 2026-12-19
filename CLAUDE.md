@@ -86,6 +86,7 @@ Release states (Mode A): `draft → checking → ready → approved → backing_
 ## Conventions
 
 - The web app is built by hand in this repo together with each ticket's backend work (no Lovable). Keep its look and feel, make every screen work on phones (360 px and up) as well as desktop, and reuse its shared components and hooks: see `apps/web/CLAUDE.md`. Backend patterns and shared helpers (job queues, errors, redirects): see `apps/api/CLAUDE.md`. When a pattern appears a second time, extract it into a shared component/helper and list it in that file.
+- Performance is a priority on both sides: small bundles, no needless requests or re-renders, paginated lists, indexed queries, no N+1 queries, and slow work in workers. The rules are in the "Performance" sections of `apps/web/CLAUDE.md` and `apps/api/CLAUDE.md`.
 - TypeScript strict; ESLint + Prettier; unit tests for all checks-engine logic; integration tests against reference Salesforce orgs for anything that calls Salesforce.
 - Golden-file tests for the metadata normaliser, per metadata type.
 - Conventional commits; PRs need passing lint, type-check and tests.
