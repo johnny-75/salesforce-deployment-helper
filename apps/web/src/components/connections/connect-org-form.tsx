@@ -1,10 +1,11 @@
 import { useId, useState, type FormEvent } from "react";
-import { useMutation } from "@tanstack/react-query";
 import { Cloud } from "lucide-react";
-import { ApiErrorPanel } from "@/components/api-error-panel";
+import { ApiErrorPanel } from "@/components/feedback/api-error-panel";
+import { ChoiceCard, ChoiceGroup } from "@/components/forms/choice-card";
+import { Field } from "@/components/forms/field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { useRedirectMutation } from "@/hooks/use-redirect-mutation";
 import { startOrgConnect, type OrgType } from "@/lib/connections-api";
 
 const TYPES: { value: OrgType; title: string; detail: string }[] = [
@@ -26,62 +27,53 @@ export function ConnectOrgForm({
   const id = useId();
   const [orgType, setOrgType] = useState<OrgType>(fixedType ?? "production");
   const [myDomain, setMyDomain] = useState("");
-  const start = useMutation({
-    mutationFn: async () => {
-      return startOrgConnect({ orgType, myDomain, projectDraftId });
-    },
-    gcTime: 0,
-    onSuccess: ({ authorizeUrl }) => window.location.assign(authorizeUrl),
+  const start = useRedirectMutation(async () => {
+    // orgConnectInput throws an explained error for a bad address before anything is sent.
+    const { authorizeUrl } = await startOrgConnect({ orgType, myDomain, projectDraftId });
+    return authorizeUrl;
   });
   const submit = (event: FormEvent) => {
     event.preventDefault();
     start.mutate();
   };
-  const leaving = start.isPending || start.isSuccess;
+  const leaving = start.leaving;
   return (
     <form onSubmit={submit} className="space-y-4">
       {!fixedType && (
-        <fieldset>
-          <legend className="text-sm font-medium">Org type</legend>
-          <div className="mt-2 grid gap-2">
-            {TYPES.map((type) => (
-              <label
-                key={type.value}
-                className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm has-checked:border-primary has-checked:bg-accent/50"
-              >
-                <input
-                  type="radio"
-                  name={`${id}-type`}
-                  className="mt-1 accent-primary"
-                  checked={orgType === type.value}
-                  onChange={() => setOrgType(type.value)}
-                />
-                <span className="min-w-0">
-                  <span className="font-medium">{type.title}</span>
-                  <span className="block break-words text-muted-foreground">{type.detail}</span>
-                </span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        <ChoiceGroup legend="Org type">
+          {TYPES.map((type) => (
+            <ChoiceCard
+              key={type.value}
+              name={`${id}-type`}
+              checked={orgType === type.value}
+              onChange={() => setOrgType(type.value)}
+              title={type.title}
+              detail={type.detail}
+            />
+          ))}
+        </ChoiceGroup>
       )}
-      <div className="space-y-1.5">
-        <Label htmlFor={`${id}-domain`}>My Domain login address (optional)</Label>
-        <Input
-          id={`${id}-domain`}
-          value={myDomain}
-          onChange={(event) => setMyDomain(event.target.value)}
-          placeholder={
-            orgType === "sandbox" ? "acme--uat.sandbox.my.salesforce.com" : "acme.my.salesforce.com"
-          }
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <p className="text-xs text-muted-foreground">
-          Only needed when the org blocks sign-in through {""}
-          {orgType === "sandbox" ? "test.salesforce.com" : "login.salesforce.com"}.
-        </p>
-      </div>
+      <Field
+        label="My Domain login address (optional)"
+        hint={`Only needed when the org blocks sign-in through ${
+          orgType === "sandbox" ? "test.salesforce.com" : "login.salesforce.com"
+        }.`}
+      >
+        {(props) => (
+          <Input
+            {...props}
+            value={myDomain}
+            onChange={(event) => setMyDomain(event.target.value)}
+            placeholder={
+              orgType === "sandbox"
+                ? "acme--uat.sandbox.my.salesforce.com"
+                : "acme.my.salesforce.com"
+            }
+            autoComplete="off"
+            spellCheck={false}
+          />
+        )}
+      </Field>
       <p className="text-sm text-muted-foreground">
         You approve the connection on Salesforce's own page, so this app never sees a password. Sign
         in there as a{" "}

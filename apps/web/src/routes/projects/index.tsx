@@ -2,11 +2,11 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Cloud, FolderKanban, GitBranch, Hourglass, Plus } from "lucide-react";
-import { ApiErrorPanel } from "@/components/api-error-panel";
+import { ApiErrorPanel } from "@/components/feedback/api-error-panel";
+import { QueryState } from "@/components/feedback/query-state";
 import { EmptyState, Page, Panel, StatCard, StatGrid } from "@/components/layout/page";
-import { formatDateTime } from "@/components/releases/labels";
+import { formatDateTime } from "@/lib/format";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import {
   Table,
@@ -17,7 +17,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { orgStatus } from "@/lib/connections-api";
-import { meQuery } from "@/lib/password-reset-api";
+import { usePermission } from "@/hooks/use-permission";
 import {
   MODE_LABELS,
   STEP_LABELS,
@@ -26,15 +26,15 @@ import {
   draftsQuery,
   projectsQuery,
 } from "@/lib/projects-api";
+import { pageHead } from "@/lib/page-head";
 
 export const Route = createFileRoute("/projects/")({
-  head: () => ({ meta: [{ title: "Projects · Salesforce Prod Deployment Helper" }] }),
+  head: pageHead("Projects"),
   component: ProjectsPage,
 });
 
 function ProjectsPage() {
-  const me = useQuery(meQuery);
-  const manage = canManageProjects(me.data?.permissions ?? []);
+  const manage = usePermission(canManageProjects);
   const projects = useQuery(projectsQuery);
   const drafts = useQuery({ ...draftsQuery, enabled: manage });
   const client = useQueryClient();
@@ -131,76 +131,74 @@ function ProjectsPage() {
           </ul>
         </Panel>
       )}
-      {projects.isPending ? (
-        <div className="space-y-3" role="status" aria-label="Loading projects">
-          <Skeleton className="h-12 w-full" />
-          <Skeleton className="h-12 w-full" />
-        </div>
-      ) : projects.isError ? (
-        <ApiErrorPanel
-          error={projects.error}
-          onRetry={() => void projects.refetch()}
-          retrying={projects.isFetching}
-        />
-      ) : list.length === 0 ? (
-        <EmptyState title="No projects yet.">
-          {manage
-            ? "Start with New project: name it, pick its repository, its production org and the sandboxes to validate in."
-            : "An admin or release manager can create the first project."}
-        </EmptyState>
-      ) : (
-        <Panel flush aria-label="Projects">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Project</TableHead>
-                <TableHead>Repository</TableHead>
-                <TableHead>Production org</TableHead>
-                <TableHead>Sandboxes</TableHead>
-                <TableHead>Mode</TableHead>
-                <TableHead>API version</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {list.map((project) => {
-                const status = orgStatus({ status: project.prodOrg.status, warning: null });
-                return (
-                  <TableRow key={project.id}>
-                    <TableCell>
-                      <Link
-                        to="/projects/$projectId"
-                        params={{ projectId: project.id }}
-                        className="font-medium underline-offset-4 hover:underline"
-                      >
-                        {project.name}
-                      </Link>
-                    </TableCell>
-                    <TableCell>
-                      <StatusIndicator tone={project.repository.selectable ? "success" : "danger"}>
-                        {project.repository.fullName}
-                        {project.repository.selectable ? "" : " (not readable)"}
-                      </StatusIndicator>
-                    </TableCell>
-                    <TableCell>
-                      <StatusIndicator tone={status.tone}>
-                        {project.prodOrg.orgName ?? project.prodOrg.orgId}
-                        {project.prodOrg.status === "connected" ? "" : ` (${status.label})`}
-                      </StatusIndicator>
-                    </TableCell>
-                    <TableCell>{project.validationOrgs.length}</TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      {MODE_LABELS[project.mode].title.split(" — ")[0]}
-                    </TableCell>
-                    <TableCell className="font-mono text-xs">
-                      {project.effectiveApiVersion ?? "Unknown"}
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </Panel>
-      )}
+      <QueryState
+        query={projects}
+        loading="Loading projects"
+        isEmpty={() => list.length === 0}
+        empty={
+          <EmptyState title="No projects yet.">
+            {manage
+              ? "Start with New project: name it, pick its repository, its production org and the sandboxes to validate in."
+              : "An admin or release manager can create the first project."}
+          </EmptyState>
+        }
+      >
+        {() => (
+          <Panel flush aria-label="Projects">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Project</TableHead>
+                  <TableHead>Repository</TableHead>
+                  <TableHead>Production org</TableHead>
+                  <TableHead>Sandboxes</TableHead>
+                  <TableHead>Mode</TableHead>
+                  <TableHead>API version</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {list.map((project) => {
+                  const status = orgStatus({ status: project.prodOrg.status, warning: null });
+                  return (
+                    <TableRow key={project.id}>
+                      <TableCell>
+                        <Link
+                          to="/projects/$projectId"
+                          params={{ projectId: project.id }}
+                          className="font-medium underline-offset-4 hover:underline"
+                        >
+                          {project.name}
+                        </Link>
+                      </TableCell>
+                      <TableCell>
+                        <StatusIndicator
+                          tone={project.repository.selectable ? "success" : "danger"}
+                        >
+                          {project.repository.fullName}
+                          {project.repository.selectable ? "" : " (not readable)"}
+                        </StatusIndicator>
+                      </TableCell>
+                      <TableCell>
+                        <StatusIndicator tone={status.tone}>
+                          {project.prodOrg.orgName ?? project.prodOrg.orgId}
+                          {project.prodOrg.status === "connected" ? "" : ` (${status.label})`}
+                        </StatusIndicator>
+                      </TableCell>
+                      <TableCell>{project.validationOrgs.length}</TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {MODE_LABELS[project.mode].title.split(" — ")[0]}
+                      </TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {project.effectiveApiVersion ?? "Unknown"}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </Panel>
+        )}
+      </QueryState>
     </Page>
   );
 }

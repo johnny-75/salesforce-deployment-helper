@@ -1,0 +1,34 @@
+# API (`apps/api`) conventions
+
+NestJS on Fastify. The API authenticates, checks permissions, reads and writes Postgres and enqueues jobs. It never calls Salesforce, Git, DNS, SMTP or S3; the worker does. Reuse the helpers below instead of copying code between modules. When a pattern appears a second time, move it into a shared helper and list it here.
+
+## Module layout
+
+One folder per feature: `<feature>.module.ts`, `<feature>.controller.ts`, `<feature>.service.ts`, `<feature>.schemas.ts` (zod) and `<feature>.test.ts` (integration tests against the local Postgres from `docker compose up -d`). A queue the feature uses goes in its own file next to them (`check-queue.ts`).
+
+- **Controllers stay thin.** They validate input with `parse(schema, body)` from `errors/validation.ts`, take the user from `@CurrentPrincipal()`, guard with `@RequirePermission('x.manage')` (RBAC matrix in `@sfdh/types`) or `@Public()`, call one service method and return a DTO. Set `@HttpCode(200)` on POSTs that only start something, `202` when a job does the work.
+- **Services own the rules.** Every query runs in `this.db.withTenant(tenantId, (tx) => …)` so Postgres RLS applies. Every change that affects prod or security writes `this.audit.record(tx, …)` in the same transaction (use `recordAlone` only when there is no transaction).
+- **DTOs:** map rows with an exported `toXDto(row)` function in the service file, so tokens and internal columns never leak and other modules can reuse the shape. Timestamps go out as ISO strings.
+- **Schemas:** IDs are `z.uuid({ message: 'must be a … ID' })`. Messages are written for people, because `parse` puts them into the 400 response.
+
+## Errors
+
+- Throw `AppError` (`errors/app-error.ts`). Every error has a `code`, a `cause` and a `fix` (the next step); `AppErrorFilter` sends `{ error: { code, cause, fix, requestId } }`. Use the factories (`AppError.badRequest`, `notFound('The project')`, `conflict`, `forbidden`) or `new AppError(status, code, cause, fix)` for a specific code the web app reacts to.
+- Unexpected errors become a 500 with the request ID. Never put tokens, secrets or Salesforce responses in a message or log.
+
+## Shared helpers
+
+| Need                                                       | Use                                                                                                                                                                                                                               | From                    |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| Hand work to the worker                                    | A `JobQueueSpec<T>` (queue name from `@sfdh/types`, `jobName`, a dedupe `jobId`, `retry`, `unavailable()` error) plus `createJobQueue(spec)`, provided under a `Symbol` token. Tests read `MemoryJobQueue.jobs` and set `failing` | `queues/job-queue.ts`   |
+| Best-effort email                                          | `EmailQueue` (`enqueue` returns `false` instead of throwing)                                                                                                                                                                      | `email/email-queue.ts`  |
+| Send the browser on (OAuth, SSO, GitHub callbacks)         | `redirectBrowser(reply, location, { cookie })`: a 302 that is never cached and sends no Referer                                                                                                                                   | `http/redirect.ts`      |
+| Read callback query/form fields                            | `stringFields(query)`, then `parse`                                                                                                                                                                                               | `http/request-input.ts` |
+| Validate input                                             | `parse(schema, input)` → 400 with field-level detail                                                                                                                                                                              | `errors/validation.ts`  |
+| Request IP/UA/ID for sessions and audit                    | `requestContext(request)`                                                                                                                                                                                                         | `auth/principal.ts`     |
+| Flow cookies binding a redirect round trip to this browser | `parseCookies`, the `*_FLOW_COOKIE` names                                                                                                                                                                                         | `auth/cookies.ts`       |
+| Safe return paths                                          | `safeReturnTo`                                                                                                                                                                                                                    | `auth/auth.schemas.ts`  |
+
+## Before a PR
+
+`pnpm --filter @sfdh/api typecheck && pnpm --filter @sfdh/api test` (needs `docker compose up -d` and `pnpm db:migrate`), and `pnpm lint` from the repo root. Update `apps/docs` (module page, API reference with real samples, environment variables, release notes), as the root `CLAUDE.md` requires.

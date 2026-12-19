@@ -1,6 +1,7 @@
 import { useId } from "react";
+import { ChoiceCard, ChoiceGroup } from "@/components/forms/choice-card";
+import { Field } from "@/components/forms/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   MODES,
   MODE_LABELS,
@@ -16,9 +17,6 @@ export type SettingsValue = Pick<
   "releaseBranchPattern" | "apiVersion" | "mode" | "policy"
 >;
 
-const choice =
-  "flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm has-checked:border-primary has-checked:bg-accent/50";
-
 /** Branch pattern, API version, mode and policy: the same fields in the wizard and on a project. */
 export function SettingsFields({
   value,
@@ -31,106 +29,93 @@ export function SettingsFields({
   maxApiVersion: string | null | undefined;
 }) {
   const id = useId();
+  const policy = (change: Partial<SettingsValue["policy"]>) =>
+    onChange({ ...value, policy: { ...value.policy, ...change } });
   return (
     <div className="grid gap-x-6 gap-y-5 md:grid-cols-2">
-      <div className="space-y-1.5">
-        <Label htmlFor={`${id}-branch`}>Release branch pattern</Label>
-        <Input
-          id={`${id}-branch`}
-          value={value.releaseBranchPattern}
-          onChange={(event) => onChange({ ...value, releaseBranchPattern: event.target.value })}
-          className="font-mono"
-          spellCheck={false}
-          maxLength={200}
-        />
-        <p className="text-xs text-muted-foreground">
-          Branches releases are cut from. <code>*</code> matches anything except a slash.
-        </p>
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor={`${id}-api`}>API version</Label>
-        <Input
-          id={`${id}-api`}
-          value={value.apiVersion ?? ""}
-          onChange={(event) =>
-            onChange({ ...value, apiVersion: event.target.value.trim() || null })
-          }
-          placeholder={maxApiVersion ? `Newest (${maxApiVersion} now)` : "Newest the org supports"}
-          inputMode="decimal"
-          className="font-mono"
-        />
-        <p className="text-xs text-muted-foreground">
-          Leave empty to always use the newest version the production org supports
-          {maxApiVersion ? `, currently ${maxApiVersion}` : ""}.
-        </p>
-      </div>
-      <fieldset className="md:col-span-2">
-        <legend className="text-sm font-medium">Mode</legend>
-        <div className="mt-2 grid gap-2 lg:grid-cols-3">
+      <Field
+        label="Release branch pattern"
+        hint={
+          <>
+            Branches releases are cut from. <code>*</code> matches anything except a slash.
+          </>
+        }
+      >
+        {(props) => (
+          <Input
+            {...props}
+            value={value.releaseBranchPattern}
+            onChange={(event) => onChange({ ...value, releaseBranchPattern: event.target.value })}
+            className="font-mono"
+            spellCheck={false}
+            maxLength={200}
+          />
+        )}
+      </Field>
+      <Field
+        label="API version"
+        hint={`Leave empty to always use the newest version the production org supports${
+          maxApiVersion ? `, currently ${maxApiVersion}` : ""
+        }.`}
+      >
+        {(props) => (
+          <Input
+            {...props}
+            value={value.apiVersion ?? ""}
+            onChange={(event) =>
+              onChange({ ...value, apiVersion: event.target.value.trim() || null })
+            }
+            placeholder={
+              maxApiVersion ? `Newest (${maxApiVersion} now)` : "Newest the org supports"
+            }
+            inputMode="decimal"
+            className="font-mono"
+          />
+        )}
+      </Field>
+      <div className="md:col-span-2">
+        <ChoiceGroup legend="Mode" className="lg:grid-cols-3">
           {MODES.map((mode) => (
-            <label key={mode} className={choice}>
-              <input
-                type="radio"
-                name={`${id}-mode`}
-                className="mt-1 accent-primary"
-                checked={value.mode === mode}
-                onChange={() => onChange({ ...value, mode })}
-              />
-              <span>
-                <span className="font-medium">{MODE_LABELS[mode].title}</span>
-                <span className="block text-muted-foreground">{MODE_LABELS[mode].detail}</span>
-              </span>
-            </label>
+            <ChoiceCard
+              key={mode}
+              name={`${id}-mode`}
+              checked={value.mode === mode}
+              onChange={() => onChange({ ...value, mode })}
+              title={MODE_LABELS[mode].title}
+              detail={MODE_LABELS[mode].detail}
+            />
           ))}
-        </div>
-      </fieldset>
-      <fieldset>
-        <legend className="text-sm font-medium">Default test level</legend>
-        <div className="mt-2 grid gap-2">
-          {TEST_LEVELS.map((level) => (
-            <label key={level} className={choice}>
-              <input
-                type="radio"
-                name={`${id}-tests`}
-                className="mt-1 accent-primary"
-                checked={value.policy.defaultTestLevel === level}
-                onChange={() =>
-                  onChange({ ...value, policy: { ...value.policy, defaultTestLevel: level } })
-                }
-              />
-              <span className="font-medium">{TEST_LEVEL_LABELS[level]}</span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
-      <fieldset>
-        <legend className="text-sm font-medium">Who may override blockers</legend>
-        <div className="mt-2 grid gap-2">
-          {OVERRIDE_ROLES.map((role) => (
-            <label key={role} className={choice}>
-              <input
-                type="checkbox"
-                className="mt-1 accent-primary"
-                checked={value.policy.overrideRoles.includes(role)}
-                onChange={(event) =>
-                  onChange({
-                    ...value,
-                    policy: {
-                      ...value.policy,
-                      overrideRoles: OVERRIDE_ROLES.filter((existing) =>
-                        existing === role
-                          ? event.target.checked
-                          : value.policy.overrideRoles.includes(existing),
-                      ),
-                    },
-                  })
-                }
-              />
-              <span className="font-medium">{OVERRIDE_ROLE_LABELS[role]}</span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
+        </ChoiceGroup>
+      </div>
+      <ChoiceGroup legend="Default test level">
+        {TEST_LEVELS.map((level) => (
+          <ChoiceCard
+            key={level}
+            name={`${id}-tests`}
+            checked={value.policy.defaultTestLevel === level}
+            onChange={() => policy({ defaultTestLevel: level })}
+            title={TEST_LEVEL_LABELS[level]}
+          />
+        ))}
+      </ChoiceGroup>
+      <ChoiceGroup legend="Who may override blockers">
+        {OVERRIDE_ROLES.map((role) => (
+          <ChoiceCard
+            key={role}
+            type="checkbox"
+            checked={value.policy.overrideRoles.includes(role)}
+            onChange={(checked) =>
+              policy({
+                // Keep the roles in their canonical order whichever is ticked first.
+                overrideRoles: OVERRIDE_ROLES.filter((existing) =>
+                  existing === role ? checked : value.policy.overrideRoles.includes(existing),
+                ),
+              })
+            }
+            title={OVERRIDE_ROLE_LABELS[role]}
+          />
+        ))}
+      </ChoiceGroup>
     </div>
   );
 }

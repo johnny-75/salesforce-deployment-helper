@@ -1,5 +1,7 @@
 import { useId, type ReactNode } from "react";
-import type { LucideIcon } from "lucide-react";
+import { Link, type LinkProps } from "@tanstack/react-router";
+import { ArrowLeft, type LucideIcon } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
 /** The body of every signed-in page: heading row, then content that fills the width. */
@@ -133,6 +135,86 @@ export function EmptyState({ title, children }: { title: string; children: React
     <div className="rounded-xl border border-dashed bg-card/60 p-10 text-center">
       <p className="font-medium">{title}</p>
       <p className="mt-1 text-sm text-muted-foreground">{children}</p>
+    </div>
+  );
+}
+
+/** Skeleton rows while something loads; `label` is what screen readers hear. */
+export function LoadingRows({
+  label,
+  rows = 2,
+  rowHeight = "h-12",
+}: {
+  label: string;
+  rows?: number;
+  rowHeight?: string;
+}) {
+  return (
+    <div className="space-y-3" role="status" aria-label={label}>
+      {Array.from({ length: rows }, (_, index) => (
+        <Skeleton key={index} className={cn("w-full", rowHeight)} />
+      ))}
+    </div>
+  );
+}
+
+/** The small link above a page title that leads back to its parent list (`Page`'s `back`). */
+export function BackLink({
+  children,
+  ...link
+}: Pick<LinkProps, "to" | "params" | "search"> & { children: ReactNode }) {
+  return (
+    <Link
+      {...link}
+      className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+    >
+      <ArrowLeft size={14} aria-hidden="true" />
+      {children}
+    </Link>
+  );
+}
+
+const FACT_LAYOUTS = {
+  /** One fact under another, values emphasised: a side panel or a summary. */
+  stack: "space-y-3 [&_dd]:font-medium",
+  /** Two or three columns of small labels: details inside a card. */
+  grid: "grid gap-x-6 gap-y-2 sm:grid-cols-2 2xl:grid-cols-3 [&_dd]:break-all [&_dt]:text-xs",
+} as const;
+
+/** Label/value pairs. Wrap `Fact`s in it; the same look wherever details are listed. */
+export function Facts({
+  layout = "stack",
+  className,
+  children,
+}: {
+  layout?: keyof typeof FACT_LAYOUTS;
+  className?: string;
+  children: ReactNode;
+}) {
+  return <dl className={cn("text-sm", FACT_LAYOUTS[layout], className)}>{children}</dl>;
+}
+
+/** One label and its value. An empty value shows `fallback` in muted text. */
+export function Fact({
+  label,
+  fallback,
+  children,
+}: {
+  label: string;
+  fallback?: string;
+  children: ReactNode;
+}) {
+  const empty = children === null || children === undefined || children === "";
+  return (
+    <div className="min-w-0">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 break-words">
+        {empty && fallback ? (
+          <span className="font-normal text-muted-foreground">{fallback}</span>
+        ) : (
+          children
+        )}
+      </dd>
     </div>
   );
 }

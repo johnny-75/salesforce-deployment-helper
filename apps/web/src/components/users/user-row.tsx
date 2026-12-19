@@ -11,7 +11,7 @@ import {
   UserRoundX,
   X,
 } from "lucide-react";
-import { ApiErrorPanel } from "@/components/api-error-panel";
+import { ApiErrorPanel } from "@/components/feedback/api-error-panel";
 import { Button } from "@/components/ui/button";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import {
@@ -38,6 +38,7 @@ import {
   type WorkspaceUser,
 } from "@/lib/users-api";
 import { canIssuePasswordReset, issueResetLink } from "@/lib/password-reset-api";
+import { SuccessNotice } from "@/components/feedback/success-notice";
 
 export type UserLink = {
   kind: "invitation" | "reset";
@@ -313,9 +314,7 @@ export function UserRow({
             {error != null && !confirm ? (
               <ApiErrorPanel error={error} onRetry={() => setError(undefined)} retrying={false} />
             ) : (
-              <p role="status" className="text-sm text-success">
-                {message}
-              </p>
+              <SuccessNotice>{message}</SuccessNotice>
             )}
           </TableCell>
         </TableRow>

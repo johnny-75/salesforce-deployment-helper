@@ -19,7 +19,7 @@ pnpm workspaces link the packages; Turborepo runs tasks in dependency order and 
 | ------------------------ | --------------------- | -------------------------------------------------------- |
 | `apps/api`               | `@sfdh/api`           | NestJS (Fastify) HTTP API                                |
 | `apps/worker`            | `@sfdh/worker`        | BullMQ job processors                                    |
-| `apps/web`               | `@sfdh/web`           | React front end, synced from Lovable with `git subtree`  |
+| `apps/web`               | `@sfdh/web`           | React + Vite front end                                   |
 | `apps/cli`               | `@sfdh/cli`           | `sfdh` command-line tool (oclif)                         |
 | `apps/docs`              | `@sfdh/docs`          | This site                                                |
 | `packages/db`            | `@sfdh/db`            | Prisma schema, migrations, tenant-scoped database access |

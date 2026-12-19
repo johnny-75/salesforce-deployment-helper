@@ -106,7 +106,7 @@ Locally: `pnpm db:create-operator you@example.test --name "Your Name"`, then ope
 
 ## Usage / API
 
-All endpoints are in [Operator console endpoints](/api/operator). The web app's console (built in Lovable) has:
+All endpoints are in [Operator console endpoints](/api/operator). The web app's console has:
 
 - **`/operator/setup/<token>`**: [check the link](/api/operator#open-a-setup-link), then [choose a password](/api/operator#choose-a-password) (at least 16 characters), show the QR code from `otpauthUrl` and the `secret` for typing in, and [confirm a code](/api/operator#verify-the-authenticator-code).
 - **`/operator/login`**: [password](/api/operator#sign-in), then always the [code](/api/operator#verify-the-authenticator-code).

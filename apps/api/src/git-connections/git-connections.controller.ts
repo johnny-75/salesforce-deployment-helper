@@ -19,6 +19,8 @@ import {
   requestContext,
 } from '../auth/principal.js';
 import { parse } from '../errors/validation.js';
+import { redirectBrowser } from '../http/redirect.js';
+import { stringFields } from '../http/request-input.js';
 import {
   gitInstallationIdSchema,
   listRepoConnectionsSchema,
@@ -29,16 +31,6 @@ import {
   GitConnectionsService,
   type RepoConnectionDto,
 } from './git-connections.service.js';
-
-function strings(input: unknown): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (input && typeof input === 'object') {
-    for (const [key, value] of Object.entries(input)) {
-      if (typeof value === 'string') out[key] = value;
-    }
-  }
-  return out;
-}
 
 /**
  * GitHub App installations. Everyone signed in can see them; installing and syncing need
@@ -85,14 +77,8 @@ export class GitInstallationsController {
     @Res() reply: AuthReply,
   ): Promise<void> {
     const binding = parseCookies(request.headers.cookie)[GIT_INSTALL_FLOW_COOKIE];
-    const location = await this.git.callback(strings(query), binding, requestContext(request));
-    reply
-      .status(302)
-      .header('set-cookie', this.git.cookieCleared())
-      .header('location', location)
-      .header('cache-control', 'no-store')
-      .header('referrer-policy', 'no-referrer')
-      .send();
+    const location = await this.git.callback(stringFields(query), binding, requestContext(request));
+    redirectBrowser(reply, location, { cookie: this.git.cookieCleared() });
   }
 
   @Get(':id')
@@ -125,7 +111,7 @@ export class RepoConnectionsController {
     @CurrentPrincipal() principal: Principal,
     @Query() query: unknown,
   ): Promise<{ repositories: RepoConnectionDto[] }> {
-    const filter = parse(listRepoConnectionsSchema, strings(query));
+    const filter = parse(listRepoConnectionsSchema, stringFields(query));
     return { repositories: await this.git.listRepositories(principal, filter) };
   }
 }

@@ -235,16 +235,3 @@ export function callbackError(
     search.error,
   );
 }
-
-/**
- * A check or sync asked for from the page: wait until its timestamp changes, at most a minute.
- * `previous` is the timestamp when it was asked for.
- */
-export type PendingRefresh = { id: string; previous: string | null; until: number };
-export function stillWaiting(
-  pending: PendingRefresh,
-  current: string | null | undefined,
-  now: number,
-): boolean {
-  return current !== undefined && current === pending.previous && now < pending.until;
-}

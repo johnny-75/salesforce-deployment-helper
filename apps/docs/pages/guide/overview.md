@@ -15,7 +15,7 @@ Both modes share one checks engine: drift detection, validation with readable er
 
 ```
 apps/
-  web/            React + Vite front end (built in Lovable, synced into this repo)
+  web/            React + Vite front end
   api/            NestJS (Fastify): auth, RBAC, releases and the public REST API
   worker/         BullMQ workers: the only code that talks to Salesforce, Git and S3
   cli/            sfdh CLI (oclif)

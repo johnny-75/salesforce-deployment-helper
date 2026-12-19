@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { TriangleAlert } from "lucide-react";
 import QRCode from "qrcode";
-import { ApiErrorPanel } from "@/components/api-error-panel";
+import { ApiErrorPanel } from "@/components/feedback/api-error-panel";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { CodeField } from "@/components/auth/code-field";
 import { RecoveryCodesPanel } from "@/components/auth/recovery-codes-panel";

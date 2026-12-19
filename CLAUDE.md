@@ -29,7 +29,7 @@ Blockers stop Mode A and fail Mode B unless a release manager overrides with a r
 ## Tech stack
 
 - TypeScript everywhere, Node 22 LTS, pnpm workspaces + Turborepo.
-- `apps/web` React + Vite, TanStack Query, Tailwind; live progress via server-sent events.
+- `apps/web` React + Vite, TanStack Router + Query, Tailwind v4 + shadcn/ui; live progress via server-sent events.
 - `apps/api` NestJS (Fastify); auth, RBAC, releases, public REST API.
 - `apps/worker` BullMQ workers on Redis; the ONLY code that talks to Salesforce, Git and S3.
 - `apps/cli` `sfdh` CLI (oclif), plus a GitHub Action wrapping it.
@@ -85,6 +85,7 @@ Release states (Mode A): `draft → checking → ready → approved → backing_
 
 ## Conventions
 
+- The web app is built by hand in this repo together with each ticket's backend work (no Lovable). Keep its look and feel and reuse its shared components and hooks: see `apps/web/CLAUDE.md`. Backend patterns and shared helpers (job queues, errors, redirects): see `apps/api/CLAUDE.md`. When a pattern appears a second time, extract it into a shared component/helper and list it in that file.
 - TypeScript strict; ESLint + Prettier; unit tests for all checks-engine logic; integration tests against reference Salesforce orgs for anything that calls Salesforce.
 - Golden-file tests for the metadata normaliser, per metadata type.
 - Conventional commits; PRs need passing lint, type-check and tests.

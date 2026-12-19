@@ -5,7 +5,7 @@ coverage
 pnpm-lock.yaml
 backlog
 
-# apps/web is synced from Lovable; its formatting is checked by its own ESLint config (prettier/prettier rule) in `pnpm lint`.
+# apps/web keeps its own Prettier settings (apps/web/.prettierrc); `pnpm lint` checks them through its ESLint config (prettier/prettier rule).
 apps/web
 
 # Generated Prisma client

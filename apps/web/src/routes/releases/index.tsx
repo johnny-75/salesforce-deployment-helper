@@ -1,11 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ApiErrorPanel } from "@/components/api-error-panel";
+import { QueryState } from "@/components/feedback/query-state";
 import { CircleAlert, CircleCheck, Loader, Rocket } from "lucide-react";
 import { EmptyState, Page, Panel, StatCard, StatGrid } from "@/components/layout/page";
 import { SeverityBadge, StateBadge } from "@/components/releases/badges";
-import { formatDateTime, shortSha } from "@/components/releases/labels";
-import { Skeleton } from "@/components/ui/skeleton";
+import { formatDateTime, shortSha } from "@/lib/format";
 import {
   Table,
   TableBody,
@@ -17,23 +16,11 @@ import {
 import { isInProgress } from "@/lib/release-report";
 import { releasesQuery } from "@/lib/releases-api";
 import type { Release } from "@/lib/types";
+import { pageHead } from "@/lib/page-head";
 
 export const Route = createFileRoute("/releases/")({
-  head: () => ({
-    meta: [
-      { title: "Releases · Salesforce Prod Deployment Helper" },
-      {
-        name: "description",
-        content: "Every production release, its state and the result of its latest checks.",
-      },
-      { property: "og:title", content: "Releases · Salesforce Prod Deployment Helper" },
-      {
-        property: "og:description",
-        content: "Every production release, its state and the result of its latest checks.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
+  head: pageHead("Releases", {
+    description: "Every production release, its state and the result of its latest checks.",
   }),
   component: ReleasesPage,
 });
@@ -48,50 +35,46 @@ function ReleasesPage() {
       title="Releases"
       description="Where each release stands and what its latest checks found."
     >
-      {releases.isPending ? (
-        <div className="space-y-3" role="status" aria-label="Loading releases">
-          <Skeleton className="h-12 w-full" />
-          <Skeleton className="h-12 w-full" />
-          <Skeleton className="h-12 w-full" />
-        </div>
-      ) : releases.isError ? (
-        <ApiErrorPanel
-          error={releases.error}
-          onRetry={() => void releases.refetch()}
-          retrying={releases.isFetching}
-        />
-      ) : releases.data.length === 0 ? (
-        <EmptyState title="No releases yet">
-          Create a release from a branch to run its checks; it will show up here.
-        </EmptyState>
-      ) : (
-        <>
-          <StatGrid>
-            <StatCard label="Releases" value={releases.data.length} icon={Rocket} />
-            <StatCard
-              label="Blocked"
-              value={blocked}
-              hint="Have unresolved blockers"
-              icon={CircleAlert}
-              tone={blocked > 0 ? "danger" : "default"}
-            />
-            <StatCard
-              label="In progress"
-              value={releases.data.filter((release) => isInProgress(release.state)).length}
-              hint="Checking, backing up or deploying"
-              icon={Loader}
-              tone="warning"
-            />
-            <StatCard
-              label="Deployed"
-              value={releases.data.filter((release) => release.state === "deployed").length}
-              icon={CircleCheck}
-              tone="success"
-            />
-          </StatGrid>
-          <ReleaseTable releases={releases.data} />
-        </>
-      )}
+      <QueryState
+        query={releases}
+        loading="Loading releases"
+        rows={3}
+        isEmpty={(data) => data.length === 0}
+        empty={
+          <EmptyState title="No releases yet">
+            Create a release from a branch to run its checks; it will show up here.
+          </EmptyState>
+        }
+      >
+        {(data) => (
+          <>
+            <StatGrid>
+              <StatCard label="Releases" value={data.length} icon={Rocket} />
+              <StatCard
+                label="Blocked"
+                value={blocked}
+                hint="Have unresolved blockers"
+                icon={CircleAlert}
+                tone={blocked > 0 ? "danger" : "default"}
+              />
+              <StatCard
+                label="In progress"
+                value={data.filter((release) => isInProgress(release.state)).length}
+                hint="Checking, backing up or deploying"
+                icon={Loader}
+                tone="warning"
+              />
+              <StatCard
+                label="Deployed"
+                value={data.filter((release) => release.state === "deployed").length}
+                icon={CircleCheck}
+                tone="success"
+              />
+            </StatGrid>
+            <ReleaseTable releases={data} />
+          </>
+        )}
+      </QueryState>
     </Page>
   );
 }

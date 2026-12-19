@@ -27,6 +27,7 @@ export default defineConfig({
           { text: 'Overview', link: '/guide/overview' },
           { text: 'Local setup', link: '/guide/local-setup' },
           { text: 'Documenting a feature', link: '/guide/writing-docs' },
+          { text: 'Code patterns', link: '/guide/code-patterns' },
         ],
       },
       {

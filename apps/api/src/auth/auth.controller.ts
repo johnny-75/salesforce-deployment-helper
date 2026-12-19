@@ -36,19 +36,11 @@ import {
   type PasswordResetLink,
   PasswordResetService,
 } from './password-reset.service.js';
+import { redirectBrowser } from '../http/redirect.js';
+import { stringFields } from '../http/request-input.js';
 import { type AuthReply, type AuthRequest, type Principal, requestContext } from './principal.js';
 import { SessionService } from './session.service.js';
 import { type SsoComplete, type SsoDiscovery, SsoError, SsoService } from './sso.service.js';
-
-function strings(input: unknown): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (input && typeof input === 'object') {
-    for (const [key, value] of Object.entries(input)) {
-      if (typeof value === 'string') out[key] = value;
-    }
-  }
-  return out;
-}
 
 @Controller('auth')
 export class AuthController {
@@ -175,8 +167,7 @@ export class AuthController {
         ...(input.workspace && { workspace: input.workspace }),
         returnTo: safeReturnTo(input.returnTo),
       });
-      reply.header('set-cookie', started.flowCookie);
-      this.redirect(reply, started.redirectUrl);
+      redirectBrowser(reply, started.redirectUrl, { cookie: started.flowCookie });
     } catch (err) {
       this.fail(reply, err);
     }
@@ -194,7 +185,7 @@ export class AuthController {
       const binding = parseCookies(request.headers.cookie)[SSO_FLOW_COOKIE];
       this.complete(
         reply,
-        await this.sso.oidcCallback(strings(query), binding, requestContext(request)),
+        await this.sso.oidcCallback(stringFields(query), binding, requestContext(request)),
       );
     } catch (err) {
       this.fail(reply, err);
@@ -215,7 +206,7 @@ export class AuthController {
       const binding = parseCookies(request.headers.cookie)[SSO_FLOW_COOKIE];
       this.complete(
         reply,
-        await this.sso.samlAcs(connectionId, strings(body), binding, requestContext(request)),
+        await this.sso.samlAcs(connectionId, stringFields(body), binding, requestContext(request)),
       );
     } catch (err) {
       this.fail(reply, err);
@@ -240,8 +231,9 @@ export class AuthController {
   }
 
   private complete(reply: AuthReply, done: SsoComplete): void {
-    reply.header('set-cookie', [this.sessions.cookie(done.session), this.sso.flowCookieCleared()]);
-    this.redirect(reply, done.redirectUrl);
+    redirectBrowser(reply, done.redirectUrl, {
+      cookie: [this.sessions.cookie(done.session), this.sso.flowCookieCleared()],
+    });
   }
 
   /** SSO happens in full-page navigations, so problems go back to the login page, not as JSON. */
@@ -254,11 +246,8 @@ export class AuthController {
     } else {
       throw err;
     }
-    reply.header('set-cookie', this.sso.flowCookieCleared());
-    this.redirect(reply, this.sso.errorRedirect(error));
-  }
-
-  private redirect(reply: AuthReply, url: string): void {
-    reply.status(302).header('location', url).header('cache-control', 'no-store').send();
+    redirectBrowser(reply, this.sso.errorRedirect(error), {
+      cookie: this.sso.flowCookieCleared(),
+    });
   }
 }

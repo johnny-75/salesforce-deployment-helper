@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowLeft, Check, CircleAlert, CircleCheck, X } from "lucide-react";
-import { ApiErrorPanel } from "@/components/api-error-panel";
+import { ApiErrorPanel } from "@/components/feedback/api-error-panel";
 import { EmptyState, Page, Panel } from "@/components/layout/page";
 import { SeverityBadge, StateBadge } from "@/components/releases/badges";
-import { CHECK_LABELS, STATE_LABELS, formatDateTime, shortSha } from "@/components/releases/labels";
+import { CHECK_LABELS, STATE_LABELS } from "@/components/releases/labels";
+import { formatDateTime, shortSha } from "@/lib/format";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import {
@@ -18,26 +19,13 @@ import {
 import type { CheckRun, Finding, ReleaseDetail, ReleaseState } from "@/lib/types";
 import { releaseQuery } from "@/lib/releases-api";
 import { cn } from "@/lib/utils";
+import { pageHead } from "@/lib/page-head";
 
 export const Route = createFileRoute("/releases/$releaseId")({
-  head: () => ({
-    meta: [
-      { title: "Release check report · Salesforce Prod Deployment Helper" },
-      {
-        name: "description",
-        content:
-          "The state of one release and every finding from its latest checks, each with a cause and a next step.",
-      },
-      { property: "og:title", content: "Release check report · Salesforce Prod Deployment Helper" },
-      {
-        property: "og:description",
-        content:
-          "The state of one release and every finding from its latest checks, each with a cause and a next step.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-      { name: "robots", content: "noindex" },
-    ],
+  head: pageHead("Release check report", {
+    description:
+      "The state of one release and every finding from its latest checks, each with a cause and a next step.",
+    noIndex: true,
   }),
   component: ReleasePage,
 });

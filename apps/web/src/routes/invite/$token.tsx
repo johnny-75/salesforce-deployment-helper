@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ApiErrorPanel } from "@/components/api-error-panel";
+import { ApiErrorPanel } from "@/components/feedback/api-error-panel";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { SignInCodeSteps } from "@/components/auth/sign-in-code-steps";
 import { Button } from "@/components/ui/button";
@@ -9,14 +9,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError } from "@/lib/api-client";
 import { acceptInvitation, type LoginResult } from "@/lib/mfa-api";
+import { pageHead } from "@/lib/page-head";
 
 export const Route = createFileRoute("/invite/$token")({
-  head: () => ({
-    meta: [
-      { title: "Accept invitation · Salesforce Prod Deployment Helper" },
-      { name: "referrer", content: "no-referrer" },
-    ],
-  }),
+  head: pageHead("Accept invitation", { noReferrer: true }),
   component: InvitePage,
 });
 

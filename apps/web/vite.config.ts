@@ -10,34 +10,21 @@ import { defineConfig, type Plugin } from "vite";
 // and route /api to the API service.
 // Where the dev server sends /api. The built app always calls relative /api and is not affected.
 // - Team machines: the NestJS API on :3000, which has no /api prefix (server.proxy below).
-// - Lovable's preview (no API on :3000 there), or API_PROXY_TARGET set: a deployed API that
-//   keeps its own path, for example https://staging.felizen.com/api (remoteApi below).
-const remoteApiUrl =
-  process.env["API_PROXY_TARGET"] ??
-  (process.env["LOVABLE_SANDBOX"] ? "https://staging.felizen.com/api" : undefined);
+// - API_PROXY_TARGET set: a deployed API that keeps its own path, for example
+//   https://staging.felizen.com/api (remoteApi below).
+const remoteApiUrl = process.env["API_PROXY_TARGET"];
 
 /** Dev-only: forwards /api to a deployed API. A plugin, because it must adjust two headers. */
 function remoteApi(remote: string): Plugin {
   const target = new URL(remote);
   const basePath = target.pathname.replace(/\/$/, "");
-  const projectId = process.env["LOVABLE_PROJECT_ID"];
 
   // The API only accepts its own origin. Vouch for a request only when it comes from this dev
   // server's own pages; any other origin is passed on unchanged, and the API refuses it.
   const isOwnPage = (origin: string, req: IncomingMessage) => {
     if (!URL.canParse(origin)) return false;
-    const { host, hostname } = new URL(origin);
-    const served = [
-      req.headers["x-forwarded-host"],
-      req.headers.host,
-      process.env["LOVABLE_PREVIEW_HOST"],
-    ];
-    if (served.includes(host)) return true;
-    return (
-      projectId !== undefined &&
-      hostname.includes(projectId) &&
-      /\.(lovable\.app|lovableproject\.com)$/.test(hostname)
-    );
+    const { host } = new URL(origin);
+    return [req.headers["x-forwarded-host"], req.headers.host].includes(host);
   };
 
   const forward = async (req: IncomingMessage, res: ServerResponse) => {
@@ -62,10 +49,7 @@ function remoteApi(remote: string): Plugin {
       const value = response.headers.get(name);
       if (value) res.setHeader(name, value);
     }
-    // The preview runs inside Lovable's editor frame, where SameSite=Lax and Strict cookies are dropped.
-    const cookies = response.headers
-      .getSetCookie()
-      .map((cookie) => cookie.replace(/;\s*SameSite=(?:Lax|Strict)/i, "; SameSite=None"));
+    const cookies = response.headers.getSetCookie();
     if (cookies.length > 0) res.setHeader("set-cookie", cookies);
     res.end(Buffer.from(await response.arrayBuffer()));
   };
