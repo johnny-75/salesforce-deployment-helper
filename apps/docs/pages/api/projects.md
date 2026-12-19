@@ -67,6 +67,8 @@ Read projects, change their settings, and run the New project wizard. **Module:*
     "users.view",
     "users.manage"
   ],
+  "lastDeployedCommitSha": "e4b1c9d27a5f3e8b6c0d2a4f6e8b0c1d3e5f7a9b",
+  "lastDeployedAt": "2026-12-12T15:04:00.000Z",
   "createdById": "dd46846a-2eaf-4d86-b935-a639b6b5c942",
   "createdAt": "2026-12-13T16:50:23.713Z",
   "updatedAt": "2026-12-13T16:50:23.713Z"
@@ -103,6 +105,8 @@ Read projects, change their settings, and run the New project wizard. **Module:*
 | `sharedOrgs.projects`        | array                 | The other projects using it: `{ id, name }`. For a user limited to selected projects, only their own projects.                                                                                                                     |
 | `sharedOrgs.message`         | string                | Ready to show: who shares it and that deploys queue behind each other. Projects the user can't see are counted, not named ("is also used by 1 other project").                                                                     |
 | `permissions`                | array of strings      | What the signed-in user may do in this project: their workspace role's [permissions](/reference/rbac), or for a user limited to selected projects, their project role's. Use it to show or hide actions such as **Edit settings**. |
+| `lastDeployedCommitSha`      | string \| null        | The commit production was last deployed from; [new releases](/api/releases) are compared with it. Null before the first deploy through the app.                                                                                    |
+| `lastDeployedAt`             | string (ISO) \| null  | When that deploy finished.                                                                                                                                                                                                         |
 | `createdById`                | string (UUID) \| null | Who finished the wizard.                                                                                                                                                                                                           |
 | `createdAt` / `updatedAt`    | string (date-time)    | When it was created and last changed.                                                                                                                                                                                              |
 

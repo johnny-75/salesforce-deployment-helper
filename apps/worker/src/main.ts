@@ -8,6 +8,7 @@ import type {
   GitInstallationSyncJob,
   OrgConnectionCheckJob,
   OrgTokenRevokeJob,
+  ReleaseManifestJob,
   SsoDomainVerifyJob,
 } from '@sfdh/types';
 import { ORG_HEALTH_SCHEDULE } from '@sfdh/types';
@@ -28,6 +29,7 @@ import { dnsOptionsFromEnv, dnsTxtResolver } from './sso-domains/dns.js';
 import { SsoDomainVerifier } from './sso-domains/verifier.js';
 import { githubAppFromEnv } from './git-installations/config.js';
 import { GitInstallationSyncer } from './git-installations/syncer.js';
+import { ReleaseManifestBuilder } from './releases/manifest-builder.js';
 
 /**
  * The worker is the only process that talks to Salesforce, Git and S3.
@@ -196,8 +198,32 @@ if (db) {
     );
   }
   console.log('git installations: listening for syncs');
+
+  // Releases: work out the components a release changes from a Git diff of its base commit and
+  // branch head, with one installation token per job.
+  const builder = new ReleaseManifestBuilder(
+    db,
+    githubApp ? new GitHubAppProvider(githubApp) : null,
+    (m) => console.log(m),
+  );
+  const releaseWorker = new Worker(
+    QUEUES.releases,
+    async (job) => {
+      const data = job.data as ReleaseManifestJob;
+      const final = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
+      return {
+        outcome: await builder.build(data.tenantId, data.releaseId, data.generation, { final }),
+      };
+    },
+    { connection, concurrency: 4 },
+  );
+  releaseWorker.on('failed', (job, err) =>
+    console.error(`release ${job?.name ?? 'job'} ${job?.id ?? ''} failed: ${err.message}`),
+  );
+  workers.push(releaseWorker);
+  console.log('releases: listening for manifest builds');
 } else {
-  console.warn('git installation syncs are off: set DATABASE_URL.');
+  console.warn('git installation syncs and release manifests are off: set DATABASE_URL.');
 }
 
 // Email: every email the app sends (invitations first). The API queues jobs; this worker sends

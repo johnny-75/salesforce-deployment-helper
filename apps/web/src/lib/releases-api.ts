@@ -1,16 +1,59 @@
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
-import {
-  CHECK_IDS,
-  RELEASE_STATES,
-  SEVERITIES,
-  type Release,
-  type ReleaseDetail,
-} from "@/lib/types";
+import { CHECK_IDS, RELEASE_STATES, SEVERITIES } from "@/lib/types";
 import { isInProgress } from "@/lib/release-report";
-import { apiGet } from "./api-client";
+import { apiGet, apiPost, ApiError } from "./api-client";
 
-// The contract these schemas expect is written down in docs/web-api-contract.md.
+// The reference for these endpoints is apps/docs/pages/api/releases.md.
+
+/**
+ * Creating a release and building its manifest again: admins, release managers and developers.
+ * Pass the project's (or release's) `permissions`: users limited to selected projects have a role per project.
+ */
+export const canCreateReleases = (permissions: readonly string[]) =>
+  permissions.includes("releases.create");
+
+export const COMPONENT_CHANGES = ["added", "changed", "deleted"] as const;
+export type ComponentChange = (typeof COMPONENT_CHANGES)[number];
+export const CHANGE_LABELS: Record<ComponentChange, string> = {
+  added: "Added",
+  changed: "Changed",
+  deleted: "Deleted",
+};
+
+export const MANIFEST_STATUSES = ["building", "ready", "failed"] as const;
+export type ManifestStatus = (typeof MANIFEST_STATUSES)[number];
+
+/** How a manifest status is shown: a status dot tone and a label. */
+export function manifestStatus(status: ManifestStatus): {
+  tone: "success" | "warning" | "danger";
+  label: string;
+} {
+  if (status === "building") return { tone: "warning", label: "Working out the components…" };
+  if (status === "failed") return { tone: "danger", label: "Could not work out the components" };
+  return { tone: "success", label: "Components known" };
+}
+
+/** A Git commit ID as the API accepts it: 7 to 40 hex characters. */
+export const COMMIT_SHA_PATTERN = /^[0-9a-f]{7,40}$/i;
+
+/** Checks a base commit typed by a person; empty is allowed when `optional`. */
+export function baseCommitProblem(value: string, optional: boolean): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return optional ? null : "Enter the commit ID production matches now.";
+  return COMMIT_SHA_PATTERN.test(trimmed)
+    ? null
+    : "A commit ID is 7 to 40 characters of 0–9 and a–f, as shown by GitHub or git log.";
+}
+
+/** Same rule as the API: `*` matches anything but `/`. */
+export function branchMatchesPattern(pattern: string, branch: string): boolean {
+  const source = pattern
+    .split("*")
+    .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+    .join("[^/]*");
+  return new RegExp(`^${source}$`).test(branch);
+}
 
 const findingSchema = z.object({
   id: z.string(),
@@ -32,42 +75,155 @@ const checkRunSchema = z.object({
   findings: z.array(findingSchema),
 });
 
+const problemSchema = z.object({ code: z.string(), cause: z.string(), fix: z.string() });
+
+const manifestSummarySchema = z.object({
+  status: z.enum(MANIFEST_STATUSES),
+  componentCount: z.number(),
+  deletedCount: z.number(),
+});
+
 const releaseSummarySchema = z.object({
   id: z.string(),
-  projectName: z.string().nullish(),
+  projectId: z.string(),
+  projectName: z.string(),
   branch: z.string(),
-  commitSha: z.string(),
+  commitSha: z.string().nullable(),
   state: z.enum(RELEASE_STATES),
   createdBy: z.string(),
-  approvedBy: z.string().nullish(),
-  updatedAt: z.string().nullish(),
-  findingCounts: z.object({ pass: z.number(), warning: z.number(), blocker: z.number() }).nullish(),
+  createdById: z.string().nullable(),
+  approvedBy: z.string().nullable(),
+  findingCounts: z
+    .object({ pass: z.number(), warning: z.number(), blocker: z.number() })
+    .nullable(),
+  manifest: manifestSummarySchema,
+  createdAt: z.string(),
+  updatedAt: z.string(),
 });
+export type Release = z.infer<typeof releaseSummarySchema>;
 
 const releaseDetailSchema = releaseSummarySchema.extend({
-  baseSha: z.string().nullish(),
-  latestCheckRun: checkRunSchema.nullish(),
+  baseSha: z.string(),
+  baseSource: z.enum(["last_deployed", "picked"]),
+  latestCheckRun: checkRunSchema.nullable(),
+  manifest: manifestSummarySchema.extend({
+    error: problemSchema.nullable(),
+    builtAt: z.string().nullable(),
+    types: z.array(z.object({ type: z.string(), count: z.number() })),
+    unresolvedFiles: z.array(z.object({ path: z.string(), reason: z.string() })),
+    unresolvedCount: z.number(),
+    sourceApiVersion: z.string().nullable(),
+  }),
+  /** The signed-in user's permissions in the release's project. */
+  permissions: z.array(z.string()),
+});
+export type ReleaseDetail = z.infer<typeof releaseDetailSchema>;
+
+const componentSchema = z.object({
+  type: z.string(),
+  fullName: z.string(),
+  change: z.enum(COMPONENT_CHANGES),
+  paths: z.array(z.string()),
+});
+export type ReleaseComponent = z.infer<typeof componentSchema>;
+
+const releasesPageSchema = z.object({
+  releases: z.array(releaseSummarySchema),
+  nextCursor: z.string().nullable(),
+});
+const componentsPageSchema = z.object({
+  components: z.array(componentSchema),
+  nextCursor: z.string().nullable(),
 });
 
-// The schemas must produce exactly the shapes in src/lib/types.ts.
-const releasesSchema: z.ZodType<Release[]> = z.array(releaseSummarySchema);
-const releaseSchema: z.ZodType<ReleaseDetail> = releaseDetailSchema;
+const POLL_MS = 3_000;
+const PAGE = 25;
 
-const POLL_MS = 5_000;
+/** True while a worker is still changing the release: a manifest build or a check/deploy job. */
+export const isReleaseBusy = (release: Pick<Release, "state" | "manifest">) =>
+  release.manifest.status === "building" || isInProgress(release.state);
 
-export const releasesQuery = queryOptions({
-  queryKey: ["releases"],
-  queryFn: ({ signal }) => apiGet("/api/releases", releasesSchema, signal),
-  retry: false,
-});
+export const releasesQuery = (filter: { projectId?: string } = {}) =>
+  infiniteQueryOptions({
+    queryKey: ["releases", "list", filter],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => {
+      const params = new URLSearchParams({ limit: String(PAGE) });
+      if (filter.projectId) params.set("projectId", filter.projectId);
+      if (pageParam) params.set("cursor", pageParam);
+      return apiGet(`/api/v1/releases?${params.toString()}`, releasesPageSchema, signal);
+    },
+    getNextPageParam: (last) => last.nextCursor,
+    retry: false,
+    // Re-read while a build on a loaded page is still running.
+    refetchInterval: (query) =>
+      query.state.data?.pages.some((page) => page.releases.some(isReleaseBusy)) ? POLL_MS : false,
+  });
 
 export const releaseQuery = (releaseId: string) =>
   queryOptions({
     queryKey: ["releases", releaseId],
     queryFn: ({ signal }) =>
-      apiGet(`/api/releases/${encodeURIComponent(releaseId)}`, releaseSchema, signal),
+      apiGet(`/api/v1/releases/${encodeURIComponent(releaseId)}`, releaseDetailSchema, signal),
     retry: false,
-    // Jobs run in workers; keep the page current while one is in flight.
     refetchInterval: (query) =>
-      query.state.data && isInProgress(query.state.data.state) ? POLL_MS : false,
+      query.state.data && isReleaseBusy(query.state.data) ? POLL_MS : false,
   });
+
+/** One build's components; the build time is in the key so a new build reads its own list. */
+export const releaseComponentsQuery = (
+  releaseId: string,
+  builtAt: string | null,
+  change: ComponentChange | null,
+) =>
+  infiniteQueryOptions({
+    queryKey: ["releases", releaseId, "components", builtAt, change],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => {
+      const params = new URLSearchParams({ limit: "100" });
+      if (change) params.set("change", change);
+      if (pageParam) params.set("cursor", pageParam);
+      return apiGet(
+        `/api/v1/releases/${encodeURIComponent(releaseId)}/components?${params.toString()}`,
+        componentsPageSchema,
+        signal,
+      );
+    },
+    getNextPageParam: (last) => last.nextCursor,
+    retry: false,
+    staleTime: Infinity,
+  });
+
+function cleanBase(baseSha: string): string | undefined {
+  const trimmed = baseSha.trim().toLowerCase();
+  return trimmed || undefined;
+}
+
+export function createRelease(input: {
+  projectId: string;
+  branch: string;
+  baseSha: string;
+}): Promise<ReleaseDetail> {
+  const branch = input.branch.trim();
+  if (!branch) {
+    return Promise.reject(
+      new ApiError("No branch is entered.", "Enter the release branch, for example release/1.4."),
+    );
+  }
+  return apiPost(
+    `/api/v1/projects/${encodeURIComponent(input.projectId)}/releases`,
+    releaseDetailSchema,
+    {
+      branch,
+      baseSha: cleanBase(input.baseSha),
+    },
+  );
+}
+
+export function rebuildManifest(releaseId: string, baseSha = ""): Promise<ReleaseDetail> {
+  return apiPost(
+    `/api/v1/releases/${encodeURIComponent(releaseId)}/manifest`,
+    releaseDetailSchema,
+    { baseSha: cleanBase(baseSha) },
+  );
+}

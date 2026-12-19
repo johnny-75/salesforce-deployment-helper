@@ -8,6 +8,8 @@ export {
   GitProviderError,
   type GitProviderName,
   type GitRepository,
+  type GitRepositoryReader,
+  type GitTreeFile,
 } from './provider.js';
 export {
   describeGitHubError,

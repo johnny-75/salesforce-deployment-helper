@@ -107,6 +107,9 @@ export interface ProjectDto {
   sharedOrgs: SharedOrgDto[];
   /** What the signed-in user may do in this project (their project role, if they have one). */
   permissions: Permission[];
+  /** The commit production was last deployed from; new releases are compared with it. */
+  lastDeployedCommitSha: string | null;
+  lastDeployedAt: string | null;
   createdById: string | null;
   createdAt: string;
   updatedAt: string;
@@ -994,6 +997,8 @@ export class ProjectsService {
           },
           sharedOrgs: shared[index] ?? [],
           permissions: grant.permissions,
+          lastDeployedCommitSha: row.lastDeployedCommitSha,
+          lastDeployedAt: row.lastDeployedAt?.toISOString() ?? null,
           createdById: row.createdById,
           createdAt: row.createdAt.toISOString(),
           updatedAt: row.updatedAt.toISOString(),

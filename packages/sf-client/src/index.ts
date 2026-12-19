@@ -27,3 +27,12 @@ export {
   revokeRefreshToken,
 } from './revoke.js';
 export { describeSalesforceError, SalesforceError, type SalesforceProblem } from './errors.js';
+export {
+  buildReleaseManifest,
+  ManifestError,
+  manifestXml,
+  type ReleaseManifest,
+  type ReleaseManifestInput,
+  readSfdxProject,
+  type RepoFile,
+} from './manifest.js';

@@ -30,12 +30,17 @@ Modules are grouped by feature area. Each page covers what the module does, its 
 | [GitHub repository connections](/modules/github-repositories) | Install the GitHub App on chosen repositories; webhooks keep the list current | Live   |
 | [Projects](/modules/projects)                                 | Tie a repository to a production org and sandboxes; the New project wizard    | Live   |
 
+## Drift detection
+
+| Module                                                 | What it does                                                                                  | Status |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------- | ------ |
+| [Releases and the release manifest](/modules/releases) | Create a release from a branch; work out the components it adds, changes and deletes from Git | Live   |
+
 ## Coming next
 
-| Feature area          | Modules                                                     |
-| --------------------- | ----------------------------------------------------------- |
-| Connections           | Connection health                                           |
-| Drift detection       | Release manifest, Prod retrieve, Metadata normaliser, Drift |
-| Validation            | Check-only deploy, Error explainer, Coverage                |
-| Pre-flight and backup | Pre-flight org checks, Pre-deploy backup                    |
-| Shipping              | Self-deploy (Mode A), CI gate (Mode B), `sfdh` CLI          |
+| Feature area          | Modules                                            |
+| --------------------- | -------------------------------------------------- |
+| Drift detection       | Prod retrieve, Metadata normaliser, Drift          |
+| Validation            | Check-only deploy, Error explainer, Coverage       |
+| Pre-flight and backup | Pre-flight org checks, Pre-deploy backup           |
+| Shipping              | Self-deploy (Mode A), CI gate (Mode B), `sfdh` CLI |

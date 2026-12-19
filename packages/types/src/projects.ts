@@ -61,3 +61,15 @@ export interface ProjectProblem {
 export function apiVersionNumber(version: string): number {
   return Number.parseFloat(version);
 }
+
+/**
+ * Whether a branch is one releases may be cut from: `*` in the project's release branch pattern
+ * matches any characters except `/` (so `release/*` matches `release/1.4`, not `release/1/hotfix`).
+ */
+export function branchMatchesPattern(pattern: string, branch: string): boolean {
+  const source = pattern
+    .split('*')
+    .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+    .join('[^/]*');
+  return new RegExp(`^${source}$`).test(branch);
+}

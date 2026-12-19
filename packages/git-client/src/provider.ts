@@ -38,6 +38,28 @@ export interface GitProvider {
    * token that lives only for this call.
    */
   listRepositories(installationId: string): Promise<GitRepository[]>;
+  /**
+   * Reads one repository's code. Every call through the reader shares one short-lived installation
+   * token, so a job opens the repository once and drops the reader when it is done.
+   */
+  openRepository(installationId: string, fullName: string): GitRepositoryReader;
+}
+
+/** A file in a commit: repository path (posix, from the root) and Git blob SHA. */
+export interface GitTreeFile {
+  path: string;
+  sha: string;
+}
+
+export interface GitRepositoryReader {
+  /** The commit SHA the branch points at, or null when the branch does not exist. */
+  branchHead(branch: string): Promise<string | null>;
+  /** The full SHA of a commit given a full or short SHA, or null when there is no such commit. */
+  resolveCommit(sha: string): Promise<string | null>;
+  /** Every file of the commit (submodules and folders left out). */
+  listFiles(commitSha: string): Promise<GitTreeFile[]>;
+  /** A file's text at a commit, or null when the file does not exist there. */
+  readFile(commitSha: string, path: string): Promise<string | null>;
 }
 
 /** A provider problem with a cause and next step; `retryable` problems are worth another try. */

@@ -69,6 +69,8 @@ export const projectSchema = z.object({
   sharedOrgs: z.array(sharedOrgSchema),
   /** What the signed-in user may do in this project (their project role, if they have one). */
   permissions: z.array(z.string()),
+  lastDeployedCommitSha: z.string().nullable(),
+  lastDeployedAt: z.string().nullable(),
   createdById: z.string().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),

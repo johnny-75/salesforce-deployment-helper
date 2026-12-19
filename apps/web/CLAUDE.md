@@ -8,7 +8,7 @@ The team builds this app by hand together with each ticket's backend work. It is
 - `pnpm build` emits static files to `dist/`. The dev server proxies `/api` to `http://localhost:3000` and strips the prefix. With `API_PROXY_TARGET` set, the `remoteApi` plugin in `vite.config.ts` forwards to a deployed API instead. App code never names an API host. nginx serves `dist/` with an `index.html` fallback.
 - No database, Supabase or other backend. The UI reads and writes only through the API, with TanStack Query, because only workers may reach Salesforce, Git and S3.
 - One API module per feature in `src/lib/<feature>-api.ts`. It holds the zod schemas, `queryOptions` (with `retry: false`), mutation functions, label maps, `canX(permissions)` helpers and pure status helpers such as `orgStatus`. Fetch only through `apiGet`/`apiPost`/`apiPatch`/`apiDelete` in `src/lib/api-client.ts`, always with a response schema. Test the pure helpers in `src/lib/<feature>-api.test.ts`.
-- `docs/web-api-contract.md` lists endpoints the UI assumes but the API doesn't have yet (releases). When the API ships one, delete its entry; `apps/docs/pages/api/` is the reference.
+- `docs/web-api-contract.md` lists endpoints the UI assumes but the API doesn't have yet. When the API ships one, delete its entry; `apps/docs/pages/api/` is the reference.
 - Every failure shown to a user is an `ApiError` with a cause and a next step, rendered by `ApiErrorPanel` (or `ExplainedNotice` for problems the API returns inside data).
 - Session gating: `isPublicPath` in `src/lib/session.ts` decides which pages work without a session. The root gate in `src/routes/__root.tsx` and `sendToSignIn` in `src/router.tsx` send every `401 unauthenticated` or `mfa_required` to `/login`, so pages add no sign-in checks of their own.
 - Use API permissions only to show or hide controls (`usePermission`). The API decides what is allowed.
@@ -62,6 +62,8 @@ Optimise as you build. Every change should leave the app at least as fast and li
 | Show controls inside one project                             | The project's own `permissions` (`canManageProjects(project.permissions)`), never `/me`: a user limited to selected projects has a role per project | `lib/projects-api.ts` |
 | Leave for Salesforce/GitHub/SSO                              | `const start = useRedirectMutation(() => startX().then((r) => r.url))`; disable buttons with `start.leaving`                                                                    | `hooks/use-redirect-mutation.ts`                            |
 | Poll after "Check again"/"Sync"                              | `const { query, track, isWaiting } = useTrackedRefresh({ query, items, stamp, pollWhile })`                                                                                     | `hooks/use-tracked-refresh.ts`                              |
+| Releases table (cards on phones), with the components column | `<ReleaseTable releases label />`, `<ManifestCell manifest />` | `components/releases/release-table.tsx` |
+| Create a release (project picker, branch, base commit) | `<NewReleaseDialog open onClose projectId? />` | `components/releases/new-release-dialog.tsx` |
 
 Feature components live in `components/<feature>/` (for example `connections/org-card.tsx` and `projects/org-choices.tsx`) when more than one page uses them. A component used by one route stays in that route file.
 

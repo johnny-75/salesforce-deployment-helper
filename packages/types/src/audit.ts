@@ -46,6 +46,8 @@ export const AUDIT_ACTIONS = {
   'repo_connection.disabled': 'A repository was removed from the GitHub App',
   'project.created': 'Created a project',
   'project.updated': 'Changed a project’s settings',
+  'release.created': 'Created a release',
+  'release.base_changed': 'Changed the commit a release is compared with',
   'audit_log.exported': 'Exported the audit log',
   'workspace.created': 'Created the workspace',
   'workspace.admin_recovery': 'Recovered admin access (emergency, by an operator)',
