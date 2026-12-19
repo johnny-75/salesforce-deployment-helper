@@ -1,6 +1,8 @@
 import { type Database, type OrgConnection, Prisma } from '@sfdh/db';
 import {
+  type ApiRequestLimit,
   checkOrgAccess,
+  dailyApiRequests,
   describeSalesforceError,
   latestApiVersion,
   type OrgAccess,
@@ -15,7 +17,7 @@ import { type SecretReader, VaultError } from '@sfdh/token-vault/reveal';
 import type { OrgConnectionProblem } from '@sfdh/types';
 
 export type OrgCheckOutcome =
-  /** The connection no longer exists, or was reconnected while this check ran. */
+  /** The connection no longer exists, was disconnected, or was reconnected while this check ran. */
   | 'gone'
   /** Signed in and read the org. Missing permissions are recorded as a warning. */
   | 'connected'
@@ -48,8 +50,10 @@ export class RetryableOrgCheckError extends Error {
 }
 
 /**
- * Checks a connected org: signs in with the stored refresh token (refreshing the access token),
- * reads the org and the connected user, and records which required permissions the user lacks.
+ * Checks a connected org's health: signs in with the stored refresh token (refreshing the access
+ * token), reads the org and the connected user, records which required permissions the user lacks
+ * and how many of the org's daily API requests are left. Runs after connecting, on "Check again"
+ * and every 6 hours. A revoked token makes the connection `error` (Broken, with Reconnect).
  * The refresh token is decrypted for this check only. If Salesforce rotates it, the new one is
  * stored straight away.
  */
@@ -72,14 +76,16 @@ export class OrgConnectionChecker {
     const row = await this.db.withTenant(tenantId, (tx) =>
       tx.orgConnection.findUnique({ where: { id: orgConnectionId } }),
     );
-    if (!row) return 'gone';
+    if (!row?.refreshTokenSecretId) return 'gone';
     if (!this.app) return this.fail(row, NOT_CONFIGURED);
     const app = this.app;
+    const secretId = row.refreshTokenSecretId;
 
     let access: OrgAccess;
     let maxApiVersion: string | null = null;
+    let apiRequests: ApiRequestLimit | null = null;
     try {
-      access = await this.reader.withSecret(tenantId, row.refreshTokenSecretId, async (token) => {
+      access = await this.reader.withSecret(tenantId, secretId, async (token) => {
         const session = await this.open(app, {
           loginUrl: row.loginUrl,
           instanceUrl: row.instanceUrl,
@@ -87,8 +93,11 @@ export class OrgConnectionChecker {
           onRefreshTokenRotated: (rotated) => this.storeRotated(row, rotated),
         });
         const result = await checkOrgAccess(session.connection, row.sfUserId);
-        // Project settings refuse API versions above this.
-        maxApiVersion = await latestApiVersion(session.connection);
+        // Project settings refuse API versions above this. Both reads never fail the check.
+        [maxApiVersion, apiRequests] = await Promise.all([
+          latestApiVersion(session.connection),
+          dailyApiRequests(session.connection, session.connection.version),
+        ]);
         await session.rotationsSettled();
         return result;
       });
@@ -116,6 +125,8 @@ export class OrgConnectionChecker {
         fix: 'Reactivate the user in Salesforce, or connect the org again with another (integration) user.',
       });
     }
+    // Assigned inside the callback above, which TypeScript does not follow.
+    const limits = apiRequests as ApiRequestLimit | null;
     const updated = await this.update(row, {
       status: 'connected',
       orgName: access.org.name,
@@ -124,6 +135,7 @@ export class OrgConnectionChecker {
       missingPermissions: access.missingPermissions,
       // Unreadable this time: keep what an earlier check found.
       ...(maxApiVersion ? { maxApiVersion } : {}),
+      ...(limits && { apiRequestsMax: limits.max, apiRequestsRemaining: limits.remaining }),
       lastError: Prisma.DbNull,
     });
     if (updated && access.missingPermissions.length > 0) {
@@ -159,8 +171,10 @@ export class OrgConnectionChecker {
   }
 
   private async storeRotated(row: OrgConnection, refreshToken: string): Promise<void> {
+    const secretId = row.refreshTokenSecretId;
+    if (!secretId) return;
     await this.db.withTenant(row.tenantId, (tx) =>
-      this.vault.replace(tx, row.tenantId, row.refreshTokenSecretId, refreshToken),
+      this.vault.replace(tx, row.tenantId, secretId, refreshToken),
     );
     this.log(`org ${row.id} (${row.tenantId}): Salesforce rotated the refresh token; stored`);
   }

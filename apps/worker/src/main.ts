@@ -7,8 +7,10 @@ import type {
   EmailJob,
   GitInstallationSyncJob,
   OrgConnectionCheckJob,
+  OrgTokenRevokeJob,
   SsoDomainVerifyJob,
 } from '@sfdh/types';
+import { ORG_HEALTH_SCHEDULE } from '@sfdh/types';
 import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { AuditExporter } from './audit-export/export.js';
@@ -19,6 +21,8 @@ import { redactTokens } from './email/redact.js';
 import { EmailSender } from './email/sender.js';
 import { OrgConnectionChecker } from './org-connections/checker.js';
 import { salesforceAppFromEnv } from './org-connections/config.js';
+import { OrgTokenRevoker } from './org-connections/revoker.js';
+import { OrgHealthSweep } from './org-connections/sweep.js';
 import { QUEUES } from './queues.js';
 import { dnsOptionsFromEnv, dnsTxtResolver } from './sso-domains/dns.js';
 import { SsoDomainVerifier } from './sso-domains/verifier.js';
@@ -119,35 +123,47 @@ if (db) {
   console.warn('sso domain verification is off: set DATABASE_URL.');
 }
 
-// Salesforce org connections: after an org is connected (or someone asks for a re-check), sign in
-// with the stored refresh token and record the org, the connected user and missing permissions.
+// Salesforce org connections: health checks (sign in with the stored refresh token, record the
+// org, the connected user, missing permissions and API requests left) after connecting, on
+// "Check again" and every 6 hours; and revoking a disconnected org's token at Salesforce.
 if (db) {
   const keys = keyProviderFromEnv();
   const salesforceApp = salesforceAppFromEnv();
-  const checker = new OrgConnectionChecker(
-    db,
-    new SecretReader(db, keys),
-    new TokenVault(keys),
-    salesforceApp,
-    (m) => console.log(m),
+  const reader = new SecretReader(db, keys);
+  const vault = new TokenVault(keys);
+  const log = (m: string) => console.log(m);
+  const checker = new OrgConnectionChecker(db, reader, vault, salesforceApp, log);
+  const revoker = new OrgTokenRevoker(db, reader, vault, log);
+  const queue = new Queue(QUEUES.orgConnections, { connection });
+  const sweep = new OrgHealthSweep(db, queue);
+  await queue.upsertJobScheduler(
+    'health-sweep',
+    { pattern: ORG_HEALTH_SCHEDULE, tz: 'UTC' },
+    { name: 'sweep', opts: { attempts: 1 } },
   );
   const orgWorker = new Worker(
     QUEUES.orgConnections,
     async (job) => {
-      const data = job.data as OrgConnectionCheckJob;
       const final = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
+      if (job.name === 'sweep') return sweep.run();
+      if (job.name === 'revoke') {
+        const data = job.data as OrgTokenRevokeJob;
+        return { outcome: await revoker.revoke(data.tenantId, data.revocationId, { final }) };
+      }
+      const data = job.data as OrgConnectionCheckJob;
       return { outcome: await checker.check(data.tenantId, data.orgConnectionId, { final }) };
     },
     { connection, concurrency: 4 },
   );
   orgWorker.on('failed', (job, err) =>
-    console.error(`org check ${job?.id ?? 'job'} failed: ${err.message}`),
+    console.error(`org ${job?.name ?? 'job'} ${job?.id ?? ''} failed: ${err.message}`),
   );
   workers.push(orgWorker);
+  closers.unshift(() => queue.close());
   if (!salesforceApp) {
     console.warn('org checks: SALESFORCE_CLIENT_ID is not set; checks will report it on each org.');
   }
-  console.log('org connections: listening for org checks');
+  console.log('org connections: listening for checks and revocations, health sweep every 6 hours');
 } else {
   console.warn('org checks are off: set DATABASE_URL.');
 }

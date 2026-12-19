@@ -133,3 +133,31 @@ export function newestVersion(versions: unknown): string | null {
   }
   return newest === null ? null : `${newest}.0`;
 }
+
+export interface ApiRequestLimit {
+  max: number;
+  remaining: number;
+}
+
+/**
+ * The org's daily API requests (`DailyApiRequests` from REST `/limits`): the rolling 24-hour
+ * allowance and how much of it is left. Null when it cannot be read; like the API version, that
+ * never fails a check.
+ */
+export async function dailyApiRequests(
+  client: RestClient,
+  apiVersion: string,
+): Promise<ApiRequestLimit | null> {
+  let limits: unknown;
+  try {
+    limits = await client.request(`/services/data/v${apiVersion}/limits/`);
+  } catch {
+    return null;
+  }
+  const daily = (limits as { DailyApiRequests?: { Max?: unknown; Remaining?: unknown } } | null)
+    ?.DailyApiRequests;
+  const max = daily?.Max;
+  const remaining = daily?.Remaining;
+  if (!Number.isSafeInteger(max) || !Number.isSafeInteger(remaining)) return null;
+  return { max: max as number, remaining: Math.max(0, remaining as number) };
+}

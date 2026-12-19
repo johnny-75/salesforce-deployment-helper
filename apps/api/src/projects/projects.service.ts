@@ -903,6 +903,16 @@ function orgProblems(
           },
     ];
   }
+  if (org.status === 'disconnected') {
+    return [
+      {
+        field,
+        code: 'org_disconnected',
+        cause: `${label} is disconnected, so the app can't check or deploy to it.`,
+        fix: 'Reconnect it in Settings → Salesforce orgs, or pick another org.',
+      },
+    ];
+  }
   if (org.status === 'error' && complete) {
     const lastError = problemOf(org.lastError);
     return [

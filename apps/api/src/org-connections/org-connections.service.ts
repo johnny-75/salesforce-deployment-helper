@@ -11,6 +11,7 @@ import { TokenVault } from '@sfdh/token-vault';
 import {
   can,
   isRequiredOrgPermission,
+  LOW_API_REQUESTS_SHARE,
   type OrgConnectionProblem,
   type OrgConnectionStatus,
   type OrgType,
@@ -41,7 +42,12 @@ import {
   requireOpenDraft,
   selectConnectedOrg,
 } from '../projects/wizard-link.js';
-import { ORG_CHECK_QUEUE, type OrgCheckQueue } from './check-queue.js';
+import {
+  ORG_CHECK_QUEUE,
+  ORG_REVOKE_QUEUE,
+  type OrgCheckQueue,
+  type OrgRevokeQueue,
+} from './check-queue.js';
 import type { StartOrgConnectionInput } from './org-connections.schemas.js';
 
 /** How long the user has to approve in Salesforce. */
@@ -73,17 +79,35 @@ export interface OrgConnectionDto {
   salesforceUserId: string;
   status: OrgConnectionStatus;
   missingPermissions: MissingPermissionDto[];
-  /** Something to act on while the connection works (missing permissions). */
+  /** Something to act on while the connection works (missing permissions, few API requests left). */
   warning: OrgConnectionProblem | null;
-  /** Why the last check failed; set when status is `error`. */
+  /** Why the connection can't be used: the last check's problem (`error`), or the disconnect. */
   lastError: OrgConnectionProblem | null;
   lastCheckedAt: string | null;
   /** Newest API version the org supports, e.g. "62.0". Null until a check has read it. */
   maxApiVersion: string | null;
+  /** The org's daily API requests at the last check (a rolling 24 hours). Null until read. */
+  apiRequests: { max: number; remaining: number } | null;
+  /** Set when status is `disconnected`. */
+  disconnectedAt: string | null;
   connectedById: string | null;
   connectedAt: string;
   createdAt: string;
   updatedAt: string;
+}
+
+/** What a disconnect did. */
+export interface OrgDisconnectResult {
+  /** The org, now `disconnected`, when projects still use it; null when it was removed. */
+  connection: OrgConnectionDto | null;
+  removed: boolean;
+  /** Projects that use the org; they can't check or deploy until it is connected again. */
+  projects: { id: string; name: string }[];
+  /**
+   * `queued`: the worker is revoking the token at Salesforce. `retrying`: it could not be queued
+   * now; the 6-hourly sweep revokes it. `none`: it was disconnected already.
+   */
+  revocation: 'queued' | 'retrying' | 'none';
 }
 
 export interface OrgConnectStart {
@@ -110,17 +134,47 @@ function problemOf(value: unknown): OrgConnectionProblem | null {
   return { code, cause, fix };
 }
 
+const apiRequestsOf = (row: OrgConnection) =>
+  row.apiRequestsMax !== null && row.apiRequestsRemaining !== null
+    ? { max: row.apiRequestsMax, remaining: row.apiRequestsRemaining }
+    : null;
+
+function warningOf(
+  row: OrgConnection,
+  missing: MissingPermissionDto[],
+): OrgConnectionProblem | null {
+  if (row.status !== 'connected') return null;
+  if (missing.length > 0) {
+    const who = row.username ?? 'The connected user';
+    return {
+      code: 'permissions_missing',
+      cause: `${who} is missing ${missing.map((m) => `"${m.label}"`).join(' and ')}, so checks and deploys to this org will fail.`,
+      fix: `In Salesforce Setup, give the user these permissions (a permission set is easiest), then click Check again. ${INTEGRATION_USER_TIP}`,
+    };
+  }
+  const api = apiRequestsOf(row);
+  if (api && api.max > 0 && api.remaining < api.max * LOW_API_REQUESTS_SHARE) {
+    const fmt = (n: number) => n.toLocaleString('en-US');
+    return {
+      code: 'api_requests_low',
+      cause: `The org has ${fmt(api.remaining)} of its ${fmt(api.max)} daily API requests left, so checks and deploys may fail until usage drops.`,
+      fix: 'The limit is a rolling 24 hours. Setup → Company Information shows the usage; ask whoever runs other integrations on this org to reduce theirs, or buy more API calls from Salesforce.',
+    };
+  }
+  return null;
+}
+
+/** Why a disconnected org can't be used. */
+const DISCONNECTED: OrgConnectionProblem = {
+  code: 'org_disconnected',
+  cause:
+    'An admin disconnected this org, so the app has no access to it. Projects that use it can’t check or deploy.',
+  fix: 'Click Reconnect to connect it again, or change those projects to another org.',
+};
+
 export function toOrgConnectionDto(row: OrgConnection): OrgConnectionDto {
   const missing = missingPermissionsOf(row);
-  const who = row.username ?? 'The connected user';
-  const warning: OrgConnectionProblem | null =
-    row.status === 'connected' && missing.length > 0
-      ? {
-          code: 'permissions_missing',
-          cause: `${who} is missing ${missing.map((m) => `"${m.label}"`).join(' and ')}, so checks and deploys to this org will fail.`,
-          fix: `In Salesforce Setup, give the user these permissions (a permission set is easiest), then click Check again. ${INTEGRATION_USER_TIP}`,
-        }
-      : null;
+  const warning = warningOf(row, missing);
   return {
     id: row.id,
     orgId: row.sfOrgId,
@@ -133,9 +187,16 @@ export function toOrgConnectionDto(row: OrgConnection): OrgConnectionDto {
     status: row.status,
     missingPermissions: missing,
     warning,
-    lastError: row.status === 'error' ? problemOf(row.lastError) : null,
+    lastError:
+      row.status === 'disconnected'
+        ? DISCONNECTED
+        : row.status === 'error'
+          ? problemOf(row.lastError)
+          : null,
     lastCheckedAt: row.lastCheckedAt?.toISOString() ?? null,
     maxApiVersion: row.maxApiVersion,
+    apiRequests: apiRequestsOf(row),
+    disconnectedAt: row.disconnectedAt?.toISOString() ?? null,
     connectedById: row.connectedById,
     connectedAt: row.connectedAt.toISOString(),
     createdAt: row.createdAt.toISOString(),
@@ -174,6 +235,7 @@ export class OrgConnectionsService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(TokenVault) private readonly vault: TokenVault,
     @Inject(ORG_CHECK_QUEUE) private readonly checks: OrgCheckQueue,
+    @Inject(ORG_REVOKE_QUEUE) private readonly revocations: OrgRevokeQueue,
     @Inject(AUTH_CONFIG) private readonly authConfig: AuthConfig,
     @Inject(SALESFORCE_OAUTH_CONFIG) private readonly oauth: SalesforceOAuthConfig,
   ) {}
@@ -308,6 +370,14 @@ export class OrgConnectionsService {
       tx.orgConnection.findUnique({ where: { id } }),
     );
     if (!row) throw AppError.notFound('The org connection');
+    if (!row.refreshTokenSecretId) {
+      throw new AppError(
+        409,
+        'org_disconnected',
+        `${row.orgName ?? row.sfOrgId} is disconnected, so there is nothing to check.`,
+        'Click Reconnect to connect the org again.',
+      );
+    }
     await this.checks.enqueue({
       tenantId: principal.tenantId,
       orgConnectionId: row.id,
@@ -315,6 +385,111 @@ export class OrgConnectionsService {
       requestId: principal.request.requestId,
     });
     return { connection: toOrgConnectionDto(row), check: 'queued' };
+  }
+
+  /**
+   * Disconnects an org. In one transaction: the connection lets go of its refresh token, which
+   * moves to the revocation outbox, and an audit event is written. An org no project uses is
+   * removed; one that projects use stays as `disconnected`, so they keep their settings and
+   * connecting the org again restores them. After commit, the worker is asked to revoke the token
+   * at Salesforce and delete it (the 6-hourly sweep retries if that can't be queued now).
+   */
+  async disconnect(principal: Principal, id: string): Promise<OrgDisconnectResult> {
+    const { tenantId } = principal;
+    let outcome;
+    try {
+      outcome = await this.db.withTenant(tenantId, async (tx) => {
+        const row = await tx.orgConnection.findUnique({ where: { id } });
+        if (!row) throw AppError.notFound('The org connection');
+        const secretId = row.refreshTokenSecretId;
+        if (!secretId) return { row, removed: false, projects: [], revocationId: null };
+        const projects = await tx.project.findMany({
+          where: {
+            OR: [
+              { prodOrgConnectionId: id },
+              { validationOrgs: { some: { orgConnectionId: id } } },
+            ],
+          },
+          select: { id: true, name: true },
+          orderBy: { name: 'asc' },
+        });
+        const target = orgTarget(row);
+        const revocation = await tx.orgTokenRevocation.create({
+          data: {
+            tenantId,
+            secretId,
+            orgConnectionId: row.id,
+            sfOrgId: row.sfOrgId,
+            orgLabel: target.label,
+            loginUrl: row.loginUrl,
+            requestedById: principal.userId,
+          },
+          select: { id: true },
+        });
+        const removed = projects.length === 0;
+        const kept = removed
+          ? null
+          : await tx.orgConnection.update({
+              where: { id },
+              data: {
+                status: 'disconnected',
+                refreshTokenSecretId: null,
+                missingPermissions: [],
+                lastError: Prisma.DbNull,
+                disconnectedAt: new Date(),
+                disconnectedById: principal.userId,
+              },
+            });
+        if (removed) await tx.orgConnection.delete({ where: { id } });
+        await this.audit.record(tx, {
+          tenantId,
+          action: 'org_connection.disconnected',
+          actor: { type: 'user', id: principal.userId, email: principal.email },
+          target,
+          before: { status: row.status },
+          after: { status: removed ? 'removed' : 'disconnected' },
+          metadata: {
+            orgId: row.sfOrgId,
+            orgType: row.orgType,
+            username: row.username,
+            projects: projects.map((p) => p.name),
+            revocationId: revocation.id,
+          },
+          request: principal.request,
+        });
+        return { row: kept ?? row, removed, projects, revocationId: revocation.id };
+      });
+    } catch (err) {
+      // Two disconnects at once: the other one moved the token first.
+      if (isUniqueViolation(err)) {
+        throw AppError.conflict(
+          'This org is already being disconnected.',
+          'Reload the page to see its current state.',
+        );
+      }
+      throw err;
+    }
+
+    let revocation: OrgDisconnectResult['revocation'] = 'none';
+    if (outcome.revocationId) {
+      revocation = 'queued';
+      try {
+        await this.revocations.enqueue({
+          tenantId,
+          revocationId: outcome.revocationId,
+          requestId: principal.request.requestId,
+        });
+      } catch (err) {
+        revocation = 'retrying';
+        this.#logger.warn(`Org ${id} disconnected, but its revocation was not queued: ${err}`);
+      }
+    }
+    return {
+      connection: outcome.removed ? null : toOrgConnectionDto(outcome.row),
+      removed: outcome.removed,
+      projects: outcome.projects,
+      revocation,
+    };
   }
 
   cookieCleared(): string {
@@ -439,11 +614,16 @@ export class OrgConnectionsService {
         status: 'checking',
         missingPermissions: [],
         lastError: Prisma.DbNull,
+        disconnectedAt: null,
+        disconnectedById: null,
         connectedById: actor.id,
         connectedAt: now,
       },
     });
-    await this.vault.delete(tx, tenantId, existing.refreshTokenSecretId);
+    // A disconnected org has no token left here (its old one is in the revocation outbox).
+    if (existing.refreshTokenSecretId) {
+      await this.vault.delete(tx, tenantId, existing.refreshTokenSecretId);
+    }
     const diff = auditDiff(
       {
         orgType: existing.orgType,
@@ -459,7 +639,11 @@ export class OrgConnectionsService {
       actor,
       target: orgTarget(row),
       ...(diff && { before: diff.before, after: diff.after }),
-      metadata: { ...metadata, previousUsername: existing.username },
+      metadata: {
+        ...metadata,
+        previousUsername: existing.username,
+        previousStatus: existing.status,
+      },
       request,
     });
     return row;

@@ -1,11 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./api-client";
 import {
+  apiRequestsLabel,
   callbackError,
   canManageConnections,
+  disconnectedMessage,
+  disconnectOrg,
   installationStatus,
+  needsReconnect,
   orgConnectInput,
   orgStatus,
+  reconnectInput,
   startGithubInstall,
   startOrgConnect,
 } from "./connections-api";
@@ -120,5 +125,63 @@ describe("SFDH-203 GitHub App and repositories", () => {
     expect(stillWaiting(pending, "t2", 500)).toBe(false);
     expect(stillWaiting(pending, "t1", 1000)).toBe(false);
     expect(stillWaiting(pending, undefined, 500)).toBe(false);
+  });
+});
+
+describe("connection health and disconnect", () => {
+  it("shows a failed health check as Broken and a disconnected org as Disconnected, both with Reconnect", () => {
+    expect(orgStatus({ status: "error", warning: null })).toEqual({
+      tone: "danger",
+      label: "Broken",
+    });
+    expect(orgStatus({ status: "disconnected", warning: null })).toEqual({
+      tone: "neutral",
+      label: "Disconnected",
+    });
+    expect(needsReconnect({ status: "error" })).toBe(true);
+    expect(needsReconnect({ status: "disconnected" })).toBe(true);
+    expect(needsReconnect({ status: "connected" })).toBe(false);
+  });
+  it("names a low API request warning", () => {
+    const warning = { code: "api_requests_low", cause: "c", fix: "f" };
+    expect(orgStatus({ status: "connected", warning }).label).toBe(
+      "Connected, few API requests left",
+    );
+    expect(apiRequestsLabel({ apiRequests: { max: 100000, remaining: 64000 } })).toBe(
+      "64,000 of 100,000 left today",
+    );
+    expect(apiRequestsLabel({ apiRequests: null })).toBeNull();
+  });
+  it("reconnects through the same login address: My Domain kept, standard hosts left to the API", () => {
+    expect(
+      reconnectInput({ orgType: "production", loginUrl: "https://acme.my.salesforce.com" }),
+    ).toEqual({ orgType: "production", myDomain: "acme.my.salesforce.com" });
+    expect(reconnectInput({ orgType: "sandbox", loginUrl: "https://test.salesforce.com" })).toEqual(
+      { orgType: "sandbox" },
+    );
+    expect(reconnectInput({ orgType: "production", loginUrl: "not a url" })).toEqual({
+      orgType: "production",
+    });
+  });
+  it("disconnects with DELETE and says what happens next", async () => {
+    const result = { connection: null, removed: true, projects: [], revocation: "queued" };
+    const fetcher = answer(result, 202);
+    vi.stubGlobal("fetch", fetcher);
+    await expect(disconnectOrg("o 1")).resolves.toEqual(result);
+    expect(fetcher.mock.calls[0]?.[0]).toBe("/api/v1/org-connections/o%201");
+    expect((fetcher.mock.calls[0]?.[1] as RequestInit).method).toBe("DELETE");
+    expect(disconnectedMessage("Acme", { ...result, revocation: "queued" })).toBe(
+      "Acme is disconnected and removed. The app is revoking its access at Salesforce now.",
+    );
+    expect(
+      disconnectedMessage("Acme", {
+        connection: null,
+        removed: false,
+        projects: [{ id: "p", name: "Sales Cloud" }],
+        revocation: "retrying",
+      }),
+    ).toBe(
+      "Acme is disconnected. The app will revoke its access at Salesforce within 6 hours. Sales Cloud can't check or deploy until you reconnect it.",
+    );
   });
 });
