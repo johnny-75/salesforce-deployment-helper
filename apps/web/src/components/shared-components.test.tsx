@@ -4,6 +4,8 @@ import { QueryState } from "@/components/feedback/query-state";
 import { ChoiceCard } from "@/components/forms/choice-card";
 import { Field } from "@/components/forms/field";
 import { Fact, Facts } from "@/components/layout/page";
+import { StackedCell, StackedTable } from "@/components/layout/stacked-table";
+import { TableBody, TableRow } from "@/components/ui/table";
 import { ApiError } from "@/lib/api-client";
 import type { QueryLike } from "@/lib/queries";
 
@@ -84,5 +86,29 @@ describe("Fact", () => {
       </Facts>,
     );
     expect(screen.getByText("Not chosen yet")).toBeTruthy();
+  });
+});
+
+describe("StackedTable", () => {
+  it("labels each cell for the phone layout and keeps a cell's content together", () => {
+    const { container } = render(
+      <StackedTable>
+        <TableBody>
+          <TableRow>
+            <StackedCell>Sales Cloud</StackedCell>
+            <StackedCell label="Mode">
+              <span>Mode</span> <span>A</span>
+            </StackedCell>
+            <StackedCell actions>…</StackedCell>
+          </TableRow>
+        </TableBody>
+      </StackedTable>,
+    );
+    expect(container.querySelector("table")?.hasAttribute("data-stack")).toBe(true);
+    const cells = container.querySelectorAll("td");
+    expect(cells[0]?.hasAttribute("data-label")).toBe(false);
+    expect(cells[1]?.getAttribute("data-label")).toBe("Mode");
+    expect(cells[1]?.children).toHaveLength(1);
+    expect(cells[2]?.hasAttribute("data-actions")).toBe(true);
   });
 });

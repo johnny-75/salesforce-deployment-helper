@@ -27,6 +27,7 @@ import {
   projectsQuery,
 } from "@/lib/projects-api";
 import { pageHead } from "@/lib/page-head";
+import { StackedCell, StackedTable } from "@/components/layout/stacked-table";
 
 export const Route = createFileRoute("/projects/")({
   head: pageHead("Projects"),
@@ -145,7 +146,7 @@ function ProjectsPage() {
       >
         {() => (
           <Panel flush aria-label="Projects">
-            <Table>
+            <StackedTable>
               <TableHeader>
                 <TableRow>
                   <TableHead>Project</TableHead>
@@ -161,7 +162,7 @@ function ProjectsPage() {
                   const status = orgStatus({ status: project.prodOrg.status, warning: null });
                   return (
                     <TableRow key={project.id}>
-                      <TableCell>
+                      <StackedCell>
                         <Link
                           to="/projects/$projectId"
                           params={{ projectId: project.id }}
@@ -169,33 +170,33 @@ function ProjectsPage() {
                         >
                           {project.name}
                         </Link>
-                      </TableCell>
-                      <TableCell>
+                      </StackedCell>
+                      <StackedCell label="Repository">
                         <StatusIndicator
                           tone={project.repository.selectable ? "success" : "danger"}
                         >
                           {project.repository.fullName}
                           {project.repository.selectable ? "" : " (not readable)"}
                         </StatusIndicator>
-                      </TableCell>
-                      <TableCell>
+                      </StackedCell>
+                      <StackedCell label="Production org">
                         <StatusIndicator tone={status.tone}>
                           {project.prodOrg.orgName ?? project.prodOrg.orgId}
                           {project.prodOrg.status === "connected" ? "" : ` (${status.label})`}
                         </StatusIndicator>
-                      </TableCell>
-                      <TableCell>{project.validationOrgs.length}</TableCell>
-                      <TableCell className="whitespace-nowrap">
+                      </StackedCell>
+                      <StackedCell label="Sandboxes">{project.validationOrgs.length}</StackedCell>
+                      <StackedCell label="Mode" className="whitespace-nowrap">
                         {MODE_LABELS[project.mode].title.split(" — ")[0]}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs">
+                      </StackedCell>
+                      <StackedCell label="API version" className="font-mono text-xs">
                         {project.effectiveApiVersion ?? "Unknown"}
-                      </TableCell>
+                      </StackedCell>
                     </TableRow>
                   );
                 })}
               </TableBody>
-            </Table>
+            </StackedTable>
           </Panel>
         )}
       </QueryState>

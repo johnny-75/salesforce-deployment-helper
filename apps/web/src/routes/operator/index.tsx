@@ -30,6 +30,7 @@ import {
   type OperatorWorkspace,
 } from "@/lib/operator-api";
 import { pageHead } from "@/lib/page-head";
+import { StackedCell, StackedTable } from "@/components/layout/stacked-table";
 
 export const Route = createFileRoute("/operator/")({
   head: pageHead("Workspaces", { operator: true }),
@@ -93,7 +94,7 @@ function OperatorWorkspacesPage() {
           >
             {() => (
               <Panel flush aria-label="All workspaces">
-                <Table>
+                <StackedTable>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Workspace</TableHead>
@@ -113,7 +114,7 @@ function OperatorWorkspacesPage() {
                       />
                     ))}
                   </TableBody>
-                </Table>
+                </StackedTable>
               </Panel>
             )}
           </QueryState>

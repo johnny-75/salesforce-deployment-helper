@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/table";
 import { operatorAuditQuery, type OperatorAuditEvent } from "@/lib/operator-api";
 import { pageHead } from "@/lib/page-head";
+import { StackedCell, StackedTable } from "@/components/layout/stacked-table";
 
 export const Route = createFileRoute("/operator/audit")({
   head: pageHead("Operator audit log", { operator: true }),
@@ -42,7 +43,7 @@ function OperatorAuditPage() {
         {() => (
           <>
             <Panel flush aria-label="Events">
-              <Table>
+              <StackedTable>
                 <TableHeader>
                   <TableRow>
                     <TableHead>When</TableHead>
@@ -56,7 +57,7 @@ function OperatorAuditPage() {
                     <EventRow key={event.id} event={event} />
                   ))}
                 </TableBody>
-              </Table>
+              </StackedTable>
             </Panel>
             {events.hasNextPage && (
               <div className="flex justify-center">

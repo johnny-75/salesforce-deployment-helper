@@ -34,6 +34,7 @@ import {
   type GitInstallation,
 } from "@/lib/connections-api";
 import { pageHead } from "@/lib/page-head";
+import { StackedCell, StackedTable } from "@/components/layout/stacked-table";
 
 export const Route = createFileRoute("/settings/repositories")({
   validateSearch: (search) => callbackSearchSchema.parse(search),
@@ -174,7 +175,7 @@ function RepositoriesPage() {
                   seconds.
                 </p>
               ) : (
-                <Table>
+                <StackedTable>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Repository</TableHead>
@@ -185,7 +186,7 @@ function RepositoriesPage() {
                   <TableBody>
                     {repos.map((repository) => (
                       <TableRow key={repository.id}>
-                        <TableCell>
+                        <StackedCell>
                           <a
                             href={repository.url}
                             target="_blank"
@@ -201,22 +202,22 @@ function RepositoriesPage() {
                             )}
                             <span className="break-all">{repository.fullName}</span>
                           </a>
-                        </TableCell>
-                        <TableCell className="font-mono text-xs">
+                        </StackedCell>
+                        <StackedCell label="Default branch" className="font-mono text-xs">
                           {repository.defaultBranch ?? "Known after the next sync"}
-                        </TableCell>
-                        <TableCell>
+                        </StackedCell>
+                        <StackedCell label="Status">
                           <StatusIndicator tone={repository.selectable ? "success" : "danger"}>
                             {repository.selectable
                               ? "Selectable"
                               : (repository.disabledReasonText ??
                                 "Not selectable: its installation is not active.")}
                           </StatusIndicator>
-                        </TableCell>
+                        </StackedCell>
                       </TableRow>
                     ))}
                   </TableBody>
-                </Table>
+                </StackedTable>
               )}
             </Panel>
           </div>

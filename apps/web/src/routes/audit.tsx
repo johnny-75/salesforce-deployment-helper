@@ -26,6 +26,7 @@ import {
   exportUrl,
 } from "@/lib/audit-api";
 import { pageHead } from "@/lib/page-head";
+import { StackedCell, StackedTable } from "@/components/layout/stacked-table";
 
 export const Route = createFileRoute("/audit")({
   head: pageHead("Audit log", {
@@ -176,7 +177,7 @@ function actorName(event: AuditEvent): string {
 function AuditTable({ events }: { events: AuditEvent[] }) {
   return (
     <Panel flush aria-label="Events">
-      <Table>
+      <StackedTable>
         <TableHeader>
           <TableRow>
             <TableHead>When</TableHead>
@@ -188,25 +189,27 @@ function AuditTable({ events }: { events: AuditEvent[] }) {
         <TableBody>
           {events.map((event) => (
             <TableRow key={event.id} className="align-top">
-              <TableCell className="whitespace-nowrap text-muted-foreground">
+              <StackedCell className="whitespace-nowrap text-muted-foreground">
                 <time dateTime={event.occurredAt}>{formatDateTime(event.occurredAt)}</time>
-              </TableCell>
-              <TableCell className="break-all">{actorName(event)}</TableCell>
-              <TableCell>
+              </StackedCell>
+              <StackedCell label="Who" className="break-all">
+                {actorName(event)}
+              </StackedCell>
+              <StackedCell label="What">
                 <div className="font-medium">{event.actionLabel}</div>
                 {event.target?.label && (
                   <div className="mt-0.5 break-all text-xs text-muted-foreground">
                     {event.target.label}
                   </div>
                 )}
-              </TableCell>
-              <TableCell>
+              </StackedCell>
+              <StackedCell label="Details">
                 <EventDetails event={event} />
-              </TableCell>
+              </StackedCell>
             </TableRow>
           ))}
         </TableBody>
-      </Table>
+      </StackedTable>
     </Panel>
   );
 }

@@ -136,7 +136,9 @@ export function ProjectWizard({
                     position + 1
                   )}
                 </span>
-                <span className="min-w-0 truncate font-medium">{STEP_LABELS[name]}</span>
+                <span className="min-w-0 break-words font-medium leading-tight">
+                  {STEP_LABELS[name]}
+                </span>
               </button>
             </li>
           );

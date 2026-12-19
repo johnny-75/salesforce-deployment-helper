@@ -17,6 +17,7 @@ import { isInProgress } from "@/lib/release-report";
 import { releasesQuery } from "@/lib/releases-api";
 import type { Release } from "@/lib/types";
 import { pageHead } from "@/lib/page-head";
+import { StackedCell, StackedTable } from "@/components/layout/stacked-table";
 
 export const Route = createFileRoute("/releases/")({
   head: pageHead("Releases", {
@@ -82,7 +83,7 @@ function ReleasesPage() {
 function ReleaseTable({ releases }: { releases: Release[] }) {
   return (
     <Panel flush aria-label="All releases">
-      <Table>
+      <StackedTable>
         <TableHeader>
           <TableRow>
             <TableHead>Release</TableHead>
@@ -95,7 +96,7 @@ function ReleaseTable({ releases }: { releases: Release[] }) {
         <TableBody>
           {releases.map((release) => (
             <TableRow key={release.id}>
-              <TableCell>
+              <StackedCell>
                 <Link
                   to="/releases/$releaseId"
                   params={{ releaseId: release.id }}
@@ -107,11 +108,11 @@ function ReleaseTable({ releases }: { releases: Release[] }) {
                   {release.projectName ? `${release.projectName} · ` : ""}
                   <span className="font-mono">{shortSha(release.commitSha)}</span>
                 </div>
-              </TableCell>
-              <TableCell>
+              </StackedCell>
+              <StackedCell label="State">
                 <StateBadge state={release.state} />
-              </TableCell>
-              <TableCell>
+              </StackedCell>
+              <StackedCell label="Latest checks">
                 {release.findingCounts ? (
                   <div className="flex flex-wrap gap-1">
                     <SeverityBadge
@@ -128,15 +129,17 @@ function ReleaseTable({ releases }: { releases: Release[] }) {
                 ) : (
                   <span className="text-sm text-muted-foreground">Not run</span>
                 )}
-              </TableCell>
-              <TableCell className="whitespace-nowrap">{release.createdBy}</TableCell>
-              <TableCell className="whitespace-nowrap text-muted-foreground">
+              </StackedCell>
+              <StackedCell label="Created by" className="whitespace-nowrap">
+                {release.createdBy}
+              </StackedCell>
+              <StackedCell label="Updated" className="whitespace-nowrap text-muted-foreground">
                 {formatDateTime(release.updatedAt) ?? "—"}
-              </TableCell>
+              </StackedCell>
             </TableRow>
           ))}
         </TableBody>
-      </Table>
+      </StackedTable>
     </Panel>
   );
 }
