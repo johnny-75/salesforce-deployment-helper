@@ -20,6 +20,7 @@ export const AUDIT_ACTIONS = {
   'user.deactivated': 'Deactivated a user',
   'user.reactivated': 'Reactivated a user',
   'user.role.changed': 'Changed a user’s role',
+  'user.project_access.changed': 'Changed a user’s projects and project roles',
   'user.sessions.revoked': 'Signed a user out everywhere',
   'user.mfa.reset': 'Reset a user’s two-factor authentication',
   'user.password_reset.requested': 'Issued a password reset link',

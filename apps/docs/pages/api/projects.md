@@ -2,7 +2,9 @@
 
 Read projects, change their settings, and run the New project wizard. **Module:** [Projects](/modules/projects)
 
-**Permissions:** listing and reading projects need any signed-in user (developers and viewers see settings read-only). Changing settings and every wizard endpoint need `projects.manage` (admins and release managers). A wizard draft is visible only to the user who started it.
+**Permissions:** listing and reading projects need any signed-in user (developers and viewers see settings read-only). Changing settings needs `projects.manage` in that project; every wizard endpoint needs `projects.manage` for the workspace (admins, and release managers with all projects). A wizard draft is visible only to the user who started it.
+
+**Roles per project:** a user an admin [limited to selected projects](/api/users#choose-a-user-s-projects) only sees those projects. Every other project, including one that doesn't exist, answers `404 not_found`, so names stay private. In their projects, their project role decides what they may do; each project object says what that is in `permissions`.
 
 ## Project object
 
@@ -52,49 +54,63 @@ Read projects, change their settings, and run the New project wizard. **Module:*
       "message": "Acme Corporation is also used by \"Service Cloud\". Only one deploy or validation runs in an org at a time, so their deploys and validations queue behind each other."
     }
   ],
+  "permissions": [
+    "connections.manage",
+    "projects.manage",
+    "releases.create",
+    "checks.run",
+    "blockers.override",
+    "deploys.approve",
+    "api_tokens.manage",
+    "reports.view",
+    "audit.view",
+    "users.view",
+    "users.manage"
+  ],
   "createdById": "dd46846a-2eaf-4d86-b935-a639b6b5c942",
   "createdAt": "2026-12-13T16:50:23.713Z",
   "updatedAt": "2026-12-13T16:50:23.713Z"
 }
 ```
 
-| Field                        | Type                  | Description                                                                                                              |
-| ---------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `id`                         | string (UUID)         | Project ID.                                                                                                              |
-| `name`                       | string                | Unique in the workspace, ignoring case.                                                                                  |
-| `repository.id`              | string (UUID)         | The [repository connection](/api/git-connections#repository-object).                                                     |
-| `repository.fullName`        | string                | `owner/name`.                                                                                                            |
-| `repository.defaultBranch`   | string \| null        | The repository's default branch on GitHub.                                                                               |
-| `repository.status`          | string                | `active` or `disabled` (removed from the GitHub App).                                                                    |
-| `repository.selectable`      | boolean               | False when the GitHub App can no longer read it: checks will fail until it is added back.                                |
-| `releaseBranchPattern`       | string                | Branches releases are cut from. `*` matches any characters except `/`.                                                   |
-| `prodOrg`                    | object                | The production org. Fields below.                                                                                        |
-| `prodOrg.id`                 | string (UUID)         | The [org connection](/api/org-connections#org-connection-object).                                                        |
-| `prodOrg.orgId`              | string                | 18-character Salesforce org ID.                                                                                          |
-| `prodOrg.orgName`            | string \| null        | The org's name in Salesforce.                                                                                            |
-| `prodOrg.orgType`            | string                | `production` or `sandbox`, as the last check found.                                                                      |
-| `prodOrg.status`             | string                | `checking`, `connected` or `error`.                                                                                      |
-| `prodOrg.maxApiVersion`      | string \| null        | Newest API version the org supports.                                                                                     |
-| `validationOrgs`             | array                 | The validation sandboxes, in order (the first is the default). Same fields as `prodOrg`.                                 |
-| `apiVersion`                 | string \| null        | The chosen API version, e.g. `62.0`. `null`: the newest the production org supports.                                     |
-| `effectiveApiVersion`        | string \| null        | What checks and deploys use: `apiVersion`, or else `prodOrg.maxApiVersion`. `null` while the org's versions are unknown. |
-| `mode`                       | string                | `self_deploy` (Mode A), `ci_gate` (Mode B) or `both`.                                                                    |
-| `policy.version`             | number                | Policy schema version (1).                                                                                               |
-| `policy.defaultTestLevel`    | string                | `RunLocalTests` or `RunSpecifiedTests`.                                                                                  |
-| `policy.overrideRoles`       | array of strings      | Roles that may override blockers in this project: `admin`, `release_manager`.                                            |
-| `sharedOrgs`                 | array                 | This project's orgs that other projects use too. Empty when none.                                                        |
-| `sharedOrgs.orgConnectionId` | string (UUID)         | The shared org.                                                                                                          |
-| `sharedOrgs.orgName`         | string                | Its name (or org ID).                                                                                                    |
-| `sharedOrgs.projects`        | array                 | The other projects using it: `{ id, name }`.                                                                             |
-| `sharedOrgs.message`         | string                | Ready to show: who shares it and that deploys queue behind each other.                                                   |
-| `createdById`                | string (UUID) \| null | Who finished the wizard.                                                                                                 |
-| `createdAt` / `updatedAt`    | string (date-time)    | When it was created and last changed.                                                                                    |
+| Field                        | Type                  | Description                                                                                                                                                                                                                        |
+| ---------------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                         | string (UUID)         | Project ID.                                                                                                                                                                                                                        |
+| `name`                       | string                | Unique in the workspace, ignoring case.                                                                                                                                                                                            |
+| `repository.id`              | string (UUID)         | The [repository connection](/api/git-connections#repository-object).                                                                                                                                                               |
+| `repository.fullName`        | string                | `owner/name`.                                                                                                                                                                                                                      |
+| `repository.defaultBranch`   | string \| null        | The repository's default branch on GitHub.                                                                                                                                                                                         |
+| `repository.status`          | string                | `active` or `disabled` (removed from the GitHub App).                                                                                                                                                                              |
+| `repository.selectable`      | boolean               | False when the GitHub App can no longer read it: checks will fail until it is added back.                                                                                                                                          |
+| `releaseBranchPattern`       | string                | Branches releases are cut from. `*` matches any characters except `/`.                                                                                                                                                             |
+| `prodOrg`                    | object                | The production org. Fields below.                                                                                                                                                                                                  |
+| `prodOrg.id`                 | string (UUID)         | The [org connection](/api/org-connections#org-connection-object).                                                                                                                                                                  |
+| `prodOrg.orgId`              | string                | 18-character Salesforce org ID.                                                                                                                                                                                                    |
+| `prodOrg.orgName`            | string \| null        | The org's name in Salesforce.                                                                                                                                                                                                      |
+| `prodOrg.orgType`            | string                | `production` or `sandbox`, as the last check found.                                                                                                                                                                                |
+| `prodOrg.status`             | string                | `checking`, `connected` or `error`.                                                                                                                                                                                                |
+| `prodOrg.maxApiVersion`      | string \| null        | Newest API version the org supports.                                                                                                                                                                                               |
+| `validationOrgs`             | array                 | The validation sandboxes, in order (the first is the default). Same fields as `prodOrg`.                                                                                                                                           |
+| `apiVersion`                 | string \| null        | The chosen API version, e.g. `62.0`. `null`: the newest the production org supports.                                                                                                                                               |
+| `effectiveApiVersion`        | string \| null        | What checks and deploys use: `apiVersion`, or else `prodOrg.maxApiVersion`. `null` while the org's versions are unknown.                                                                                                           |
+| `mode`                       | string                | `self_deploy` (Mode A), `ci_gate` (Mode B) or `both`.                                                                                                                                                                              |
+| `policy.version`             | number                | Policy schema version (1).                                                                                                                                                                                                         |
+| `policy.defaultTestLevel`    | string                | `RunLocalTests` or `RunSpecifiedTests`.                                                                                                                                                                                            |
+| `policy.overrideRoles`       | array of strings      | Roles that may override blockers in this project: `admin`, `release_manager`.                                                                                                                                                      |
+| `sharedOrgs`                 | array                 | This project's orgs that other projects use too. Empty when none.                                                                                                                                                                  |
+| `sharedOrgs.orgConnectionId` | string (UUID)         | The shared org.                                                                                                                                                                                                                    |
+| `sharedOrgs.orgName`         | string                | Its name (or org ID).                                                                                                                                                                                                              |
+| `sharedOrgs.projects`        | array                 | The other projects using it: `{ id, name }`. For a user limited to selected projects, only their own projects.                                                                                                                     |
+| `sharedOrgs.message`         | string                | Ready to show: who shares it and that deploys queue behind each other. Projects the user can't see are counted, not named ("is also used by 1 other project").                                                                     |
+| `permissions`                | array of strings      | What the signed-in user may do in this project: their workspace role's [permissions](/reference/rbac), or for a user limited to selected projects, their project role's. Use it to show or hide actions such as **Edit settings**. |
+| `createdById`                | string (UUID) \| null | Who finished the wizard.                                                                                                                                                                                                           |
+| `createdAt` / `updatedAt`    | string (date-time)    | When it was created and last changed.                                                                                                                                                                                              |
 
 ## List projects
 
 `GET /v1/projects`
 
-Sorted by name. Returns `{ "projects": [ …project objects ] }`.
+Sorted by name. Returns `{ "projects": [ …project objects ] }`: every project, or for a user limited to selected projects, only theirs.
 
 ```bash
 curl https://staging.felizen.com/api/v1/projects -b "sfdh_session=…"
@@ -108,7 +124,53 @@ curl https://staging.felizen.com/api/v1/projects -b "sfdh_session=…"
 
 `GET /v1/projects/{id}`
 
-One [project object](#project-object). `404 not_found` if it doesn't exist or belongs to another workspace.
+One [project object](#project-object). `404 not_found` if it doesn't exist, belongs to another workspace, or the user is limited to other projects.
+
+## Who has access to a project
+
+`GET /v1/projects/{id}/access` · `users.view` (every role)
+
+Everyone who can work in the project, sorted by email: admins and users with all projects (through their workspace role), and users limited to selected projects that include this one (through their project role). Deactivated users are left out.
+
+```http
+GET /v1/projects/fd5e8065-2e97-4c37-bd59-452599fbc0d0/access
+x-sfdh-user-id: ee089126-ddd5-4fb0-bf8b-5a7ebb2f70d4
+```
+
+```json
+{
+  "users": [
+    {
+      "id": "ee089126-ddd5-4fb0-bf8b-5a7ebb2f70d4",
+      "email": "admin@acme.test",
+      "name": null,
+      "status": "active",
+      "role": "admin",
+      "via": "workspace"
+    },
+    {
+      "id": "abfdd81f-cf87-46d1-97f4-ae74b6aaa227",
+      "email": "priya.patel@acme.test",
+      "name": "Priya Patel",
+      "status": "active",
+      "role": "developer",
+      "via": "project"
+    }
+  ]
+}
+```
+
+| Field            | Type           | Description                                                                                        |
+| ---------------- | -------------- | -------------------------------------------------------------------------------------------------- |
+| `users`          | array          | One entry per person.                                                                              |
+| `users[].id`     | string (UUID)  | The user.                                                                                          |
+| `users[].email`  | string         | Their email.                                                                                       |
+| `users[].name`   | string \| null | Display name; `null` until they finish sign-up.                                                    |
+| `users[].status` | string         | `active` or `invited`.                                                                             |
+| `users[].role`   | string         | The role that applies in this project: `admin`, `release_manager`, `developer` or `viewer`.        |
+| `users[].via`    | string         | `workspace`: their workspace role, in every project. `project`: a role given in this project only. |
+
+Errors: `401 unauthenticated`, `404 not_found` (as for [Get one project](#get-one-project)).
 
 ## Change a project's settings
 
@@ -133,7 +195,22 @@ curl -X PATCH https://staging.felizen.com/api/v1/projects/01a27050-0b60-77e9-99c
 | `mode`                       | string         | `self_deploy`, `ci_gate` or `both`.                                                               |
 | `policy`                     | object         | Both fields: `defaultTestLevel` and `overrideRoles` (at least one role).                          |
 
-**200** the [project object](#project-object). Errors: `400` a [problem code](#problem-codes) or `bad_request`, `403 forbidden` without `projects.manage`, `404 not_found`, `409 name_taken`.
+**200** the [project object](#project-object). Errors: `400` a [problem code](#problem-codes) or `bad_request`, `403 forbidden` without `projects.manage` in this project, `404 not_found` (also for a project the user is limited away from), `409 name_taken`.
+
+A user limited to selected projects whose role in this project is too low gets the project role and the role to ask for:
+
+```json
+{
+  "error": {
+    "code": "forbidden",
+    "cause": "Your role in this project (developer) cannot create projects and change their settings.",
+    "fix": "Ask an admin for the release manager role in this project.",
+    "requestId": "32d37dea-ed11-4573-9d54-6657013979a1"
+  }
+}
+```
+
+Everyone else gets their workspace role:
 
 ```json
 {

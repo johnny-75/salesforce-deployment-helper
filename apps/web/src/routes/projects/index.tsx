@@ -27,6 +27,7 @@ import {
   projectsQuery,
 } from "@/lib/projects-api";
 import { pageHead } from "@/lib/page-head";
+import { meQuery } from "@/lib/password-reset-api";
 import { StackedCell, StackedTable } from "@/components/layout/stacked-table";
 
 export const Route = createFileRoute("/projects/")({
@@ -36,6 +37,10 @@ export const Route = createFileRoute("/projects/")({
 
 function ProjectsPage() {
   const manage = usePermission(canManageProjects);
+  const limited = useQuery({
+    ...meQuery,
+    select: (me) => me.user.projectAccess === "selected",
+  }).data;
   const projects = useQuery(projectsQuery);
   const drafts = useQuery({ ...draftsQuery, enabled: manage });
   const client = useQueryClient();
@@ -140,7 +145,9 @@ function ProjectsPage() {
           <EmptyState title="No projects yet.">
             {manage
               ? "Start with New project: name it, pick its repository, its production org and the sandboxes to validate in."
-              : "An admin or release manager can create the first project."}
+              : limited
+                ? "You have access to selected projects only, and none are chosen yet. Ask a workspace admin to give you a role in your team’s projects."
+                : "An admin or release manager can create the first project."}
           </EmptyState>
         }
       >

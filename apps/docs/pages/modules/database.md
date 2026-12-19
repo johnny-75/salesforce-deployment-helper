@@ -78,29 +78,30 @@ One row per customer workspace.
 
 One row per person per tenant. The same email can exist in several tenants, for example a consultant who works for two customers.
 
-| Column                      | Type                   | Description                                                                   |
-| --------------------------- | ---------------------- | ----------------------------------------------------------------------------- |
-| `id`                        | uuid (v7)              | Primary key                                                                   |
-| `tenant_id`                 | uuid                   | The tenant this user belongs to                                               |
-| `email`                     | text                   | Stored lower-case. Unique within a tenant                                     |
-| `name`                      | text, nullable         | Display name; empty until the user finishes sign-up                           |
-| `role`                      | enum `role`            | `admin`, `release_manager`, `developer` or `viewer`                           |
-| `status`                    | enum `user_status`     | `invited` (not yet accepted), `active`, or `disabled`                         |
-| `invited_by_id`             | uuid, nullable         | The admin who sent the latest invitation                                      |
-| `invite_token_hash`         | text, unique, nullable | SHA-256 of the invitation token. The token itself is never stored             |
-| `invite_expires_at`         | timestamptz, nullable  | When the invitation link stops working (7 days after sending)                 |
-| `last_login_at`             | timestamptz, nullable  | Last successful sign-in                                                       |
-| `password_hash`             | text, nullable         | scrypt hash for email sign-in; `null` for SSO-only users                      |
-| `mfa_secret`                | text, nullable         | TOTP secret, AES-256-GCM encrypted by the API                                 |
-| `mfa_enabled_at`            | timestamptz, nullable  | When authenticator enrolment was confirmed                                    |
-| `mfa_last_step`             | bigint, nullable       | Last accepted TOTP time step (stops code reuse)                               |
-| `failed_logins`             | integer                | Failed password/code attempts since the last success                          |
-| `locked_until`              | timestamptz, nullable  | Sign-in refused until then (after 10 failures)                                |
-| `password_reset_token_hash` | text, unique, nullable | SHA-256 of the current password reset token. The token itself is never stored |
-| `password_reset_expires_at` | timestamptz, nullable  | When the reset link stops working (1 hour after issuing)                      |
-| `password_reset_failures`   | integer                | Wrong MFA codes on the current reset link; the link is cancelled at 5         |
-| `created_at`                | timestamptz            | When the row was created                                                      |
-| `updated_at`                | timestamptz            | Last change                                                                   |
+| Column                      | Type                   | Description                                                                                  |
+| --------------------------- | ---------------------- | -------------------------------------------------------------------------------------------- |
+| `id`                        | uuid (v7)              | Primary key                                                                                  |
+| `tenant_id`                 | uuid                   | The tenant this user belongs to                                                              |
+| `email`                     | text                   | Stored lower-case. Unique within a tenant                                                    |
+| `name`                      | text, nullable         | Display name; empty until the user finishes sign-up                                          |
+| `role`                      | enum `role`            | `admin`, `release_manager`, `developer` or `viewer`                                          |
+| `status`                    | enum `user_status`     | `invited` (not yet accepted), `active`, or `disabled`                                        |
+| `project_scoped`            | boolean                | Limited to the projects in `project_memberships`. Never true for an admin (check constraint) |
+| `invited_by_id`             | uuid, nullable         | The admin who sent the latest invitation                                                     |
+| `invite_token_hash`         | text, unique, nullable | SHA-256 of the invitation token. The token itself is never stored                            |
+| `invite_expires_at`         | timestamptz, nullable  | When the invitation link stops working (7 days after sending)                                |
+| `last_login_at`             | timestamptz, nullable  | Last successful sign-in                                                                      |
+| `password_hash`             | text, nullable         | scrypt hash for email sign-in; `null` for SSO-only users                                     |
+| `mfa_secret`                | text, nullable         | TOTP secret, AES-256-GCM encrypted by the API                                                |
+| `mfa_enabled_at`            | timestamptz, nullable  | When authenticator enrolment was confirmed                                                   |
+| `mfa_last_step`             | bigint, nullable       | Last accepted TOTP time step (stops code reuse)                                              |
+| `failed_logins`             | integer                | Failed password/code attempts since the last success                                         |
+| `locked_until`              | timestamptz, nullable  | Sign-in refused until then (after 10 failures)                                               |
+| `password_reset_token_hash` | text, unique, nullable | SHA-256 of the current password reset token. The token itself is never stored                |
+| `password_reset_expires_at` | timestamptz, nullable  | When the reset link stops working (1 hour after issuing)                                     |
+| `password_reset_failures`   | integer                | Wrong MFA codes on the current reset link; the link is cancelled at 5                        |
+| `created_at`                | timestamptz            | When the row was created                                                                     |
+| `updated_at`                | timestamptz            | Last change                                                                                  |
 
 **RLS:** rows of the current tenant only, for both reading and writing. A row can't be inserted into, or moved to, another tenant. **App role rights:** `SELECT`, `INSERT`, `UPDATE`, and `DELETE` of `invited` rows only (a restrictive RLS policy), so an admin can cancel an invitation. Anyone who accepted is deactivated, never removed, so audit history stays intact.
 
@@ -126,7 +127,7 @@ One row per person per tenant. The same email can exist in several tenants, for 
 
 #### Project tables
 
-`projects` holds each project (name unique per workspace on `lower(name)`; `policy` is typed JSON with a schema version), `project_validation_orgs` its validation sandboxes in order, and `project_drafts` the New project wizard's progress (owned by one user, expires 24 hours after the last change). The foreign keys from a project to its repository and orgs include `tenant_id`, so a project can only point at its own workspace's connections. The app role can't delete projects or change their workspace. `org_oauth_flows` and `git_install_flows` carry the wizard's `project_draft_id`; `org_connections.max_api_version` is written by the worker's org check. See [Projects](/modules/projects#data).
+`projects` holds each project (name unique per workspace on `lower(name)`; `policy` is typed JSON with a schema version), `project_validation_orgs` its validation sandboxes in order, and `project_drafts` the New project wizard's progress (owned by one user, expires 24 hours after the last change). The foreign keys from a project to its repository and orgs include `tenant_id`, so a project can only point at its own workspace's connections. The app role can't delete projects or change their workspace. `project_memberships` holds the role (`project_role`: `release_manager`, `developer` or `viewer`) of each user limited to selected projects, keyed by user and project; its foreign keys include `tenant_id` and cascade when the project or user is deleted. The app role may select, insert and delete them (saving replaces a user's list). `org_oauth_flows` and `git_install_flows` carry the wizard's `project_draft_id`; `org_connections.max_api_version` is written by the worker's org check. See [Projects](/modules/projects#data).
 
 #### Operator tables
 

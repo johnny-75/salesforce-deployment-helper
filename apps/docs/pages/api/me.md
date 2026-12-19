@@ -28,6 +28,8 @@ No parameters and no body.
     "lastLoginAt": null,
     "hasPassword": true,
     "mfaEnabled": true,
+    "projectAccess": "all",
+    "projects": [],
     "createdAt": "2026-12-12T06:35:58.906Z"
   },
   "tenant": {
@@ -48,15 +50,15 @@ No parameters and no body.
 }
 ```
 
-| Field                    | Type          | Description                                                                                                                            |
-| ------------------------ | ------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `user`                   | object        | The signed-in user. Same shape as in [Users](/api/users#user-object).                                                                  |
-| `tenant`                 | object        | The workspace the user is signed in to.                                                                                                |
-| `tenant.id`              | string (UUID) | Workspace ID.                                                                                                                          |
-| `tenant.name`            | string        | Display name, for example in the header of the app.                                                                                    |
-| `tenant.slug`            | string        | Short URL-safe name.                                                                                                                   |
-| `permissions`            | string[]      | Everything the user's role allows. Use it to show or hide actions. See [Roles and permissions](/reference/rbac).                       |
-| `recoveryCodesRemaining` | number        | Unused [MFA recovery codes](/modules/sign-in#recovery-codes) the user has left, 0–10. Always 0 for users who sign in through SSO only. |
+| Field                    | Type          | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------------------ | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `user`                   | object        | The signed-in user. Same shape as in [Users](/api/users#user-object).                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `tenant`                 | object        | The workspace the user is signed in to.                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `tenant.id`              | string (UUID) | Workspace ID.                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `tenant.name`            | string        | Display name, for example in the header of the app.                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `tenant.slug`            | string        | Short URL-safe name.                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `permissions`            | string[]      | What the user may do across the workspace. Use it to show or hide actions. See [Roles and permissions](/reference/rbac). For a user [limited to selected projects](/reference/rbac#roles-per-project) it leaves out project work (`projects.manage`, `releases.create`, `checks.run`, `blockers.override`, `deploys.approve`, `reports.view`) and `audit.view`; read what they may do in a project from that [project's `permissions`](/api/projects#project-object). |
+| `recoveryCodesRemaining` | number        | Unused [MFA recovery codes](/modules/sign-in#recovery-codes) the user has left, 0–10. Always 0 for users who sign in through SSO only.                                                                                                                                                                                                                                                                                                                                |
 
 ## Errors
 

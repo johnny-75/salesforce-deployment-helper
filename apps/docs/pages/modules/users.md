@@ -70,6 +70,15 @@ Invitations, invitation emails sent or finally failed, accepted and cancelled in
 - The last active admin can't be demoted. The check locks the admin rows, so two admins demoting each other at the same moment can't leave the workspace without an admin.
 - Users in another workspace are invisible. Trying to change one returns `404`, the same as an ID that doesn't exist.
 
+### Projects and roles
+
+By default a user's role applies in every project. Admins can limit someone to **selected projects** with a role in each, from **Users → ⋯ → Projects and roles** ([`PUT /v1/users/{id}/project-access`](/api/users#choose-a-user-s-projects)). The **Projects** column shows "All projects" or each project with the user's role in it. A project's page lists **People with access**.
+
+- A limited user sees only their projects; the others answer "not found", so their names stay private. In each project their project role decides what they may do; see [Roles per project](/reference/rbac#roles-per-project).
+- They keep `users.view` but not the audit log, and can't create projects.
+- Admins always have every project; making a limited user an admin removes the limits.
+- Saving replaces the user's list and writes `user.project_access.changed` with the projects and roles before and after. Changes apply on the user's next request.
+
 ### Deactivation
 
 For someone who leaves the company. An admin calls [`POST /v1/users/{id}/deactivate`](/api/users#deactivate-a-user). In one transaction:
@@ -89,16 +98,17 @@ Rules:
 
 ## API
 
-| Method and path                                                                | Permission     | Description                                 |
-| ------------------------------------------------------------------------------ | -------------- | ------------------------------------------- |
-| [`GET /v1/me`](/api/me)                                                        | signed in      | The caller, their workspace and permissions |
-| [`GET /v1/users`](/api/users#list-users)                                       | `users.view`   | Everyone in the workspace                   |
-| [`POST /v1/users/invitations`](/api/users#invite-a-user)                       | `users.manage` | Invite by email                             |
-| [`PATCH /v1/users/{id}`](/api/users#change-a-user-s-role)                      | `users.manage` | Change a role                               |
-| [`POST /v1/users/{id}/password-reset`](/api/users#issue-a-password-reset-link) | `users.manage` | Issue a one-time password reset link        |
-| [`POST /v1/users/{id}/deactivate`](/api/users#deactivate-a-user)               | `users.manage` | Deactivate someone who left                 |
-| [`POST /v1/users/{id}/reactivate`](/api/users#reactivate-a-user)               | `users.manage` | Let a deactivated user sign in again        |
-| [`DELETE /v1/users/{id}/invitation`](/api/users#cancel-an-invitation)          | `users.manage` | Cancel an invitation that wasn't accepted   |
+| Method and path                                                                | Permission     | Description                                   |
+| ------------------------------------------------------------------------------ | -------------- | --------------------------------------------- |
+| [`GET /v1/me`](/api/me)                                                        | signed in      | The caller, their workspace and permissions   |
+| [`GET /v1/users`](/api/users#list-users)                                       | `users.view`   | Everyone in the workspace                     |
+| [`POST /v1/users/invitations`](/api/users#invite-a-user)                       | `users.manage` | Invite by email                               |
+| [`PATCH /v1/users/{id}`](/api/users#change-a-user-s-role)                      | `users.manage` | Change a role                                 |
+| [`PUT /v1/users/{id}/project-access`](/api/users#choose-a-user-s-projects)     | `users.manage` | All projects, or selected projects with roles |
+| [`POST /v1/users/{id}/password-reset`](/api/users#issue-a-password-reset-link) | `users.manage` | Issue a one-time password reset link          |
+| [`POST /v1/users/{id}/deactivate`](/api/users#deactivate-a-user)               | `users.manage` | Deactivate someone who left                   |
+| [`POST /v1/users/{id}/reactivate`](/api/users#reactivate-a-user)               | `users.manage` | Let a deactivated user sign in again          |
+| [`DELETE /v1/users/{id}/invitation`](/api/users#cancel-an-invitation)          | `users.manage` | Cancel an invitation that wasn't accepted     |
 
 ## Setup
 

@@ -8,7 +8,7 @@ Projects are created in the **New project** wizard. The wizard can connect a mis
 
 ## Prerequisites
 
-- [Sign-in and RBAC](/modules/auth-rbac): creating projects and changing their settings need `projects.manage` (admins and release managers). Everyone in the workspace can read projects.
+- [Sign-in and RBAC](/modules/auth-rbac): creating projects and changing their settings need `projects.manage` (admins and release managers). Everyone in the workspace can read projects, except that a user an admin [limited to selected projects](#who-has-access) sees only those.
 - At least one production org and one sandbox [connected](/modules/salesforce-orgs) and checked, and a [repository](/modules/github-repositories) the GitHub App can read. The wizard can connect them on the way (admins only).
 
 ## How it works
@@ -60,7 +60,11 @@ Users who may create projects but not manage connections (release managers) get 
 
 ### Shared orgs
 
-Several projects may use the same org, but only one deploy or validation runs in an org at a time (the org lock). When a chosen org is already used by other projects, the draft (and the project) lists them in `sharedOrgs`, with a message saying their deploys and validations queue behind each other.
+Several projects may use the same org, but only one deploy or validation runs in an org at a time (the org lock). When a chosen org is already used by other projects, the draft (and the project) lists them in `sharedOrgs`, with a message saying their deploys and validations queue behind each other. A user limited to selected projects sees only their own projects named there; the others are counted ("1 other project").
+
+### Who has access
+
+Admins and users with all projects work in every project with their workspace role. An admin can limit anyone else to **selected projects** with a role in each ([Users → Projects and roles](/modules/users#projects-and-roles)). A limited user only sees their projects: the others are missing from lists and answer `404`. In each project, their project role decides what they may do, and every project object carries the caller's `permissions` there, so the page shows **Edit settings** only to people who may use it. The project page's **People with access** panel lists who can work in it, through their workspace role or a project role ([`GET /v1/projects/{id}/access`](/api/projects#who-has-access-to-a-project)). See [Roles per project](/reference/rbac#roles-per-project).
 
 ### API versions
 
@@ -75,6 +79,7 @@ The worker's [org check](/modules/salesforce-orgs#checking-an-org) also reads `G
 | `project_drafts`                       | Wizard progress: `step`, `data` (JSONB), `awaiting_installation_id`, `last_error`, `expires_at`. Deleted when finished or cancelled; expired ones are removed when a new wizard starts. |
 | `org_oauth_flows`, `git_install_flows` | Gain `project_draft_id`, set when the connect or install started in the wizard.                                                                                                         |
 | `org_connections`                      | Gains `max_api_version`, written by the worker's check.                                                                                                                                 |
+| `project_memberships`                  | The role of each user limited to selected projects, per project. Removed with the project or the user.                                                                                  |
 
 All have `tenant_id` and a `tenant_isolation` row-level security policy. The app role can't delete projects or change their workspace; deleting projects comes later as its own audited action.
 
@@ -96,6 +101,7 @@ See [Projects endpoints](/api/projects). The org and GitHub start endpoints take
 pnpm --filter @sfdh/api test -- src/projects src/org-connections src/git-connections
 ```
 
+- `apps/api/src/projects/project-roles.test.ts`: roles per project: limiting a user to selected projects, "not found" for other projects (including in shared-org notices and the users list), allowed in one project and refused in another with the role to ask for, no project creation or audit log for limited users, admins never limited, audit events, and project roles removed with the project.
 - `apps/api/src/projects/projects.test.ts`: the wizard end to end (acceptance), permissions, owner-only drafts and expiry, sandbox and production refusals (including an org the check found to be a sandbox), broken orgs, shared orgs, read-only for developers, API version limits, names, branch patterns, settings changes with audit, and picking an installed repository.
 - `apps/api/src/org-connections/org-connections.test.ts` and `git-connections.test.ts`, **from the New project wizard**: the round trips through a fake Salesforce and a fake GitHub, cancelled and expired approvals, and someone else's draft.
 - `packages/sf-client/src/org-check.test.ts` and `apps/worker/src/org-connections/checker.test.ts`: reading the newest API version.
@@ -103,6 +109,5 @@ pnpm --filter @sfdh/api test -- src/projects src/org-connections src/git-connect
 ## Limitations and next steps
 
 - Projects can't be deleted or archived yet.
-- Per-project roles (limiting a user to some projects) are coming in a later release.
 - The policy has two settings so far; "some checks can't be overridden" arrives with blocker overrides, and "RunSpecifiedTests forbidden in prod" with validation.
 - GitLab and Bitbucket repositories come after the MVP; the project points at a repository connection whatever its provider.

@@ -6,21 +6,22 @@ import { z } from "zod";
 import { ExplainedNotice } from "@/components/feedback/explained-notice";
 import { QueryState } from "@/components/feedback/query-state";
 import { SuccessNotice } from "@/components/feedback/success-notice";
-import { BackLink, Fact, Facts, Page, Panel } from "@/components/layout/page";
+import { BackLink, EmptyState, Fact, Facts, Page, Panel } from "@/components/layout/page";
 import { ProjectEditDialog } from "@/components/projects/project-edit-dialog";
 import { formatDateTime } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import { orgStatus } from "@/lib/connections-api";
-import { usePermission } from "@/hooks/use-permission";
 import { pageHead } from "@/lib/page-head";
 import { meQuery } from "@/lib/password-reset-api";
 import {
   MODE_LABELS,
   OVERRIDE_ROLE_LABELS,
+  PROJECT_ROLE_LABELS,
   TEST_LEVEL_LABELS,
   canManageProjects,
+  projectAccessQuery,
   projectQuery,
   type Project,
 } from "@/lib/projects-api";
@@ -36,8 +37,9 @@ function ProjectPage() {
   const { projectId } = Route.useParams();
   const { created } = Route.useSearch();
   const me = useQuery(meQuery);
-  const manage = usePermission(canManageProjects);
   const project = useQuery(projectQuery(projectId));
+  // The project's own permissions: a user limited to selected projects has a role per project.
+  const manage = canManageProjects(project.data?.permissions ?? []);
   const [editing, setEditing] = useState(false);
   const [message, setMessage] = useState("");
   const data = project.data;
@@ -61,7 +63,9 @@ function ProjectPage() {
           me.data && (
             <span className="inline-flex items-center gap-2 rounded-full border bg-card px-3 py-1.5 text-sm text-muted-foreground">
               <Eye size={14} aria-hidden="true" />
-              Read-only: admins and release managers can change these settings
+              {me.data.user.projectAccess === "selected"
+                ? "Read-only: your role in this project can’t change its settings"
+                : "Read-only: admins and release managers can change these settings"}
             </span>
           )
         ))
@@ -145,6 +149,7 @@ function ProjectPage() {
                 </Facts>
               </Panel>
             </div>
+            <ProjectAccessPanel projectId={data.id} />
             {manage && editing && (
               <ProjectEditDialog
                 project={data}
@@ -177,5 +182,45 @@ function OrgFacts({ org }: { org: Project["prodOrg"] }) {
       </Fact>
       <Fact label="Newest API version">{org.maxApiVersion ?? "Not read yet"}</Fact>
     </Facts>
+  );
+}
+
+/** Who can work in the project: everyone with all projects, plus users given a role in it. */
+function ProjectAccessPanel({ projectId }: { projectId: string }) {
+  const access = useQuery(projectAccessQuery(projectId));
+  return (
+    <Panel
+      title="People with access"
+      description="Admins and users with all projects have their workspace role here. Admins can limit other users to selected projects on the Users page."
+    >
+      <QueryState
+        query={access}
+        loading="Loading who has access"
+        isEmpty={(data) => data.users.length === 0}
+        empty={
+          <EmptyState title="No one has access yet.">
+            An admin can give people access on the Users page.
+          </EmptyState>
+        }
+      >
+        {(data) => (
+          <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            {data.users.map((user) => (
+              <li key={user.id} className="min-w-0 rounded-lg border p-3 text-sm">
+                <p className="break-words font-medium">{user.name ?? user.email}</p>
+                {user.name && (
+                  <p className="break-all text-xs text-muted-foreground">{user.email}</p>
+                )}
+                <p className="mt-1 text-muted-foreground">
+                  {PROJECT_ROLE_LABELS[user.role]} ·{" "}
+                  {user.via === "project" ? "this project only" : "all projects"}
+                  {user.status === "invited" && " · invited"}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </QueryState>
+    </Panel>
   );
 }

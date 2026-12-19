@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { apiDelete, apiPatch, apiPost } from "./api-client";
+import { apiDelete, apiPatch, apiPost, apiPut } from "./api-client";
 import { userSchema } from "./password-reset-api";
 
 export const roles = ["admin", "release_manager", "developer", "viewer"] as const;
@@ -55,3 +55,28 @@ export const reactivateUser = (id: string) =>
   apiPost(`/api/v1/users/${encodeURIComponent(id)}/reactivate`, userSchema);
 export const cancelUserInvitation = (id: string) =>
   apiDelete(`/api/v1/users/${encodeURIComponent(id)}/invitation`, z.void());
+
+/** "All projects" (workspace role everywhere) or "Selected projects" with a role in each. */
+export type ProjectAccessInput =
+  | { access: "all" }
+  | {
+      access: "selected";
+      projects: { projectId: string; role: "release_manager" | "developer" | "viewer" }[];
+    };
+export const setUserProjectAccess = (id: string, input: ProjectAccessInput) =>
+  apiPut(`/api/v1/users/${encodeURIComponent(id)}/project-access`, userSchema, input);
+
+/** The Projects column: "All projects", or each project with the user's role in it. */
+export function projectAccessSummary(user: Pick<WorkspaceUser, "projectAccess" | "projects">): {
+  all: boolean;
+  text: string;
+} {
+  if (user.projectAccess === "all") return { all: true, text: "All projects" };
+  if (user.projects.length === 0) return { all: false, text: "No projects" };
+  return {
+    all: false,
+    text: user.projects
+      .map((project) => `${project.name} (${project.role.replaceAll("_", " ")})`)
+      .join(", "),
+  };
+}

@@ -1,6 +1,6 @@
 # Users endpoints
 
-List the people in a workspace, invite new people, change roles, sign people out, reset their MFA, issue password reset links, deactivate and reactivate people, and cancel invitations. **Module:** [Users](/modules/users)
+List the people in a workspace, invite new people, change roles, choose which projects someone works in, sign people out, reset their MFA, issue password reset links, deactivate and reactivate people, and cancel invitations. **Module:** [Users](/modules/users)
 
 ## User object
 
@@ -18,23 +18,30 @@ Every endpoint on this page returns users in this shape. The invitation token an
   "lastLoginAt": null,
   "hasPassword": false,
   "mfaEnabled": false,
+  "projectAccess": "all",
+  "projects": [],
   "createdAt": "2026-12-12T07:33:30.329Z"
 }
 ```
 
-| Field             | Type                       | Description                                                                                                                             |
-| ----------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`              | string (UUID)              | User ID. Use it in `PATCH /v1/users/{id}`.                                                                                              |
-| `email`           | string                     | Lower-case email. Unique within the workspace.                                                                                          |
-| `name`            | string \| null             | Display name. `null` until the user finishes sign-up; show the email instead.                                                           |
-| `role`            | string                     | `admin`, `release_manager`, `developer` or `viewer`. See [Roles and permissions](/reference/rbac).                                      |
-| `status`          | string                     | `invited` (hasn't accepted yet), `active`, or `disabled` (deactivated by an admin; can't sign in).                                      |
-| `invitedAt`       | string (date-time) \| null | For invited users: when the user record last changed, which is normally when the latest invitation was sent. `null` for other statuses. |
-| `inviteExpiresAt` | string (date-time) \| null | When the latest invitation link expires. Only meaningful while `status` is `invited`.                                                   |
-| `lastLoginAt`     | string (date-time) \| null | Last successful sign-in (SSO, or email after the MFA code).                                                                             |
-| `hasPassword`     | boolean                    | Whether the user can sign in with email and password. `false` for SSO-only users.                                                       |
-| `mfaEnabled`      | boolean                    | Whether the user has finished authenticator-app enrolment.                                                                              |
-| `createdAt`       | string (date-time)         | When the user was first added to the workspace.                                                                                         |
+| Field             | Type                       | Description                                                                                                                                                                                                                                          |
+| ----------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`              | string (UUID)              | User ID. Use it in `PATCH /v1/users/{id}`.                                                                                                                                                                                                           |
+| `email`           | string                     | Lower-case email. Unique within the workspace.                                                                                                                                                                                                       |
+| `name`            | string \| null             | Display name. `null` until the user finishes sign-up; show the email instead.                                                                                                                                                                        |
+| `role`            | string                     | `admin`, `release_manager`, `developer` or `viewer`. See [Roles and permissions](/reference/rbac).                                                                                                                                                   |
+| `status`          | string                     | `invited` (hasn't accepted yet), `active`, or `disabled` (deactivated by an admin; can't sign in).                                                                                                                                                   |
+| `invitedAt`       | string (date-time) \| null | For invited users: when the user record last changed, which is normally when the latest invitation was sent. `null` for other statuses.                                                                                                              |
+| `inviteExpiresAt` | string (date-time) \| null | When the latest invitation link expires. Only meaningful while `status` is `invited`.                                                                                                                                                                |
+| `lastLoginAt`     | string (date-time) \| null | Last successful sign-in (SSO, or email after the MFA code).                                                                                                                                                                                          |
+| `hasPassword`     | boolean                    | Whether the user can sign in with email and password. `false` for SSO-only users.                                                                                                                                                                    |
+| `mfaEnabled`      | boolean                    | Whether the user has finished authenticator-app enrolment.                                                                                                                                                                                           |
+| `projectAccess`   | string                     | `all`: their `role` applies in every project. `selected`: they only see the projects in `projects`, with the role given there. See [Choose a user's projects](#choose-a-user-s-projects).                                                            |
+| `projects`        | array                      | With `selected`: `{ id, name, role }` per project, sorted by name; `role` is `release_manager`, `developer` or `viewer`. Empty with `all`. A caller who is limited to selected projects themselves only sees the projects they share with this user. |
+| `projects[].id`   | string (UUID)              | The project.                                                                                                                                                                                                                                         |
+| `projects[].name` | string                     | The project's name.                                                                                                                                                                                                                                  |
+| `projects[].role` | string                     | The user's role in that project.                                                                                                                                                                                                                     |
+| `createdAt`       | string (date-time)         | When the user was first added to the workspace.                                                                                                                                                                                                      |
 
 ## List users
 
@@ -67,6 +74,8 @@ No parameters and no body.
       "lastLoginAt": null,
       "hasPassword": true,
       "mfaEnabled": true,
+      "projectAccess": "all",
+      "projects": [],
       "createdAt": "2026-12-12T06:35:58.906Z"
     },
     {
@@ -80,6 +89,8 @@ No parameters and no body.
       "lastLoginAt": null,
       "hasPassword": true,
       "mfaEnabled": true,
+      "projectAccess": "all",
+      "projects": [],
       "createdAt": "2026-12-12T06:35:58.906Z"
     }
   ]
@@ -135,6 +146,8 @@ x-sfdh-user-id: 01970000-0000-7000-8000-00000000a001
     "lastLoginAt": null,
     "hasPassword": false,
     "mfaEnabled": false,
+    "projectAccess": "all",
+    "projects": [],
     "createdAt": "2026-12-12T07:33:30.329Z"
   },
   "inviteUrl": "http://localhost:8080/invite/2ouyDTaRM-TWAhHmY6aihIXW1rYQ79GE4FmasUFEhS4",
@@ -206,6 +219,8 @@ The updated [user](#user-object).
   "lastLoginAt": null,
   "hasPassword": false,
   "mfaEnabled": false,
+  "projectAccess": "all",
+  "projects": [],
   "createdAt": "2026-12-12T06:35:58.906Z"
 }
 ```
@@ -215,6 +230,87 @@ The updated [user](#user-object).
 - Setting the role the user already has changes nothing and returns `200`.
 - Admins can change their own role, unless they are the last active admin.
 - Changing an invited user's role also changes the role they get when they accept.
+- Making a user limited to selected projects an `admin` removes their project limits (`projectAccess` becomes `all`), because admins always have access to every project. The audit event records `projectAccess` before and after.
+
+## Choose a user's projects
+
+`PUT /v1/users/{id}/project-access` sets whether a user works in **all projects** (their workspace role everywhere, as before) or only in **selected projects**, with a role in each. It replaces the user's whole list.
+
+**Permission:** `users.manage` (admins only)
+
+### Request
+
+```http
+PUT /v1/users/abfdd81f-cf87-46d1-97f4-ae74b6aaa227/project-access
+Content-Type: application/json
+x-sfdh-user-id: ee089126-ddd5-4fb0-bf8b-5a7ebb2f70d4
+
+{
+  "access": "selected",
+  "projects": [
+    { "projectId": "1269c79d-a9ec-4fa1-b6d7-8e7c16a98d39", "role": "release_manager" },
+    { "projectId": "fd5e8065-2e97-4c37-bd59-452599fbc0d0", "role": "developer" }
+  ]
+}
+```
+
+| Parameter              | In   | Type          | Required             | Rules                                                | Description                                                              |
+| ---------------------- | ---- | ------------- | -------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------ |
+| `id`                   | path | string (UUID) | Yes                  | A user in the caller's workspace                     | The user to change.                                                      |
+| `access`               | body | string        | Yes                  | `all` or `selected`                                  | `all`: the workspace role in every project. `selected`: only `projects`. |
+| `projects`             | body | array         | With `selected` only | At most 500 entries, each project once; may be empty | The projects and the role in each. Empty: the user sees no projects.     |
+| `projects[].projectId` | body | string (UUID) | Yes                  | A project in the caller's workspace                  | The project.                                                             |
+| `projects[].role`      | body | string        | Yes                  | `release_manager`, `developer` or `viewer`           | The user's role in that project.                                         |
+
+To give the user back their workspace role everywhere, send `{ "access": "all" }`.
+
+### Response: 200 OK
+
+The updated [user](#user-object).
+
+```json
+{
+  "id": "abfdd81f-cf87-46d1-97f4-ae74b6aaa227",
+  "email": "priya.patel@acme.test",
+  "name": "Priya Patel",
+  "role": "viewer",
+  "status": "active",
+  "invitedAt": null,
+  "inviteExpiresAt": null,
+  "lastLoginAt": null,
+  "hasPassword": false,
+  "mfaEnabled": false,
+  "projectAccess": "selected",
+  "projects": [
+    {
+      "id": "1269c79d-a9ec-4fa1-b6d7-8e7c16a98d39",
+      "name": "Sales Cloud",
+      "role": "release_manager"
+    },
+    { "id": "fd5e8065-2e97-4c37-bd59-452599fbc0d0", "name": "Service Cloud", "role": "developer" }
+  ],
+  "createdAt": "2026-12-19T09:06:33.489Z"
+}
+```
+
+### Behaviour
+
+- **What a limited user can do:** in their projects, what their project role allows (see [Roles per project](/reference/rbac#roles-per-project)). Other projects don't exist for them: listing leaves them out and reading one returns `404 not_found`, so their names stay private. Outside projects they keep their workspace-wide permissions except the audit log, and can't create projects.
+- **Admins** always have access to every project, so they can't be limited (`409`). Change their workspace role first.
+- **Audit:** every change writes `user.project_access.changed` with `before` and `after`: `{ projectAccess, projects: [{ id, name, role }] }`. Saving the same list again changes nothing and writes no event.
+- **Deleted projects:** a user's role in a project goes with the project. A user limited to it keeps their other projects only; if it was their last one, they see no projects (never all of them).
+- **Takes effect** on the user's next request; there's no need to sign them out.
+
+### Errors
+
+| Status | `code`            | When                                                           | Example `cause`                                                                      |
+| ------ | ----------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| 400    | `bad_request`     | Invalid body: unknown `access` or role, a project listed twice | `The request was not valid (projects: must list each project once).`                 |
+| 400    | `bad_request`     | A project doesn't exist in the workspace                       | `One or more of the chosen projects no longer exist.`                                |
+| 401    | `unauthenticated` | Not signed in                                                  | `You are not signed in.`                                                             |
+| 403    | `forbidden`       | The caller isn't an admin                                      | `Your role (release manager) cannot invite, change or deactivate users.`             |
+| 404    | `not_found`       | No such user in the caller's workspace                         | `The user was not found.`                                                            |
+| 409    | `conflict`        | The user is an admin                                           | `priya.patel@acme.test is an admin, and admins always have access to every project.` |
 
 ### Errors
 
@@ -309,6 +405,8 @@ The updated [user](#user-object), with `mfaEnabled: false`.
   "lastLoginAt": "2026-12-12T09:11:38.057Z",
   "hasPassword": true,
   "mfaEnabled": false,
+  "projectAccess": "all",
+  "projects": [],
   "createdAt": "2026-12-12T06:35:58.906Z"
 }
 ```
@@ -359,6 +457,8 @@ No body.
     "lastLoginAt": "2026-12-12T09:11:38.057Z",
     "hasPassword": true,
     "mfaEnabled": false,
+    "projectAccess": "all",
+    "projects": [],
     "createdAt": "2026-12-12T06:35:58.906Z"
   },
   "resetUrl": "http://localhost:8080/reset-password/mW3fLm5NLBur6YgIVAxOyeth_sG83Gwaxm0nrs2sGGY",
@@ -429,6 +529,8 @@ The updated [user](#user-object), with `status: "disabled"`.
   "lastLoginAt": "2026-12-13T09:50:46.750Z",
   "hasPassword": false,
   "mfaEnabled": false,
+  "projectAccess": "all",
+  "projects": [],
   "createdAt": "2026-12-13T09:50:46.750Z"
 }
 ```
@@ -516,6 +618,8 @@ The updated [user](#user-object), with `status: "active"`.
   "lastLoginAt": "2026-12-13T09:50:46.750Z",
   "hasPassword": false,
   "mfaEnabled": false,
+  "projectAccess": "all",
+  "projects": [],
   "createdAt": "2026-12-13T09:50:46.750Z"
 }
 ```

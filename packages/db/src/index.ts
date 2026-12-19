@@ -111,6 +111,8 @@ export interface AuthUser {
   email: string;
   role: Role;
   status: 'invited' | 'active' | 'disabled';
+  /** Limited to the projects in their project memberships (never an admin). */
+  projectScoped: boolean;
 }
 
 /** A session found by its token hash, with the user it belongs to. */
@@ -211,7 +213,7 @@ export class Database {
   async findAuthUserById(userId: string): Promise<AuthUser | null> {
     if (!UUID.test(userId)) return null;
     const rows = await this.#client.$queryRaw<AuthUserRow[]>`
-      SELECT id, tenant_id, email, role::text AS role, status::text AS status
+      SELECT id, tenant_id, email, role::text AS role, status::text AS status, project_scoped
       FROM auth_find_user_by_id(${userId}::uuid)`;
     return rows[0] ? toAuthUser(rows[0]) : null;
   }
@@ -219,7 +221,7 @@ export class Database {
   /** Cross-tenant lookup used only by authentication. One person can belong to several tenants. */
   async findAuthUsersByEmail(email: string): Promise<AuthUser[]> {
     const rows = await this.#client.$queryRaw<AuthUserRow[]>`
-      SELECT id, tenant_id, email, role::text AS role, status::text AS status
+      SELECT id, tenant_id, email, role::text AS role, status::text AS status, project_scoped
       FROM auth_find_users_by_email(${email})`;
     return rows.map(toAuthUser);
   }
@@ -228,7 +230,7 @@ export class Database {
   async findSessionByTokenHash(tokenHash: string): Promise<SessionLookup | null> {
     const rows = await this.#client.$queryRaw<SessionRow[]>`
       SELECT session_id, tenant_id, user_id, mfa_pending, created_at, last_seen_at, expires_at,
-             revoked_at, email, role::text AS role, status::text AS status
+             revoked_at, email, role::text AS role, status::text AS status, project_scoped
       FROM auth_find_session(${tokenHash})`;
     const row = rows[0];
     if (!row) return null;
@@ -369,6 +371,7 @@ interface AuthUserRow {
   email: string;
   role: Role;
   status: AuthUser['status'];
+  project_scoped: boolean;
 }
 
 interface OperatorTenantRow {
@@ -418,6 +421,7 @@ interface SessionRow {
   email: string;
   role: Role;
   status: AuthUser['status'];
+  project_scoped: boolean;
 }
 
 function toAuthUser(row: AuthUserRow): AuthUser {
@@ -427,5 +431,6 @@ function toAuthUser(row: AuthUserRow): AuthUser {
     email: row.email,
     role: row.role,
     status: row.status,
+    projectScoped: row.project_scoped,
   };
 }

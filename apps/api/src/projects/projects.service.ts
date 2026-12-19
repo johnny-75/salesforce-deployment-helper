@@ -12,6 +12,8 @@ import {
   apiVersionNumber,
   can,
   DEFAULT_PROJECT_POLICY,
+  isProjectScoped,
+  type Permission,
   DEFAULT_RELEASE_BRANCH_PATTERN,
   type DeployMode,
   type OrgConnectionStatus,
@@ -19,11 +21,14 @@ import {
   PROJECT_POLICY_VERSION,
   type ProjectPolicy,
   type ProjectProblem,
+  type ProjectRole,
+  type Role,
   type ProjectWizardStep,
   type RepoConnectionStatus,
 } from '@sfdh/types';
 import { AuditService } from '../audit/audit.service.js';
 import type { Principal } from '../auth/principal.js';
+import { grantOf, visibleProjectsWhere } from '../auth/project-access.service.js';
 import { AppError } from '../errors/app-error.js';
 import {
   branchPatternProblem,
@@ -74,6 +79,18 @@ export interface ProjectPolicyDto {
   overrideRoles: ProjectPolicy['overrideRoles'];
 }
 
+/** Someone who can work in a project, and through what. */
+export interface ProjectAccessUserDto {
+  id: string;
+  email: string;
+  name: string | null;
+  status: 'invited' | 'active';
+  /** The role that applies in this project. */
+  role: Role;
+  /** `workspace`: their workspace role, in every project. `project`: a role in this project only. */
+  via: 'workspace' | 'project';
+}
+
 export interface ProjectDto {
   id: string;
   name: string;
@@ -88,6 +105,8 @@ export interface ProjectDto {
   mode: DeployMode;
   policy: ProjectPolicyDto;
   sharedOrgs: SharedOrgDto[];
+  /** What the signed-in user may do in this project (their project role, if they have one). */
+  permissions: Permission[];
   createdById: string | null;
   createdAt: string;
   updatedAt: string;
@@ -164,6 +183,8 @@ type ProjectWithRefs = Project & {
   repoConnection: Prisma.RepoConnectionGetPayload<{ include: { installation: true } }>;
   prodOrg: OrgConnection;
   validationOrgs: Prisma.ProjectValidationOrgGetPayload<{ include: { org: true } }>[];
+  /** The signed-in user's membership, when they are limited to selected projects. */
+  memberships?: { role: ProjectRole }[];
 };
 
 const PROJECT_INCLUDE = {
@@ -171,6 +192,22 @@ const PROJECT_INCLUDE = {
   prodOrg: true,
   validationOrgs: { include: { org: true }, orderBy: { position: 'asc' } },
 } as const satisfies Prisma.ProjectInclude;
+
+/** Loads a project with what its DTO needs, including the user's own role for limited users. */
+function projectInclude(principal: Principal) {
+  return isProjectScoped(principal)
+    ? {
+        ...PROJECT_INCLUDE,
+        memberships: { where: { userId: principal.userId }, select: { role: true } },
+      }
+    : PROJECT_INCLUDE;
+}
+
+/** One project's request for the orgs it shares with other projects. */
+interface SharedOrgsRequest {
+  orgIds: string[];
+  excludeProjectId?: string | undefined;
+}
 
 function orgLabel(org: Pick<OrgConnection, 'orgName' | 'sfOrgId'>): string {
   return org.orgName ?? org.sfOrgId;
@@ -290,18 +327,22 @@ export class ProjectsService {
   async list(principal: Principal): Promise<ProjectDto[]> {
     return this.db.withTenant(principal.tenantId, async (tx) => {
       const rows = await tx.project.findMany({
-        include: PROJECT_INCLUDE,
+        where: visibleProjectsWhere(principal),
+        include: projectInclude(principal),
         orderBy: { name: 'asc' },
       });
-      return Promise.all(rows.map((row) => this.toProjectDto(tx, row)));
+      return this.toProjectDtos(tx, principal, rows);
     });
   }
 
   async get(principal: Principal, id: string): Promise<ProjectDto> {
     return this.db.withTenant(principal.tenantId, async (tx) => {
-      const row = await tx.project.findUnique({ where: { id }, include: PROJECT_INCLUDE });
+      const row = await tx.project.findFirst({
+        where: { id, ...visibleProjectsWhere(principal) },
+        include: projectInclude(principal),
+      });
       if (!row) throw AppError.notFound('The project');
-      return this.toProjectDto(tx, row);
+      return this.toProjectDto(tx, principal, row);
     });
   }
 
@@ -309,7 +350,10 @@ export class ProjectsService {
   async update(principal: Principal, id: string, input: UpdateProjectInput): Promise<ProjectDto> {
     try {
       return await this.db.withTenant(principal.tenantId, async (tx) => {
-        const row = await tx.project.findUnique({ where: { id }, include: PROJECT_INCLUDE });
+        const row = await tx.project.findFirst({
+          where: { id, ...visibleProjectsWhere(principal) },
+          include: projectInclude(principal),
+        });
         if (!row) throw AppError.notFound('The project');
         const before = settingsOfProject(row);
         const { policy, ...changes } = input;
@@ -328,7 +372,7 @@ export class ProjectsService {
         });
         if (problems[0]) throw problemError(problems[0]);
         const diff = auditDiff(auditSettings(before), auditSettings(after));
-        if (!diff) return this.toProjectDto(tx, row);
+        if (!diff) return this.toProjectDto(tx, principal, row);
 
         await tx.project.update({
           where: { id },
@@ -364,14 +408,61 @@ export class ProjectsService {
         });
         const saved = await tx.project.findUniqueOrThrow({
           where: { id },
-          include: PROJECT_INCLUDE,
+          include: projectInclude(principal),
         });
-        return this.toProjectDto(tx, saved);
+        return this.toProjectDto(tx, principal, saved);
       });
     } catch (err) {
       if (isUniqueViolation(err) && input.name) throw problemError(nameTaken(input.name));
       throw err;
     }
+  }
+
+  /**
+   * Who can work in the project: admins and users with all projects (their workspace role), and
+   * users limited to selected projects that include this one (their project role). One query.
+   */
+  async access(principal: Principal, id: string): Promise<{ users: ProjectAccessUserDto[] }> {
+    return this.db.withTenant(principal.tenantId, async (tx) => {
+      const project = await tx.project.findFirst({
+        where: { id, ...visibleProjectsWhere(principal) },
+        select: { id: true },
+      });
+      if (!project) throw AppError.notFound('The project');
+      const users = await tx.user.findMany({
+        where: {
+          status: { in: ['active', 'invited'] },
+          OR: [
+            { projectScoped: false },
+            { role: 'admin' },
+            { projectRoles: { some: { projectId: id } } },
+          ],
+        },
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          status: true,
+          role: true,
+          projectScoped: true,
+          projectRoles: { where: { projectId: id }, select: { role: true } },
+        },
+        orderBy: [{ email: 'asc' }],
+      });
+      return {
+        users: users.map((user) => {
+          const projectRole = isProjectScoped(user) ? user.projectRoles[0]?.role : undefined;
+          return {
+            id: user.id,
+            email: user.email,
+            name: user.name,
+            status: user.status === 'invited' ? 'invited' : 'active',
+            role: projectRole ?? user.role,
+            via: projectRole ? 'project' : 'workspace',
+          };
+        }),
+      };
+    });
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -520,9 +611,9 @@ export class ProjectsService {
         });
         const saved = await tx.project.findUniqueOrThrow({
           where: { id: project.id },
-          include: PROJECT_INCLUDE,
+          include: projectInclude(principal),
         });
-        return this.toProjectDto(tx, saved);
+        return this.toProjectDto(tx, principal, saved);
       });
     } catch (err) {
       if (isUniqueViolation(err) && name) throw problemError(nameTaken(name));
@@ -683,18 +774,24 @@ export class ProjectsService {
   }
 
   /** Other projects using these orgs. One deploy or validation per org at a time. */
+  /**
+   * For each request, the orgs it shares with other projects, in two queries however many
+   * requests there are. A user limited to selected projects only sees the names of their own
+   * projects; the others are counted, so the queueing warning stays true.
+   */
   private async sharedOrgs(
     tx: TenantTx,
-    orgIds: string[],
-    excludeProjectId?: string,
-  ): Promise<SharedOrgDto[]> {
-    if (orgIds.length === 0) return [];
+    principal: Principal,
+    requests: SharedOrgsRequest[],
+  ): Promise<SharedOrgDto[][]> {
+    const allOrgIds = [...new Set(requests.flatMap((r) => r.orgIds))];
+    if (allOrgIds.length === 0) return requests.map(() => []);
+    const scoped = isProjectScoped(principal);
     const projects = await tx.project.findMany({
       where: {
-        ...(excludeProjectId && { id: { not: excludeProjectId } }),
         OR: [
-          { prodOrgConnectionId: { in: orgIds } },
-          { validationOrgs: { some: { orgConnectionId: { in: orgIds } } } },
+          { prodOrgConnectionId: { in: allOrgIds } },
+          { validationOrgs: { some: { orgConnectionId: { in: allOrgIds } } } },
         ],
       },
       select: {
@@ -702,32 +799,53 @@ export class ProjectsService {
         name: true,
         prodOrgConnectionId: true,
         validationOrgs: { select: { orgConnectionId: true } },
+        ...(scoped && {
+          memberships: { where: { userId: principal.userId }, select: { role: true } },
+        }),
       },
       orderBy: { name: 'asc' },
     });
-    if (projects.length === 0) return [];
-    const orgs = await tx.orgConnection.findMany({ where: { id: { in: orgIds } } });
-    const shared: SharedOrgDto[] = [];
-    for (const org of orgs) {
-      const users = projects
-        .filter(
-          (p) =>
-            p.prodOrgConnectionId === org.id ||
-            p.validationOrgs.some((v) => v.orgConnectionId === org.id),
-        )
-        .map((p) => ({ id: p.id, name: p.name }));
-      if (users.length === 0) continue;
-      const names = users.map((p) => `"${p.name}"`).join(', ');
-      shared.push({
-        orgConnectionId: org.id,
-        orgName: orgLabel(org),
-        projects: users,
-        message: `${orgLabel(org)} is also used by ${names}. Only one deploy or validation runs in an org at a time, so their deploys and validations queue behind each other.`,
-      });
-    }
-    return shared.sort(
-      (a, b) => orgIds.indexOf(a.orgConnectionId) - orgIds.indexOf(b.orgConnectionId),
+    const usedBy = (orgId: string, excludeProjectId?: string) =>
+      projects.filter(
+        (p) =>
+          p.id !== excludeProjectId &&
+          (p.prodOrgConnectionId === orgId ||
+            p.validationOrgs.some((v) => v.orgConnectionId === orgId)),
+      );
+    const sharedIds = allOrgIds.filter((id) =>
+      requests.some((r) => r.orgIds.includes(id) && usedBy(id, r.excludeProjectId).length > 0),
     );
+    if (sharedIds.length === 0) return requests.map(() => []);
+    const orgs = await tx.orgConnection.findMany({
+      where: { id: { in: sharedIds } },
+      select: { id: true, orgName: true, sfOrgId: true },
+    });
+    const visible = (p: (typeof projects)[number]) =>
+      !scoped || ('memberships' in p && Array.isArray(p.memberships) && p.memberships.length > 0);
+
+    return requests.map(({ orgIds, excludeProjectId }) => {
+      const shared: SharedOrgDto[] = [];
+      for (const orgId of orgIds) {
+        const org = orgs.find((o) => o.id === orgId);
+        const users = usedBy(orgId, excludeProjectId);
+        if (!org || users.length === 0) continue;
+        const named = users.filter(visible).map((p) => ({ id: p.id, name: p.name }));
+        const hidden = users.length - named.length;
+        const parts = [
+          ...named.map((p) => `"${p.name}"`),
+          ...(hidden > 0 ? [`${hidden} other ${hidden === 1 ? 'project' : 'projects'}`] : []),
+        ];
+        const names =
+          parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0];
+        shared.push({
+          orgConnectionId: org.id,
+          orgName: orgLabel(org),
+          projects: named,
+          message: `${orgLabel(org)} is also used by ${names}. Only one deploy or validation runs in an org at a time, so their deploys and validations queue behind each other.`,
+        });
+      }
+      return shared;
+    });
   }
 
   /**
@@ -804,7 +922,7 @@ export class ProjectsService {
         },
       },
       problems,
-      sharedOrgs: await this.sharedOrgs(tx, orgIds),
+      sharedOrgs: (await this.sharedOrgs(tx, principal, [{ orgIds }]))[0] ?? [],
       lastError: problemOf(draft.lastError),
       awaitingInstallation: installation
         ? {
@@ -822,37 +940,66 @@ export class ProjectsService {
     };
   }
 
-  private async toProjectDto(tx: TenantTx, row: ProjectWithRefs): Promise<ProjectDto> {
-    const policy = parseStoredPolicy(row.policy);
-    const orgIds = [row.prodOrgConnectionId, ...row.validationOrgs.map((v) => v.orgConnectionId)];
-    return {
-      id: row.id,
-      name: row.name,
-      repository: {
-        id: row.repoConnection.id,
-        fullName: row.repoConnection.fullName,
-        defaultBranch: row.repoConnection.defaultBranch,
-        status: row.repoConnection.status,
-        selectable:
-          row.repoConnection.status === 'active' &&
-          row.repoConnection.installation.status === 'active',
-      },
-      releaseBranchPattern: row.releaseBranchPattern,
-      prodOrg: toOrgDto(row.prodOrg),
-      validationOrgs: row.validationOrgs.map((v) => toOrgDto(v.org)),
-      apiVersion: row.apiVersion,
-      effectiveApiVersion: row.apiVersion ?? row.prodOrg.maxApiVersion,
-      mode: row.mode,
-      policy: {
-        version: policy.version,
-        defaultTestLevel: policy.defaultTestLevel,
-        overrideRoles: policy.overrideRoles,
-      },
-      sharedOrgs: await this.sharedOrgs(tx, orgIds, row.id),
-      createdById: row.createdById,
-      createdAt: row.createdAt.toISOString(),
-      updatedAt: row.updatedAt.toISOString(),
-    };
+  private async toProjectDto(
+    tx: TenantTx,
+    principal: Principal,
+    row: ProjectWithRefs,
+  ): Promise<ProjectDto> {
+    const [dto] = await this.toProjectDtos(tx, principal, [row]);
+    if (!dto) throw AppError.notFound('The project');
+    return dto;
+  }
+
+  /** DTOs for several projects, with their shared orgs looked up together (no N+1). */
+  private async toProjectDtos(
+    tx: TenantTx,
+    principal: Principal,
+    rows: ProjectWithRefs[],
+  ): Promise<ProjectDto[]> {
+    const shared = await this.sharedOrgs(
+      tx,
+      principal,
+      rows.map((row) => ({
+        orgIds: [row.prodOrgConnectionId, ...row.validationOrgs.map((v) => v.orgConnectionId)],
+        excludeProjectId: row.id,
+      })),
+    );
+    return rows.flatMap((row, index) => {
+      const grant = grantOf(principal, row.memberships?.[0]?.role ?? null);
+      if (!grant) return [];
+      const policy = parseStoredPolicy(row.policy);
+      return [
+        {
+          id: row.id,
+          name: row.name,
+          repository: {
+            id: row.repoConnection.id,
+            fullName: row.repoConnection.fullName,
+            defaultBranch: row.repoConnection.defaultBranch,
+            status: row.repoConnection.status,
+            selectable:
+              row.repoConnection.status === 'active' &&
+              row.repoConnection.installation.status === 'active',
+          },
+          releaseBranchPattern: row.releaseBranchPattern,
+          prodOrg: toOrgDto(row.prodOrg),
+          validationOrgs: row.validationOrgs.map((v) => toOrgDto(v.org)),
+          apiVersion: row.apiVersion,
+          effectiveApiVersion: row.apiVersion ?? row.prodOrg.maxApiVersion,
+          mode: row.mode,
+          policy: {
+            version: policy.version,
+            defaultTestLevel: policy.defaultTestLevel,
+            overrideRoles: policy.overrideRoles,
+          },
+          sharedOrgs: shared[index] ?? [],
+          permissions: grant.permissions,
+          createdById: row.createdById,
+          createdAt: row.createdAt.toISOString(),
+          updatedAt: row.updatedAt.toISOString(),
+        },
+      ];
+    });
   }
 }
 

@@ -8,11 +8,17 @@ import {
   Param,
   Patch,
   Post,
+  Put,
 } from '@nestjs/common';
 import { CurrentPrincipal, RequirePermission } from '../auth/decorators.js';
 import type { Principal } from '../auth/principal.js';
 import { parse } from '../errors/validation.js';
-import { inviteUserSchema, updateUserSchema, userIdSchema } from './users.schemas.js';
+import {
+  inviteUserSchema,
+  projectAccessSchema,
+  updateUserSchema,
+  userIdSchema,
+} from './users.schemas.js';
 import {
   type InvitationDto,
   type MeDto,
@@ -57,6 +63,21 @@ export class UsersController {
     @Body() body: unknown,
   ): Promise<UserDto> {
     return this.users.update(principal, parse(userIdSchema, id), parse(updateUserSchema, body));
+  }
+
+  /** "All projects" or "Selected projects" with a role in each; replaces the user's list. */
+  @Put(':id/project-access')
+  @RequirePermission('users.manage')
+  setProjectAccess(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<UserDto> {
+    return this.users.setProjectAccess(
+      principal,
+      parse(userIdSchema, id),
+      parse(projectAccessSchema, body),
+    );
   }
 
   /** Signs the user out of every browser; their next request is rejected. */

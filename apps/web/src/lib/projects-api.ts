@@ -3,7 +3,10 @@ import { z } from "zod";
 import { apiDelete, apiGet, apiPatch, apiPost, ApiError } from "./api-client";
 import type { OrgConnection, OrgType } from "./connections-api";
 
-/** Creating projects and changing their settings: admins and release managers. Everyone may read. */
+/**
+ * Creating projects: admins and release managers with all projects. Pass `/me` permissions for
+ * the workspace, or a project's own `permissions` to ask about changing that project's settings.
+ */
 export const canManageProjects = (permissions: readonly string[]) =>
   permissions.includes("projects.manage");
 
@@ -64,6 +67,8 @@ export const projectSchema = z.object({
   mode: z.enum(MODES),
   policy: policySchema.extend({ version: z.number() }),
   sharedOrgs: z.array(sharedOrgSchema),
+  /** What the signed-in user may do in this project (their project role, if they have one). */
+  permissions: z.array(z.string()),
   createdById: z.string().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -81,6 +86,38 @@ export const projectQuery = (id: string) =>
     queryKey: ["projects", id],
     queryFn: ({ signal }) =>
       apiGet(`/api/v1/projects/${encodeURIComponent(id)}`, projectSchema, signal),
+    retry: false,
+  });
+
+export const PROJECT_ROLES = ["release_manager", "developer", "viewer"] as const;
+export type ProjectRole = (typeof PROJECT_ROLES)[number];
+export const PROJECT_ROLE_LABELS: Record<ProjectRole | "admin", string> = {
+  admin: "Admin",
+  release_manager: "Release manager",
+  developer: "Developer",
+  viewer: "Viewer",
+};
+
+const projectAccessUserSchema = z.object({
+  id: z.string(),
+  email: z.string(),
+  name: z.string().nullable(),
+  status: z.enum(["invited", "active"]),
+  role: z.enum(["admin", ...PROJECT_ROLES]),
+  via: z.enum(["workspace", "project"]),
+});
+export type ProjectAccessUser = z.infer<typeof projectAccessUserSchema>;
+
+/** Who can work in a project. Under `["projects", id]`, so saving the project refreshes it too. */
+export const projectAccessQuery = (id: string) =>
+  queryOptions({
+    queryKey: ["projects", id, "access"],
+    queryFn: ({ signal }) =>
+      apiGet(
+        `/api/v1/projects/${encodeURIComponent(id)}/access`,
+        z.object({ users: z.array(projectAccessUserSchema) }),
+        signal,
+      ),
     retry: false,
   });
 
