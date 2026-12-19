@@ -51,6 +51,10 @@ class FakeProvider implements GitProvider {
     if (hook) await hook();
     return this.repos.map((r) => ({ ...r }));
   }
+
+  openRepository(): never {
+    throw new Error('not used by syncs');
+  }
 }
 
 function installInfo(provider: FakeProvider): GitInstallationInfo {

@@ -1,145 +1,102 @@
-import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { CircleAlert, Loader, Plus, Rocket, Trash2 } from "lucide-react";
 import { QueryState } from "@/components/feedback/query-state";
-import { CircleAlert, CircleCheck, Loader, Rocket } from "lucide-react";
 import { EmptyState, Page, Panel, StatCard, StatGrid } from "@/components/layout/page";
-import { SeverityBadge, StateBadge } from "@/components/releases/badges";
-import { formatDateTime, shortSha } from "@/lib/format";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { isInProgress } from "@/lib/release-report";
-import { releasesQuery } from "@/lib/releases-api";
-import type { Release } from "@/lib/types";
+import { ReleaseTable } from "@/components/releases/release-table";
+import { NewReleaseDialog } from "@/components/releases/new-release-dialog";
+import { Button } from "@/components/ui/button";
 import { pageHead } from "@/lib/page-head";
-import { StackedCell, StackedTable } from "@/components/layout/stacked-table";
+import { projectsQuery } from "@/lib/projects-api";
+import { canCreateReleases, isReleaseBusy, releasesQuery } from "@/lib/releases-api";
 
 export const Route = createFileRoute("/releases/")({
   head: pageHead("Releases", {
-    description: "Every production release, its state and the result of its latest checks.",
+    description: "Every production release, its state and the components it changes.",
   }),
   component: ReleasesPage,
 });
 
 function ReleasesPage() {
-  const releases = useQuery(releasesQuery);
-  const blocked = (releases.data ?? []).filter(
-    (release) => (release.findingCounts?.blocker ?? 0) > 0,
-  ).length;
+  const releases = useInfiniteQuery(releasesQuery());
+  // Any project the user may create releases in (shared cache with the Projects page).
+  const canCreate =
+    useQuery({
+      ...projectsQuery,
+      select: (data) => data.projects.some((p) => canCreateReleases(p.permissions)),
+    }).data ?? false;
+  const [creating, setCreating] = useState(false);
+  const rows = releases.data?.pages.flatMap((page) => page.releases) ?? [];
+  // Counts cover the releases loaded so far; "+" says there are older ones.
+  const more = releases.hasNextPage ? "+" : "";
   return (
     <Page
       title="Releases"
-      description="Where each release stands and what its latest checks found."
+      description="Where each release stands and which components it changes."
+      actions={
+        canCreate && (
+          <Button onClick={() => setCreating(true)}>
+            <Plus />
+            New release
+          </Button>
+        )
+      }
     >
       <QueryState
         query={releases}
         loading="Loading releases"
         rows={3}
-        isEmpty={(data) => data.length === 0}
+        isEmpty={() => rows.length === 0}
         empty={
           <EmptyState title="No releases yet">
-            Create a release from a branch to run its checks; it will show up here.
+            {canCreate
+              ? "Create a release from a branch: the app works out its components and runs its checks."
+              : "Ask a developer or release manager to create a release from a branch; it will show up here."}
           </EmptyState>
         }
       >
-        {(data) => (
+        {() => (
           <>
             <StatGrid>
-              <StatCard label="Releases" value={data.length} icon={Rocket} />
+              <StatCard label="Releases" value={`${rows.length}${more}`} icon={Rocket} />
               <StatCard
                 label="Blocked"
-                value={blocked}
+                value={rows.filter((r) => (r.findingCounts?.blocker ?? 0) > 0).length}
                 hint="Have unresolved blockers"
                 icon={CircleAlert}
-                tone={blocked > 0 ? "danger" : "default"}
               />
               <StatCard
                 label="In progress"
-                value={data.filter((release) => isInProgress(release.state)).length}
-                hint="Checking, backing up or deploying"
+                value={rows.filter(isReleaseBusy).length}
+                hint="Working out components, checking or deploying"
                 icon={Loader}
                 tone="warning"
               />
               <StatCard
-                label="Deployed"
-                value={data.filter((release) => release.state === "deployed").length}
-                icon={CircleCheck}
-                tone="success"
+                label="With deletions"
+                value={rows.filter((r) => r.manifest.deletedCount > 0).length}
+                hint="Delete components in production"
+                icon={Trash2}
               />
             </StatGrid>
-            <ReleaseTable releases={data} />
+            <ReleaseTable releases={rows} />
+            {releases.hasNextPage && (
+              <div className="flex justify-center">
+                <Button
+                  variant="outline"
+                  className="min-h-10"
+                  onClick={() => void releases.fetchNextPage()}
+                  disabled={releases.isFetchingNextPage}
+                >
+                  {releases.isFetchingNextPage ? "Loading…" : "Load older releases"}
+                </Button>
+              </div>
+            )}
           </>
         )}
       </QueryState>
+      {canCreate && creating && <NewReleaseDialog open onClose={() => setCreating(false)} />}
     </Page>
-  );
-}
-
-function ReleaseTable({ releases }: { releases: Release[] }) {
-  return (
-    <Panel flush aria-label="All releases">
-      <StackedTable>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Release</TableHead>
-            <TableHead>State</TableHead>
-            <TableHead>Latest checks</TableHead>
-            <TableHead>Created by</TableHead>
-            <TableHead>Updated</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {releases.map((release) => (
-            <TableRow key={release.id}>
-              <StackedCell>
-                <Link
-                  to="/releases/$releaseId"
-                  params={{ releaseId: release.id }}
-                  className="font-medium text-foreground underline-offset-4 hover:underline"
-                >
-                  {release.branch}
-                </Link>
-                <div className="mt-0.5 whitespace-nowrap text-xs text-muted-foreground">
-                  {release.projectName ? `${release.projectName} · ` : ""}
-                  <span className="font-mono">{shortSha(release.commitSha)}</span>
-                </div>
-              </StackedCell>
-              <StackedCell label="State">
-                <StateBadge state={release.state} />
-              </StackedCell>
-              <StackedCell label="Latest checks">
-                {release.findingCounts ? (
-                  <div className="flex flex-wrap gap-1">
-                    <SeverityBadge
-                      severity="blocker"
-                      count={release.findingCounts.blocker}
-                      muted={release.findingCounts.blocker === 0}
-                    />
-                    <SeverityBadge
-                      severity="warning"
-                      count={release.findingCounts.warning}
-                      muted={release.findingCounts.warning === 0}
-                    />
-                  </div>
-                ) : (
-                  <span className="text-sm text-muted-foreground">Not run</span>
-                )}
-              </StackedCell>
-              <StackedCell label="Created by" className="whitespace-nowrap">
-                {release.createdBy}
-              </StackedCell>
-              <StackedCell label="Updated" className="whitespace-nowrap text-muted-foreground">
-                {formatDateTime(release.updatedAt) ?? "—"}
-              </StackedCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </StackedTable>
-    </Panel>
   );
 }

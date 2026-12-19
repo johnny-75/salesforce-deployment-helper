@@ -2,6 +2,7 @@ import {
   EMAIL_QUEUE,
   GIT_INSTALLATION_QUEUE,
   ORG_CONNECTION_QUEUE,
+  RELEASE_QUEUE,
   SSO_DOMAIN_QUEUE,
 } from '@sfdh/types';
 
@@ -13,4 +14,5 @@ export const QUEUES = {
   email: EMAIL_QUEUE,
   orgConnections: ORG_CONNECTION_QUEUE,
   gitInstallations: GIT_INSTALLATION_QUEUE,
+  releases: RELEASE_QUEUE,
 } as const;

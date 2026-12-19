@@ -60,6 +60,10 @@ export default defineConfig({
         ],
       },
       {
+        text: 'Modules: Drift detection',
+        items: [{ text: 'Releases and the release manifest', link: '/modules/releases' }],
+      },
+      {
         text: 'API reference',
         items: [
           { text: 'Conventions', link: '/api/' },
@@ -71,6 +75,7 @@ export default defineConfig({
           { text: 'Org connections', link: '/api/org-connections' },
           { text: 'Repository connections', link: '/api/git-connections' },
           { text: 'Projects', link: '/api/projects' },
+          { text: 'Releases', link: '/api/releases' },
           { text: 'Audit log', link: '/api/audit-events' },
           { text: 'Operator console', link: '/api/operator' },
         ],

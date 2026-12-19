@@ -122,6 +122,15 @@ dc exec -T postgres psql -U sfdh -d sfdh -c \
 
 If one keeps failing with `revoke_refused`, ask the customer's Salesforce admin to revoke the app's access in **Setup → Connected Apps OAuth Usage**; the next try then finds the token unknown and finishes.
 
+### After deploying releases
+
+The release that adds releases and the release manifest needs no new settings. Its migration adds the `releases` and `release_components` tables and the project's last deployed commit columns. The worker reads code with the GitHub App credentials it already has (`contents: read`).
+
+1. `dc logs worker | grep "manifest builds"` prints `releases: listening for manifest builds`.
+2. Create a release on a test project. Within a few seconds the release page lists its components, and `dc logs worker | grep "release "` shows `… build 1: N components`.
+
+If builds fail with `github_not_configured`, set `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` on the worker (see the next section).
+
 ## One-time step: GitHub App
 
 [Connecting GitHub repositories](/modules/github-repositories) uses one GitHub App for every customer. Without it the release still deploys, but **Install GitHub App** answers `github_not_configured`. Do these steps once, signed in to GitHub as an owner of the organization that will own the app.

@@ -81,6 +81,8 @@ The worker's [org check](/modules/salesforce-orgs#checking-an-org) also reads `G
 | `org_connections`                      | Gains `max_api_version`, written by the worker's check.                                                                                                                                 |
 | `project_memberships`                  | The role of each user limited to selected projects, per project. Removed with the project or the user.                                                                                  |
 
+`projects` also has `last_deployed_commit_sha` and `last_deployed_at`: the commit new [releases](/modules/releases) are compared with, written when a deploy succeeds.
+
 All have `tenant_id` and a `tenant_isolation` row-level security policy. The app role can't delete projects or change their workspace; deleting projects comes later as its own audited action.
 
 ### Audit
@@ -109,5 +111,6 @@ pnpm --filter @sfdh/api test -- src/projects src/org-connections src/git-connect
 ## Limitations and next steps
 
 - Projects can't be deleted or archived yet.
+- A project's releases are listed on its page; see [Releases and the release manifest](/modules/releases).
 - The policy has two settings so far; "some checks can't be overridden" arrives with blocker overrides, and "RunSpecifiedTests forbidden in prod" with validation.
 - GitLab and Bitbucket repositories come after the MVP; the project points at a repository connection whatever its provider.

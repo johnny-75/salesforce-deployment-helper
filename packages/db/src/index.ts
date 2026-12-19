@@ -61,6 +61,8 @@ export type {
   Project,
   ProjectDraft,
   ProjectValidationOrg,
+  Release,
+  ReleaseComponent,
   RepoConnection,
   RepoConnectionStatus,
   Session,

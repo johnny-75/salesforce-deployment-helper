@@ -18,7 +18,9 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@salesforce/source-deploy-retrieve": "^13.18.0",
     "@sfdh/types": "workspace:*",
+    "ignore": "^5.3.2",
     "jsforce": "^3.13.4"
   },
   "devDependencies": {

@@ -67,6 +67,7 @@ model Tenant {
   gitInstallFlows  GitInstallFlow[]
   projects         Project[]
   projectDrafts    ProjectDraft[]
+  releases         Release[]
 
   @@map("tenants")
 }
@@ -106,15 +107,16 @@ model User {
   createdAt              DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt              DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant          Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  invitedBy       User?             @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
-  invitees        User[]            @relation("InvitedBy")
+  tenant          Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  invitedBy       User?               @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
+  invitees        User[]              @relation("InvitedBy")
   sessions        Session[]
   recoveryCodes   MfaRecoveryCode[]
   orgOAuthFlows   OrgOAuthFlow[]
   gitInstallFlows GitInstallFlow[]
   projectDrafts   ProjectDraft[]
   projectRoles    ProjectMembership[]
+  releases        Release[]
 
   @@unique([tenantId, email])
   @@unique([id, tenantId])
@@ -721,22 +723,26 @@ enum DeployMode {
 
 /// A project. Orgs and repositories are workspace-wide connections several projects may share.
 model Project {
-  id                   String     @id @default(uuid(7)) @db.Uuid
-  tenantId             String     @map("tenant_id") @db.Uuid
+  id                    String     @id @default(uuid(7)) @db.Uuid
+  tenantId              String     @map("tenant_id") @db.Uuid
   /// Unique within the workspace, ignoring case (index in the migration).
-  name                 String
-  repoConnectionId     String     @map("repo_connection_id") @db.Uuid
+  name                  String
+  repoConnectionId      String     @map("repo_connection_id") @db.Uuid
   /// Branches releases are cut from, e.g. "release/*". `*` matches any characters except `/`.
-  releaseBranchPattern String     @map("release_branch_pattern")
-  prodOrgConnectionId  String     @map("prod_org_connection_id") @db.Uuid
+  releaseBranchPattern  String     @map("release_branch_pattern")
+  prodOrgConnectionId   String     @map("prod_org_connection_id") @db.Uuid
   /// Metadata API version, e.g. "62.0". Null: the newest the production org supports.
-  apiVersion           String?    @map("api_version")
-  mode                 DeployMode
+  apiVersion            String?    @map("api_version")
+  mode                  DeployMode
   /// Typed JSON with a schema version: { version: 1, defaultTestLevel, overrideRoles }.
-  policy               Json
-  createdById          String?    @map("created_by_id") @db.Uuid
-  createdAt            DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt            DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  policy                Json
+  /// The commit production was last deployed from: the base new releases are compared with.
+  /// Written when a deploy succeeds (the app's own, or one CI reports). Null before the first.
+  lastDeployedCommitSha String?    @map("last_deployed_commit_sha")
+  lastDeployedAt        DateTime?  @map("last_deployed_at") @db.Timestamptz(3)
+  createdById           String?    @map("created_by_id") @db.Uuid
+  createdAt             DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   tenant         Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   /// Tenant-scoped foreign keys: a project can only point at its own workspace's connections.
@@ -744,6 +750,7 @@ model Project {
   prodOrg        OrgConnection          @relation(fields: [prodOrgConnectionId, tenantId], references: [id, tenantId], onDelete: Restrict)
   validationOrgs ProjectValidationOrg[]
   memberships    ProjectMembership[]
+  releases       Release[]
 
   @@unique([id, tenantId])
   @@index([tenantId])
@@ -825,4 +832,113 @@ model ProjectDraft {
   @@index([tenantId])
   @@index([userId])
   @@map("project_drafts")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Releases: a release branch of a project on its way to production, and the components it changes
+// (its manifest), worked out by the worker from a Git diff of the base commit and the branch head.
+// ---------------------------------------------------------------------------------------------
+
+enum ReleaseState {
+  draft
+  checking
+  ready
+  approved
+  backing_up
+  deploying
+  deployed
+  failed
+
+  @@map("release_state")
+}
+
+enum ManifestStatus {
+  /// The worker is reading both commits and working out the components.
+  building
+  ready
+  /// See manifest_error.
+  failed
+
+  @@map("manifest_status")
+}
+
+enum ReleaseBaseSource {
+  /// The project's last deployed commit.
+  last_deployed
+  /// Chosen by a person (always for a project's first release).
+  picked
+
+  @@map("release_base_source")
+}
+
+enum ComponentChange {
+  added
+  changed
+  /// In the destructive changes list.
+  deleted
+
+  @@map("component_change")
+}
+
+/// A release: a branch of the project's repository, compared with a base commit.
+model Release {
+  id                 String            @id @default(uuid(7)) @db.Uuid
+  tenantId           String            @map("tenant_id") @db.Uuid
+  projectId          String            @map("project_id") @db.Uuid
+  branch             String
+  state              ReleaseState      @default(draft)
+  /// The branch head the manifest was built from; null until the first build reads it.
+  headSha            String?           @map("head_sha")
+  /// The commit the release is compared with: as entered until a build resolves it to a full SHA.
+  baseSha            String            @map("base_sha")
+  baseSource         ReleaseBaseSource @map("base_source")
+  manifestStatus     ManifestStatus    @default(building) @map("manifest_status")
+  /// Bumped by every build request. A worker only saves a build whose generation is still current.
+  manifestGeneration Int               @default(1) @map("manifest_generation")
+  /// Why the last build failed: { code, cause, fix }. Null otherwise.
+  manifestError      Json?             @map("manifest_error")
+  manifestBuiltAt    DateTime?         @map("manifest_built_at") @db.Timestamptz(3)
+  componentCount     Int               @default(0) @map("component_count")
+  /// Components in the destructive changes list.
+  deletedCount       Int               @default(0) @map("deleted_count")
+  /// Changed files the app could not name: [{ path, reason }], at most 50 (unresolved_count has the total).
+  unresolvedFiles    Json              @default("[]") @map("unresolved_files")
+  unresolvedCount    Int               @default(0) @map("unresolved_count")
+  /// sourceApiVersion from sfdx-project.json at the head, if set.
+  sourceApiVersion   String?           @map("source_api_version")
+  createdById        String?           @map("created_by_id") @db.Uuid
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant     Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  project    Project            @relation(fields: [projectId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  createdBy  User?              @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  components ReleaseComponent[]
+
+  @@unique([id, tenantId])
+  /// Lists newest first (IDs are UUIDv7, so ID order is creation order), for all or one project.
+  @@index([tenantId, id(sort: Desc)])
+  @@index([projectId, id(sort: Desc)])
+  @@map("releases")
+}
+
+/// A metadata component a release changes. Replaced as a whole by each successful build.
+model ReleaseComponent {
+  tenantId  String          @map("tenant_id") @db.Uuid
+  releaseId String          @map("release_id") @db.Uuid
+  /// Metadata API type, e.g. ApexClass.
+  type      String
+  /// Metadata API full name, e.g. Account.Region__c.
+  fullName  String          @map("full_name")
+  change    ComponentChange
+  /// Repository paths changed for the component.
+  paths     String[]
+
+  release Release @relation(fields: [releaseId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  /// Also the list order (type, then full name) and its pagination cursor.
+  @@id([releaseId, type, fullName])
+  @@index([releaseId, change])
+  @@index([tenantId])
+  @@map("release_components")
 }

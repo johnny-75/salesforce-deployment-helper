@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { queryOptions, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
   Activity,
   ArrowRight,
@@ -20,8 +20,7 @@ import { StatusIndicator } from "@/components/ui/status-indicator";
 import { apiGet } from "@/lib/api-client";
 import { recoveryCodesAreLow } from "@/lib/mfa-api";
 import { meQuery } from "@/lib/password-reset-api";
-import { isInProgress } from "@/lib/release-report";
-import { releasesQuery } from "@/lib/releases-api";
+import { isReleaseBusy, releasesQuery } from "@/lib/releases-api";
 import { canManageUsers } from "@/lib/users-api";
 import { pageHead } from "@/lib/page-head";
 
@@ -42,14 +41,13 @@ const RECENT = 6;
 function Index() {
   const health = useQuery(healthOptions);
   const me = useQuery(meQuery);
-  const releases = useQuery(releasesQuery);
-  const list = releases.data ?? [];
+  // The Releases page's first page (shared cache): counts cover the latest releases only.
+  const releases = useInfiniteQuery(releasesQuery());
+  const list = releases.data?.pages[0]?.releases ?? [];
   const blocked = list.filter((release) => (release.findingCounts?.blocker ?? 0) > 0).length;
-  const running = list.filter((release) => isInProgress(release.state)).length;
-  const count = (value: number) => (releases.isSuccess ? value : "—");
-  const recent = [...list]
-    .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))
-    .slice(0, RECENT);
+  const running = list.filter(isReleaseBusy).length;
+  const count = (value: number | string) => (releases.isSuccess ? value : "—");
+  const recent = [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, RECENT);
   const user = me.data?.user;
   const usesAuthenticator = user?.hasPassword && user.mfaEnabled;
   const remaining = me.data?.recoveryCodesRemaining ?? 0;
@@ -76,7 +74,11 @@ function Index() {
       }
     >
       <StatGrid>
-        <StatCard label="Releases" value={count(list.length)} icon={Rocket} />
+        <StatCard
+          label="Releases"
+          value={count(`${list.length}${releases.data?.pages[0]?.nextCursor ? "+" : ""}`)}
+          icon={Rocket}
+        />
         <StatCard
           label="Blocked"
           value={count(blocked)}
@@ -170,9 +172,14 @@ function Index() {
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-medium">{release.branch}</span>
                         <span className="block truncate text-xs text-muted-foreground">
-                          {release.projectName ? `${release.projectName} · ` : ""}
-                          <span className="font-mono">{shortSha(release.commitSha)}</span>
-                          {release.updatedAt ? ` · ${formatDateTime(release.updatedAt)}` : ""}
+                          {release.projectName}
+                          {release.commitSha && (
+                            <>
+                              {" · "}
+                              <span className="font-mono">{shortSha(release.commitSha)}</span>
+                            </>
+                          )}
+                          {` · ${formatDateTime(release.updatedAt)}`}
                         </span>
                       </span>
                       <StateBadge state={release.state} />

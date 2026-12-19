@@ -1,19 +1,22 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { Eye, Pencil } from "lucide-react";
+import { Eye, Pencil, Plus } from "lucide-react";
 import { z } from "zod";
 import { ExplainedNotice } from "@/components/feedback/explained-notice";
 import { QueryState } from "@/components/feedback/query-state";
 import { SuccessNotice } from "@/components/feedback/success-notice";
 import { BackLink, EmptyState, Fact, Facts, Page, Panel } from "@/components/layout/page";
 import { ProjectEditDialog } from "@/components/projects/project-edit-dialog";
-import { formatDateTime } from "@/lib/format";
+import { NewReleaseDialog } from "@/components/releases/new-release-dialog";
+import { ReleaseTable } from "@/components/releases/release-table";
+import { formatDateTime, shortSha } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import { orgStatus } from "@/lib/connections-api";
 import { pageHead } from "@/lib/page-head";
+import { canCreateReleases, releasesQuery } from "@/lib/releases-api";
 import { meQuery } from "@/lib/password-reset-api";
 import {
   MODE_LABELS,
@@ -109,6 +112,14 @@ function ProjectPage() {
                   <Fact label="Release branch pattern">
                     <code className="text-xs">{data.releaseBranchPattern}</code>
                   </Fact>
+                  <Fact
+                    label="Last deployed commit"
+                    fallback="Nothing deployed through the app yet"
+                  >
+                    {data.lastDeployedCommitSha && (
+                      <code className="text-xs">{shortSha(data.lastDeployedCommitSha)}</code>
+                    )}
+                  </Fact>
                 </Facts>
               </Panel>
               <Panel title="Production org" description="Where releases go">
@@ -150,6 +161,7 @@ function ProjectPage() {
               </Panel>
             </div>
             <ProjectAccessPanel projectId={data.id} />
+            <ProjectReleases projectId={data.id} canCreate={canCreateReleases(data.permissions)} />
             {manage && editing && (
               <ProjectEditDialog
                 project={data}
@@ -222,5 +234,60 @@ function ProjectAccessPanel({ projectId }: { projectId: string }) {
         )}
       </QueryState>
     </Panel>
+  );
+}
+
+function ProjectReleases({ projectId, canCreate }: { projectId: string; canCreate: boolean }) {
+  const [creating, setCreating] = useState(false);
+  const releases = useInfiniteQuery(releasesQuery({ projectId }));
+  const rows = releases.data?.pages.flatMap((page) => page.releases) ?? [];
+  return (
+    <section aria-labelledby="project-releases" className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="project-releases" className="text-lg font-semibold">
+          Releases
+        </h2>
+        {canCreate && (
+          <Button onClick={() => setCreating(true)}>
+            <Plus />
+            New release
+          </Button>
+        )}
+      </div>
+      <QueryState
+        query={releases}
+        loading="Loading the project's releases"
+        rows={2}
+        isEmpty={() => rows.length === 0}
+        empty={
+          <EmptyState title="No releases yet">
+            {canCreate
+              ? "Create a release from a release branch to see which components it changes."
+              : "Ask a developer or release manager to create a release from a release branch."}
+          </EmptyState>
+        }
+      >
+        {() => (
+          <>
+            <ReleaseTable releases={rows} label="Releases of this project" />
+            {releases.hasNextPage && (
+              <div className="flex justify-center">
+                <Button
+                  variant="outline"
+                  className="min-h-10"
+                  onClick={() => void releases.fetchNextPage()}
+                  disabled={releases.isFetchingNextPage}
+                >
+                  {releases.isFetchingNextPage ? "Loading…" : "Load older releases"}
+                </Button>
+              </div>
+            )}
+          </>
+        )}
+      </QueryState>
+      {canCreate && creating && (
+        <NewReleaseDialog open projectId={projectId} onClose={() => setCreating(false)} />
+      )}
+    </section>
   );
 }

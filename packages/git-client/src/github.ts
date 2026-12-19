@@ -5,6 +5,8 @@ import {
   type GitProvider,
   GitProviderError,
   type GitRepository,
+  type GitRepositoryReader,
+  type GitTreeFile,
 } from './provider.js';
 
 /** The GitHub App the worker signs in as. The private key comes from Secrets Manager. */
@@ -98,6 +100,15 @@ export class GitHubAppProvider implements GitProvider {
     }
   }
 
+  openRepository(installationId: string, fullName: string): GitRepositoryReader {
+    const [owner, repo] = repositoryName(fullName);
+    return new GitHubRepositoryReader(
+      this.#client(installationNumber(installationId)),
+      owner,
+      repo,
+    );
+  }
+
   #client(installationId?: number): Octokit {
     return new Octokit({
       authStrategy: createAppAuth,
@@ -111,6 +122,122 @@ export class GitHubAppProvider implements GitProvider {
       request: { fetch: this.#fetch },
     });
   }
+}
+
+function repositoryName(fullName: string): [string, string] {
+  const match = /^([A-Za-z0-9_.-]{1,100})\/([A-Za-z0-9_.-]{1,100})$/.exec(fullName);
+  if (!match?.[1] || !match[2]) throw new Error(`Not a GitHub repository name: ${fullName}`);
+  return [match[1], match[2]];
+}
+
+/**
+ * One repository, read with one Octokit client: the installation token is minted on the first call
+ * and reused for the rest (Octokit refreshes it if a long job outlives it).
+ */
+class GitHubRepositoryReader implements GitRepositoryReader {
+  constructor(
+    private readonly octokit: Octokit,
+    private readonly owner: string,
+    private readonly repo: string,
+  ) {}
+
+  async branchHead(branch: string): Promise<string | null> {
+    try {
+      const { data } = await this.octokit.rest.repos.getBranch({
+        owner: this.owner,
+        repo: this.repo,
+        branch,
+      });
+      return data.commit.sha;
+    } catch (err) {
+      if (statusOf(err) === 404) return null;
+      throw describeRepositoryError(err);
+    }
+  }
+
+  async resolveCommit(sha: string): Promise<string | null> {
+    if (!/^[0-9a-f]{4,40}$/i.test(sha)) return null;
+    try {
+      // The `sha` media type answers with the full SHA as text, without the commit's file list.
+      const { data } = await this.octokit.rest.repos.getCommit({
+        owner: this.owner,
+        repo: this.repo,
+        ref: sha,
+        mediaType: { format: 'sha' },
+      });
+      const full = String(data).trim();
+      return /^[0-9a-f]{40}$/i.test(full) ? full.toLowerCase() : null;
+    } catch (err) {
+      // 422: "No commit found for SHA"; 404: unknown ref. Both mean the same to the user.
+      const status = statusOf(err);
+      if (status === 404 || status === 422) return null;
+      throw describeRepositoryError(err);
+    }
+  }
+
+  async listFiles(commitSha: string): Promise<GitTreeFile[]> {
+    try {
+      const { data } = await this.octokit.rest.git.getTree({
+        owner: this.owner,
+        repo: this.repo,
+        tree_sha: commitSha,
+        recursive: 'true',
+      });
+      if (data.truncated) {
+        throw new GitProviderError(
+          'repository_too_large',
+          'GitHub could not list every file of the commit: its tree has more than 100,000 files or 7 MB of entries.',
+          'Split the Salesforce metadata into its own repository, or contact support so we can read the commit another way.',
+          false,
+        );
+      }
+      return data.tree
+        .filter((entry) => entry.type === 'blob' && entry.path && entry.sha)
+        .map((entry) => ({ path: entry.path as string, sha: entry.sha as string }));
+    } catch (err) {
+      if (statusOf(err) === 404) {
+        throw new GitProviderError(
+          'commit_not_found',
+          `GitHub has no commit ${commitSha.slice(0, 12)} in ${this.owner}/${this.repo}.`,
+          'Check that the commit was pushed and was not removed by a force push, then build again.',
+          false,
+        );
+      }
+      throw describeRepositoryError(err);
+    }
+  }
+
+  async readFile(commitSha: string, path: string): Promise<string | null> {
+    try {
+      const { data } = await this.octokit.rest.repos.getContent({
+        owner: this.owner,
+        repo: this.repo,
+        path,
+        ref: commitSha,
+        mediaType: { format: 'raw' },
+      });
+      // A folder at that path answers with a JSON listing instead of text.
+      return typeof data === 'string' ? data : null;
+    } catch (err) {
+      if (statusOf(err) === 404) return null;
+      throw describeRepositoryError(err);
+    }
+  }
+}
+
+/** Like {@link describeGitHubError}, for calls on a repository the installation should read. */
+function describeRepositoryError(err: unknown): GitProviderError {
+  const status = statusOf(err);
+  const message = err instanceof Error ? err.message : String(err);
+  if (status === 403 && !/rate limit|suspended/i.test(message)) {
+    return new GitProviderError(
+      'repository_not_accessible',
+      'The GitHub App is not allowed to read this repository’s code.',
+      'Ask an owner of the GitHub account to give the app access to the repository with Contents: read (Repositories → Manage on GitHub).',
+      false,
+    );
+  }
+  return describeGitHubError(err);
 }
 
 function statusOf(err: unknown): number | undefined {

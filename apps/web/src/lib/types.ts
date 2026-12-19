@@ -1,4 +1,4 @@
-/** Shapes the team's API uses for releases and check findings (see docs/web-api-contract.md). */
+/** Shapes the team's API uses for check findings (see docs/web-api-contract.md). */
 
 export const SEVERITIES = ["pass", "warning", "blocker"] as const;
 export type Severity = (typeof SEVERITIES)[number];
@@ -43,21 +43,4 @@ export interface CheckRun {
   findings: Finding[];
 }
 
-/** A release as listed by `GET /api/releases`. */
-export interface Release {
-  id: string;
-  projectName?: string | null | undefined;
-  branch: string;
-  commitSha: string;
-  state: ReleaseState;
-  createdBy: string;
-  approvedBy?: string | null | undefined;
-  updatedAt?: string | null | undefined;
-  findingCounts?: Record<Severity, number> | null | undefined;
-}
-
-/** A release as returned by `GET /api/releases/{id}`. */
-export interface ReleaseDetail extends Release {
-  baseSha?: string | null | undefined;
-  latestCheckRun?: CheckRun | null | undefined;
-}
+// Releases themselves are typed from their schemas in src/lib/releases-api.ts.
