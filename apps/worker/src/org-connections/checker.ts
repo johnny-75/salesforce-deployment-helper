@@ -6,8 +6,6 @@ import {
   describeSalesforceError,
   latestApiVersion,
   type OrgAccess,
-  type OrgSession,
-  type OrgSessionInput,
   openOrgSession,
   type SalesforceAppCredentials,
   type SalesforceProblem,
@@ -15,6 +13,9 @@ import {
 import type { TokenVault } from '@sfdh/token-vault';
 import { type SecretReader, VaultError } from '@sfdh/token-vault/reveal';
 import type { OrgConnectionProblem } from '@sfdh/types';
+import { OrgSessions, type SessionOpener } from './org-sessions.js';
+
+export type { SessionOpener } from './org-sessions.js';
 
 export type OrgCheckOutcome =
   /** The connection no longer exists, was disconnected, or was reconnected while this check ran. */
@@ -23,12 +24,6 @@ export type OrgCheckOutcome =
   | 'connected'
   /** Could not use the connection; the problem is on the row. */
   | 'error';
-
-/** Opens a Salesforce session; replaced in tests. */
-export type SessionOpener = (
-  app: SalesforceAppCredentials,
-  input: OrgSessionInput,
-) => Promise<OrgSession>;
 
 /** Whether this is the job's last try, so temporary problems are recorded rather than retried. */
 export interface CheckAttempt {
@@ -58,15 +53,19 @@ export class RetryableOrgCheckError extends Error {
  * stored straight away.
  */
 export class OrgConnectionChecker {
+  readonly #sessions: OrgSessions;
+
   constructor(
     private readonly db: Database,
-    private readonly reader: SecretReader,
-    private readonly vault: TokenVault,
+    reader: SecretReader,
+    vault: TokenVault,
     private readonly app: SalesforceAppCredentials | null,
     private readonly log: (message: string) => void = () => {},
-    private readonly open: SessionOpener = openOrgSession,
+    open: SessionOpener = openOrgSession,
     private readonly now: () => Date = () => new Date(),
-  ) {}
+  ) {
+    this.#sessions = new OrgSessions(db, reader, vault, log, open);
+  }
 
   async check(
     tenantId: string,
@@ -79,26 +78,19 @@ export class OrgConnectionChecker {
     if (!row?.refreshTokenSecretId) return 'gone';
     if (!this.app) return this.fail(row, NOT_CONFIGURED);
     const app = this.app;
-    const secretId = row.refreshTokenSecretId;
+    const org = { ...row, refreshTokenSecretId: row.refreshTokenSecretId };
 
     let access: OrgAccess;
     let maxApiVersion: string | null = null;
     let apiRequests: ApiRequestLimit | null = null;
     try {
-      access = await this.reader.withSecret(tenantId, secretId, async (token) => {
-        const session = await this.open(app, {
-          loginUrl: row.loginUrl,
-          instanceUrl: row.instanceUrl,
-          refreshToken: token,
-          onRefreshTokenRotated: (rotated) => this.storeRotated(row, rotated),
-        });
+      access = await this.#sessions.run(app, org, async (session) => {
         const result = await checkOrgAccess(session.connection, row.sfUserId);
         // Project settings refuse API versions above this. Both reads never fail the check.
         [maxApiVersion, apiRequests] = await Promise.all([
           latestApiVersion(session.connection),
           dailyApiRequests(session.connection, session.connection.version),
         ]);
-        await session.rotationsSettled();
         return result;
       });
     } catch (err) {
@@ -168,14 +160,5 @@ export class OrgConnectionChecker {
       }),
     );
     return count > 0;
-  }
-
-  private async storeRotated(row: OrgConnection, refreshToken: string): Promise<void> {
-    const secretId = row.refreshTokenSecretId;
-    if (!secretId) return;
-    await this.db.withTenant(row.tenantId, (tx) =>
-      this.vault.replace(tx, row.tenantId, secretId, refreshToken),
-    );
-    this.log(`org ${row.id} (${row.tenantId}): Salesforce rotated the refresh token; stored`);
   }
 }

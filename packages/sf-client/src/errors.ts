@@ -32,7 +32,11 @@ function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-export function describeSalesforceError(err: unknown): SalesforceProblem {
+/**
+ * `again` names the button that tries again where the problem is shown (the org page has Check
+ * again; a retrieval has Retrieve again).
+ */
+export function describeSalesforceError(err: unknown, again = 'Check again'): SalesforceProblem {
   if (err instanceof SalesforceError) return err.problem;
   const name = nameOf(err);
   const message = messageOf(err);
@@ -66,7 +70,7 @@ export function describeSalesforceError(err: unknown): SalesforceProblem {
     return {
       code: 'org_inactive',
       cause: 'The Salesforce org is inactive or locked.',
-      fix: 'Check the org’s status with your Salesforce admin or account executive, then click Check again.',
+      fix: `Check the org’s status with your Salesforce admin or account executive, then choose ${again}.`,
       retryable: false,
     };
   }
@@ -83,7 +87,7 @@ export function describeSalesforceError(err: unknown): SalesforceProblem {
     return {
       code: 'api_disabled_for_user',
       cause: 'The connected user is not allowed to use the Salesforce API.',
-      fix: 'Give the user the “API Enabled” permission (a permission set is easiest), then click Check again.',
+      fix: `Give the user the “API Enabled” permission (a permission set is easiest), then choose ${again}.`,
       retryable: false,
     };
   }
@@ -91,7 +95,7 @@ export function describeSalesforceError(err: unknown): SalesforceProblem {
     return {
       code: 'api_limit_reached',
       cause: 'The org has used up its Salesforce API requests for the last 24 hours.',
-      fix: 'Wait for the limit to free up (it is a rolling 24 hours), then click Check again. Setup → Company Information shows the usage.',
+      fix: `Wait for the limit to free up (it is a rolling 24 hours), then choose ${again}. Setup → Company Information shows the usage.`,
       retryable: true,
     };
   }
@@ -104,14 +108,14 @@ export function describeSalesforceError(err: unknown): SalesforceProblem {
     return {
       code: 'salesforce_unreachable',
       cause: 'Salesforce could not be reached, or did not answer in time.',
-      fix: 'Click Check again in a few minutes. Check status.salesforce.com if it keeps happening.',
+      fix: `Choose ${again} in a few minutes. Check status.salesforce.com if it keeps happening.`,
       retryable: true,
     };
   }
   return {
     code: 'salesforce_error',
     cause: `Salesforce answered with an error${name ? ` (${name})` : ''}: ${message}`,
-    fix: 'Click Check again. If it keeps happening, connect the org again or contact support with this message.',
+    fix: `Choose ${again}. If it keeps happening, connect the org again or contact support with this message.`,
     retryable: false,
   };
 }

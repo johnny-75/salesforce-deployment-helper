@@ -4,8 +4,9 @@ import {
   GetObjectLockConfigurationCommand,
   HeadBucketCommand,
   PutObjectCommand,
-  S3Client,
+  type S3Client,
 } from '@aws-sdk/client-s3';
+import { createS3Client, type S3ConnectionOptions, s3ConnectionFromEnv } from '../storage/s3.js';
 
 export type LockMode = 'COMPLIANCE' | 'GOVERNANCE';
 
@@ -17,14 +18,10 @@ export interface AuditStore {
   get(key: string): Promise<Buffer>;
 }
 
-export interface S3AuditStoreOptions {
+export interface S3AuditStoreOptions extends S3ConnectionOptions {
   bucket: string;
   retentionDays: number;
   lockMode: LockMode;
-  endpoint?: string | undefined;
-  region?: string | undefined;
-  accessKeyId?: string | undefined;
-  secretAccessKey?: string | undefined;
 }
 
 /** Read from the environment; null when audit export is not configured. */
@@ -45,10 +42,7 @@ export function s3AuditStoreOptions(
     bucket,
     retentionDays,
     lockMode,
-    endpoint: env.S3_ENDPOINT,
-    region: env.S3_REGION,
-    accessKeyId: env.S3_ACCESS_KEY_ID,
-    secretAccessKey: env.S3_SECRET_ACCESS_KEY,
+    ...s3ConnectionFromEnv(env),
   };
 }
 
@@ -56,17 +50,7 @@ export class S3AuditStore implements AuditStore {
   readonly #s3: S3Client;
 
   constructor(private readonly options: S3AuditStoreOptions) {
-    this.#s3 = new S3Client({
-      region: options.region ?? 'us-east-1',
-      ...(options.endpoint && { endpoint: options.endpoint, forcePathStyle: true }),
-      ...(options.accessKeyId &&
-        options.secretAccessKey && {
-          credentials: {
-            accessKeyId: options.accessKeyId,
-            secretAccessKey: options.secretAccessKey,
-          },
-        }),
-    });
+    this.#s3 = createS3Client(options);
   }
 
   async assertReady(): Promise<void> {

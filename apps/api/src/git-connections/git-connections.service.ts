@@ -4,7 +4,6 @@ import {
   auditDiff,
   Database,
   type GitInstallation,
-  Prisma,
   type RepoConnection,
 } from '@sfdh/db';
 import {
@@ -35,6 +34,7 @@ import {
 } from '../auth/github-app.js';
 import type { Principal } from '../auth/principal.js';
 import { AppError } from '../errors/app-error.js';
+import { isUniqueViolation } from '../errors/prisma-errors.js';
 import {
   awaitInstallation,
   projectWizardPath,
@@ -129,9 +129,6 @@ export function installationTarget(row: Pick<GitInstallation, 'id' | 'accountLog
   return { type: 'git_installation', id: row.id, label: `GitHub: ${row.accountLogin}` };
 }
 
-function isUniqueViolation(err: unknown): boolean {
-  return err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
-}
 
 /**
  * GitHub App installations and the repositories they can read: the install flow (start,

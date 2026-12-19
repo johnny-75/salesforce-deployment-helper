@@ -30,6 +30,7 @@ import { AuditService } from '../audit/audit.service.js';
 import type { Principal } from '../auth/principal.js';
 import { grantOf, visibleProjectsWhere } from '../auth/project-access.service.js';
 import { AppError } from '../errors/app-error.js';
+import { isUniqueViolation } from '../errors/prisma-errors.js';
 import {
   branchPatternProblem,
   type CreateProjectDraftInput,
@@ -294,9 +295,6 @@ function problemError(problem: ProjectProblem): AppError {
   );
 }
 
-function isUniqueViolation(err: unknown): boolean {
-  return err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
-}
 
 const nameTaken = (name: string): ProjectProblem => ({
   field: 'name',

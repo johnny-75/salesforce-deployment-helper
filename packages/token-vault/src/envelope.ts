@@ -46,3 +46,45 @@ export function parseEnvelope(envelope: string): ParsedEnvelope {
 export function openEnvelope(dataKey: Buffer, parsed: ParsedEnvelope, aad: string): Buffer {
   return open(dataKey, parsed.iv, parsed.tag, parsed.ciphertext, aad);
 }
+
+/**
+ * A stored file (retrieved metadata, backups): `sfdhobj1`, the wrapped data key's length (2 bytes)
+ * and the key, then IV, tag and ciphertext, all binary. Like secrets, every file has its own data
+ * key, and the tenant and object key are bound as associated data, so a file copied to another
+ * key or tenant fails to decrypt.
+ */
+const OBJECT_MAGIC = Buffer.from('sfdhobj1', 'ascii');
+
+export function objectAad(tenantId: string, objectKey: string): string {
+  return `sfdh-object:v1:${tenantId}:${objectKey}`;
+}
+
+export function sealObjectBytes(
+  dataKey: Buffer,
+  wrappedDataKey: string,
+  plaintext: Buffer,
+  aad: string,
+): Buffer {
+  const wrapped = Buffer.from(wrappedDataKey, 'utf8');
+  if (wrapped.length > 0xffff) throw new Error('Wrapped data key is too long');
+  const length = Buffer.alloc(2);
+  length.writeUInt16BE(wrapped.length);
+  const [iv, tag, ciphertext] = seal(dataKey, plaintext, aad);
+  return Buffer.concat([OBJECT_MAGIC, length, wrapped, iv, tag, ciphertext]);
+}
+
+export function parseObjectEnvelope(envelope: Buffer): ParsedEnvelope {
+  const head = OBJECT_MAGIC.length;
+  if (envelope.length < head + 2 || !envelope.subarray(0, head).equals(OBJECT_MAGIC)) {
+    throw new Error('Malformed object envelope');
+  }
+  const length = envelope.readUInt16BE(head);
+  const keyEnd = head + 2 + length;
+  if (envelope.length < keyEnd + 28) throw new Error('Malformed object envelope');
+  return {
+    wrappedDataKey: envelope.subarray(head + 2, keyEnd).toString('utf8'),
+    iv: envelope.subarray(keyEnd, keyEnd + 12),
+    tag: envelope.subarray(keyEnd + 12, keyEnd + 28),
+    ciphertext: envelope.subarray(keyEnd + 28),
+  };
+}

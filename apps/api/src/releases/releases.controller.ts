@@ -10,6 +10,7 @@ import {
   rebuildManifestSchema,
   releaseIdSchema,
 } from './releases.schemas.js';
+import { type ProdRetrievalDto, ProdRetrievalsService } from './prod-retrievals.service.js';
 import {
   type ReleaseComponentDto,
   type ReleaseDetailDto,
@@ -23,7 +24,10 @@ import {
  */
 @Controller('releases')
 export class ReleasesController {
-  constructor(@Inject(ReleasesService) private readonly releases: ReleasesService) {}
+  constructor(
+    @Inject(ReleasesService) private readonly releases: ReleasesService,
+    @Inject(ProdRetrievalsService) private readonly retrievals: ProdRetrievalsService,
+  ) {}
 
   @Get()
   list(
@@ -68,6 +72,19 @@ export class ReleasesController {
       parse(releaseIdSchema, id),
       parse(rebuildManifestSchema, body ?? {}),
     );
+  }
+
+  /**
+   * 202: a retrieval of the components from production is queued (or the running one is
+   * returned). Needs `checks.run` in the release's project, checked by the service.
+   */
+  @Post(':id/prod-retrievals')
+  @HttpCode(202)
+  retrieve(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id') id: string,
+  ): Promise<ProdRetrievalDto> {
+    return this.retrievals.start(principal, parse(releaseIdSchema, id));
   }
 }
 

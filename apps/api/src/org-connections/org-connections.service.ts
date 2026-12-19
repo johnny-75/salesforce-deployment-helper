@@ -36,6 +36,7 @@ import {
   type SalesforceOAuthConfig,
 } from '../auth/salesforce-oauth.js';
 import { AppError } from '../errors/app-error.js';
+import { isUniqueViolation } from '../errors/prisma-errors.js';
 import {
   projectWizardPath,
   recordDraftFailure,
@@ -211,9 +212,6 @@ const flowInvalid = () =>
     'Click Connect org again, in the same browser, and approve within 10 minutes.',
   );
 
-function isUniqueViolation(err: unknown): boolean {
-  return err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
-}
 
 const orgTarget = (row: Pick<OrgConnection, 'id' | 'sfOrgId' | 'orgName' | 'orgType'>) => ({
   type: 'org_connection',

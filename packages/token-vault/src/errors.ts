@@ -1,6 +1,10 @@
 /** Codes a caller can branch on. Every error carries a cause and a next step for the user. */
 export type VaultErrorCode =
-  'secret_not_found' | 'secret_unreadable' | 'tenant_key_destroyed' | 'key_provider_mismatch';
+  | 'secret_not_found'
+  | 'secret_unreadable'
+  | 'object_unreadable'
+  | 'tenant_key_destroyed'
+  | 'key_provider_mismatch';
 
 const MESSAGES: Record<VaultErrorCode, { cause: string; fix: string }> = {
   secret_not_found: {
@@ -10,6 +14,10 @@ const MESSAGES: Record<VaultErrorCode, { cause: string; fix: string }> = {
   secret_unreadable: {
     cause: 'The stored credential could not be decrypted.',
     fix: 'Reconnect the org or repository. If it keeps happening, contact support.',
+  },
+  object_unreadable: {
+    cause: 'A stored file (such as production metadata the app retrieved) could not be decrypted.',
+    fix: 'Run the step that made it again, for example Retrieve from production. If it keeps happening, contact support.',
   },
   tenant_key_destroyed: {
     cause:

@@ -61,7 +61,10 @@ export default defineConfig({
       },
       {
         text: 'Modules: Drift detection',
-        items: [{ text: 'Releases and the release manifest', link: '/modules/releases' }],
+        items: [
+          { text: 'Releases and the release manifest', link: '/modules/releases' },
+          { text: 'Retrieving production metadata', link: '/modules/production-retrieval' },
+        ],
       },
       {
         text: 'API reference',

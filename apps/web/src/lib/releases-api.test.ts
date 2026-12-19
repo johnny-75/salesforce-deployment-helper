@@ -3,8 +3,11 @@ import {
   baseCommitProblem,
   branchMatchesPattern,
   canCreateReleases,
+  canRunChecks,
   isReleaseBusy,
+  isRetrievalActive,
   manifestStatus,
+  prodRetrievalStatus,
 } from "./releases-api";
 
 describe("releases-api helpers", () => {
@@ -39,5 +42,32 @@ describe("releases-api helpers", () => {
     expect(manifestStatus("building").tone).toBe("warning");
     expect(manifestStatus("failed").tone).toBe("danger");
     expect(manifestStatus("ready").tone).toBe("success");
+  });
+
+  it("lets people who can run checks retrieve from production", () => {
+    expect(canRunChecks(["checks.run"])).toBe(true);
+    expect(canRunChecks(["reports.view"])).toBe(false);
+  });
+
+  it("follows a retrieval until it finishes, and labels each state", () => {
+    expect(["queued", "retrieving", "paused"].every((s) => isRetrievalActive(s as never))).toBe(
+      true,
+    );
+    expect(isRetrievalActive("ready")).toBe(false);
+    expect(isRetrievalActive("failed")).toBe(false);
+    const base = { stale: false, batchCount: 1, batchesStored: 0 };
+    expect(prodRetrievalStatus({ ...base, status: "retrieving" }).label).toBe(
+      "Retrieving from production…",
+    );
+    expect(
+      prodRetrievalStatus({ ...base, status: "retrieving", batchCount: 3, batchesStored: 1 }).label,
+    ).toBe("Retrieving from production… (batch 2 of 3)");
+    expect(prodRetrievalStatus({ ...base, status: "paused" }).tone).toBe("warning");
+    expect(prodRetrievalStatus({ ...base, status: "failed" }).tone).toBe("danger");
+    expect(prodRetrievalStatus({ ...base, status: "ready" })).toEqual({
+      tone: "success",
+      label: "Retrieved from production",
+    });
+    expect(prodRetrievalStatus({ ...base, status: "ready", stale: true }).tone).toBe("neutral");
   });
 });
