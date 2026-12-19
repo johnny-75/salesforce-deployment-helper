@@ -295,7 +295,6 @@ function problemError(problem: ProjectProblem): AppError {
   );
 }
 
-
 const nameTaken = (name: string): ProjectProblem => ({
   field: 'name',
   code: 'name_taken',

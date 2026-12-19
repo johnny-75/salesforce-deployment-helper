@@ -129,7 +129,6 @@ export function installationTarget(row: Pick<GitInstallation, 'id' | 'accountLog
   return { type: 'git_installation', id: row.id, label: `GitHub: ${row.accountLogin}` };
 }
 
-
 /**
  * GitHub App installations and the repositories they can read: the install flow (start,
  * callback), listing, and asking the worker to sync. The callback verifies with GitHub that the

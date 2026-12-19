@@ -212,7 +212,6 @@ const flowInvalid = () =>
     'Click Connect org again, in the same browser, and approve within 10 minutes.',
   );
 
-
 const orgTarget = (row: Pick<OrgConnection, 'id' | 'sfOrgId' | 'orgName' | 'orgType'>) => ({
   type: 'org_connection',
   id: row.id,
