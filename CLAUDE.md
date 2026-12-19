@@ -81,7 +81,7 @@ Release states (Mode A): `draft → checking → ready → approved → backing_
 
 ## Delivery
 
-7 two-week sprints: S0 Foundations, S1 Connections, S2 Drift, S3 Validation + error explainer, S4 Pre-flight + backup, S5 Mode A + Mode B, S6 hardening and launch. Tickets use `SFDH-<epic><nn>` (e.g. SFDH-301 = E3). Build in ticket order and respect each ticket's "Depends on". Note: build the org lock (SFDH-704) in Sprint 3, because validation (SFDH-401) needs it.
+7 two-week sprints: S0 Foundations, S1 Connections, S2 Drift, S3 Validation + error explainer, S4 Pre-flight + backup, S5 Mode A + Mode B, S6 hardening and launch. Tickets use `SFDH-<epic><nn>` (e.g. SFDH-301 = E3). Build in ticket order and respect each ticket's "Depends on". Note: build the org lock (SFDH-704) in Sprint 3, because validation (SFDH-401) needs it. Roles per project (SFDH-206) is built in Sprint 2, so approvals (SFDH-702) and overrides (SFDH-506) use its per-project permission guard from the start.
 
 ## Conventions
 

@@ -103,6 +103,6 @@ pnpm --filter @sfdh/api test -- src/projects src/org-connections src/git-connect
 ## Limitations and next steps
 
 - Projects can't be deleted or archived yet.
-- Per-project roles (limiting a user to some projects) come after the MVP.
+- Per-project roles (limiting a user to some projects) are coming in a later release.
 - The policy has two settings so far; "some checks can't be overridden" arrives with blocker overrides, and "RunSpecifiedTests forbidden in prod" with validation.
 - GitLab and Bitbucket repositories come after the MVP; the project points at a repository connection whatever its provider.
