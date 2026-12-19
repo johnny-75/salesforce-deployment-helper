@@ -25,12 +25,19 @@ interface FakeOrg {
   username?: string;
   isActive?: boolean;
   permissions?: Record<string, boolean>[];
+  apiRequestsRemaining?: number;
 }
 
 /** A session whose connection answers the org check's three queries from `org`. */
 function sessionFor(org: FakeOrg): OrgSession {
   const connection = {
+    version: '62.0',
     request: async (path: string) => {
+      if (path === '/services/data/v62.0/limits/') {
+        return {
+          DailyApiRequests: { Max: 100_000, Remaining: org.apiRequestsRemaining ?? 99_000 },
+        };
+      }
       if (path !== '/services/data/') throw new Error(`unexpected request ${path}`);
       return [{ version: '61.0' }, { version: '62.0' }];
     },
@@ -158,6 +165,8 @@ describe.skipIf(!appUrl || !ownerUrl)('org connection checks', () => {
       org_type: 'production',
       missing_permissions: ['PermissionsModifyMetadata'],
       max_api_version: '62.0',
+      api_requests_max: 100_000,
+      api_requests_remaining: 99_000,
       last_error: null,
     });
     expect((await row(conn.id)).last_checked_at).toBeInstanceOf(Date);
@@ -177,7 +186,11 @@ describe.skipIf(!appUrl || !ownerUrl)('org connection checks', () => {
       await input.onRefreshTokenRotated?.('5Aep861.after');
       return sessionFor(org);
     }).check(tenantId, conn.id);
-    const stored = await reader.withSecret(tenantId, conn.refreshTokenSecretId, async (t) => t);
+    const stored = await reader.withSecret(
+      tenantId,
+      conn.refreshTokenSecretId as string,
+      async (t) => t,
+    );
     expect(stored).toBe('5Aep861.after');
   });
 
@@ -222,7 +235,7 @@ describe.skipIf(!appUrl || !ownerUrl)('org connection checks', () => {
           where: { id: conn.id },
           data: { refreshTokenSecretId: secretId },
         });
-        await vault.delete(tx, tenantId, conn.refreshTokenSecretId);
+        await vault.delete(tx, tenantId, conn.refreshTokenSecretId as string);
       });
       return sessionFor(org);
     }).check(tenantId, conn.id);
@@ -249,6 +262,26 @@ describe.skipIf(!appUrl || !ownerUrl)('org connection checks', () => {
       'error',
     );
     expect((await row(conn.id)).last_error).toMatchObject({ code: 'salesforce_not_configured' });
+  });
+
+  it('skips a disconnected org: it has no token to sign in with', async () => {
+    const org = { orgId: sfId('00D'), userId: sfId('005') };
+    const conn = await connection(org);
+    await db.withTenant(tenantId, async (tx) => {
+      await tx.orgConnection.update({
+        where: { id: conn.id },
+        data: { status: 'disconnected', refreshTokenSecretId: null },
+      });
+      await vault.delete(tx, tenantId, conn.refreshTokenSecretId as string);
+    });
+    let opened = false;
+    const outcome = await checker(async () => {
+      opened = true;
+      return sessionFor(org);
+    }).check(tenantId, conn.id);
+    expect(outcome).toBe('gone');
+    expect(opened).toBe(false);
+    expect((await row(conn.id)).status).toBe('disconnected');
   });
 
   it('ignores a connection that no longer exists', async () => {

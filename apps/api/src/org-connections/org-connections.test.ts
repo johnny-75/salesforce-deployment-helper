@@ -7,7 +7,12 @@ import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../app.factory.js';
 import { DEV_USER_HEADER } from '../auth/authenticator.js';
-import { ORG_CHECK_QUEUE, type MemoryOrgCheckQueue } from './check-queue.js';
+import {
+  type MemoryOrgCheckQueue,
+  type MemoryOrgRevokeQueue,
+  ORG_CHECK_QUEUE,
+  ORG_REVOKE_QUEUE,
+} from './check-queue.js';
 
 const appUrl = process.env.DATABASE_URL;
 const ownerUrl = process.env.MIGRATE_DATABASE_URL;
@@ -118,9 +123,15 @@ describe.skipIf(!appUrl || !ownerUrl)('Salesforce org connections', () => {
   let app: NestFastifyApplication;
   let sf: Awaited<ReturnType<typeof startSalesforce>>;
   let queue: MemoryOrgCheckQueue;
+  let revokes: MemoryOrgRevokeQueue;
   const saved: Record<string, string | undefined> = {};
 
-  async function call(as: string, method: 'GET' | 'POST', url: string, payload?: object) {
+  async function call(
+    as: string,
+    method: 'GET' | 'POST' | 'DELETE',
+    url: string,
+    payload?: object,
+  ) {
     const res = await app.inject({
       method,
       url,
@@ -212,11 +223,14 @@ describe.skipIf(!appUrl || !ownerUrl)('Salesforce org connections', () => {
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
     queue = app.get(ORG_CHECK_QUEUE);
+    revokes = app.get(ORG_REVOKE_QUEUE);
   });
 
   beforeEach(() => {
     queue.jobs.length = 0;
     queue.failing = false;
+    revokes.jobs.length = 0;
+    revokes.failing = false;
     sf.setBadSignature(false);
   });
 
@@ -228,7 +242,17 @@ describe.skipIf(!appUrl || !ownerUrl)('Salesforce org connections', () => {
       else process.env[key] = value;
     }
     if (owner) {
-      for (const table of ['org_oauth_flows', 'org_connections', 'vault_secrets', 'tenant_keys']) {
+      for (const table of [
+        'org_oauth_flows',
+        'project_validation_orgs',
+        'projects',
+        'repo_connections',
+        'git_installations',
+        'org_token_revocations',
+        'org_connections',
+        'vault_secrets',
+        'tenant_keys',
+      ]) {
         await owner.query(`DELETE FROM ${table} WHERE tenant_id IN ($1, $2)`, [tenantA, tenantB]);
       }
       await owner.query('DELETE FROM users WHERE tenant_id IN ($1, $2)', [tenantA, tenantB]);
@@ -501,6 +525,169 @@ describe.skipIf(!appUrl || !ownerUrl)('Salesforce org connections', () => {
     expect((await call(users.developer, 'POST', `/v1/org-connections/${id}/check`)).status).toBe(
       403,
     );
+  });
+
+  it('shows the daily API requests left, and warns when few are left', async () => {
+    const { location } = await connect(users.admin);
+    const id = location.searchParams.get('orgConnectionId');
+    await owner.query(
+      `UPDATE org_connections SET status = 'connected', api_requests_max = 100000,
+       api_requests_remaining = 64000, last_checked_at = now() WHERE id = $1`,
+      [id],
+    );
+    const ok = await call(users.viewer, 'GET', `/v1/org-connections/${id}`);
+    expect(ok.body).toMatchObject({
+      apiRequests: { max: 100000, remaining: 64000 },
+      warning: null,
+    });
+
+    await owner.query('UPDATE org_connections SET api_requests_remaining = 900 WHERE id = $1', [
+      id,
+    ]);
+    const low = await call(users.viewer, 'GET', `/v1/org-connections/${id}`);
+    expect(low.body.warning).toMatchObject({ code: 'api_requests_low' });
+    expect((low.body.warning as { cause: string }).cause).toContain('900 of its 100,000');
+  });
+
+  describe('disconnect', () => {
+    /** A connected org with a stored token, and its vault secret ID. */
+    async function connected() {
+      const { location, approval } = await connect(users.admin);
+      const id = location.searchParams.get('orgConnectionId') ?? '';
+      const { rows } = await owner.query(
+        'SELECT refresh_token_secret_id FROM org_connections WHERE id = $1',
+        [id],
+      );
+      return { id, approval, secretId: rows[0].refresh_token_secret_id as string };
+    }
+
+    /** A project whose production org is `orgId`. */
+    async function projectUsing(orgId: string, name: string) {
+      const installation = randomUUID();
+      const repo = randomUUID();
+      const project = randomUUID();
+      await owner.query(
+        `INSERT INTO git_installations (id, tenant_id, external_id, account_login, account_type,
+           repository_selection, updated_at)
+         VALUES ($1, $2, $3, 'acme', 'Organization', 'selected', now())`,
+        [installation, tenantA, String(Date.now() + Math.floor(Math.random() * 1e6))],
+      );
+      await owner.query(
+        `INSERT INTO repo_connections (id, tenant_id, installation_id, external_id, full_name, updated_at)
+         VALUES ($1, $2, $3, $4, 'acme/salesforce', now())`,
+        [repo, tenantA, installation, String(Math.floor(Math.random() * 1e9))],
+      );
+      await owner.query(
+        `INSERT INTO projects (id, tenant_id, name, repo_connection_id, release_branch_pattern,
+           prod_org_connection_id, mode, policy, updated_at)
+         VALUES ($1, $2, $3, $4, 'release/*', $5, 'self_deploy', '{"version":1}', now())`,
+        [project, tenantA, name, repo, orgId],
+      );
+      return project;
+    }
+
+    it('removes an unused org, hands its token to the worker to revoke, and audits (acceptance)', async () => {
+      const { id, approval, secretId } = await connected();
+      const res = await call(users.admin, 'DELETE', `/v1/org-connections/${id}`);
+      expect(res.status).toBe(202);
+      expect(res.body).toEqual({
+        connection: null,
+        removed: true,
+        projects: [],
+        revocation: 'queued',
+      });
+      expect(
+        (await owner.query('SELECT 1 FROM org_connections WHERE id = $1', [id])).rowCount,
+      ).toBe(0);
+      // The token waits, encrypted, for Salesforce to revoke it; the worker then deletes it.
+      const { rows } = await owner.query(
+        'SELECT id, secret_id, login_url, sf_org_id FROM org_token_revocations WHERE org_connection_id = $1',
+        [id],
+      );
+      expect(rows).toEqual([
+        expect.objectContaining({
+          secret_id: secretId,
+          login_url: sf.productionUrl,
+          sf_org_id: approval.orgId,
+        }),
+      ]);
+      expect(revokes.jobs).toEqual([
+        { tenantId: tenantA, revocationId: rows[0].id, requestId: expect.anything() },
+      ]);
+
+      const { rows: events } = await owner.query(
+        `SELECT action, actor_id, metadata FROM audit_events WHERE tenant_id = $1 AND target_id = $2
+         ORDER BY occurred_at`,
+        [tenantA, id],
+      );
+      expect(events.at(-1)).toMatchObject({
+        action: 'org_connection.disconnected',
+        actor_id: users.admin,
+        metadata: { orgId: approval.orgId, projects: [] },
+      });
+      expect(JSON.stringify(events)).not.toContain(approval.refreshToken);
+      expect((await call(users.admin, 'GET', `/v1/org-connections/${id}`)).status).toBe(404);
+    });
+
+    it('keeps an org projects use as disconnected; reconnecting restores it', async () => {
+      const { id, approval } = await connected();
+      await projectUsing(id, `Sales Cloud ${randomUUID().slice(0, 6)}`);
+      const res = await call(users.admin, 'DELETE', `/v1/org-connections/${id}`);
+      expect(res.status).toBe(202);
+      expect(res.body).toMatchObject({
+        removed: false,
+        revocation: 'queued',
+        projects: [expect.objectContaining({ name: expect.stringContaining('Sales Cloud') })],
+        connection: {
+          id,
+          status: 'disconnected',
+          disconnectedAt: expect.any(String),
+          lastError: { code: 'org_disconnected' },
+        },
+      });
+      const { rows } = await owner.query(
+        'SELECT refresh_token_secret_id, disconnected_by_id FROM org_connections WHERE id = $1',
+        [id],
+      );
+      expect(rows[0]).toEqual({ refresh_token_secret_id: null, disconnected_by_id: users.admin });
+
+      // Nothing to check, and disconnecting again changes nothing.
+      const check = await call(users.admin, 'POST', `/v1/org-connections/${id}/check`);
+      expect(check.status).toBe(409);
+      expect(check.body.error).toMatchObject({ code: 'org_disconnected' });
+      const again = await call(users.admin, 'DELETE', `/v1/org-connections/${id}`);
+      expect(again.body).toMatchObject({ removed: false, revocation: 'none' });
+
+      // Connecting the same org again brings the row (and the projects using it) back.
+      const back = await connect(users.admin, { orgId: approval.orgId, userId: approval.userId });
+      expect(back.location.searchParams.get('orgConnectionId')).toBe(id);
+      const dto = await call(users.admin, 'GET', `/v1/org-connections/${id}`);
+      expect(dto.body).toMatchObject({ status: 'checking', disconnectedAt: null, lastError: null });
+    });
+
+    it('still disconnects when the revocation cannot be queued; the sweep retries', async () => {
+      const { id } = await connected();
+      revokes.failing = true;
+      const res = await call(users.admin, 'DELETE', `/v1/org-connections/${id}`);
+      expect(res.status).toBe(202);
+      expect(res.body).toMatchObject({ removed: true, revocation: 'retrying' });
+      const { rowCount } = await owner.query(
+        'SELECT 1 FROM org_token_revocations WHERE org_connection_id = $1',
+        [id],
+      );
+      expect(rowCount).toBe(1);
+    });
+
+    it('is for admins only, within their own workspace', async () => {
+      const { id } = await connected();
+      for (const role of [users.release_manager, users.developer, users.viewer]) {
+        expect((await call(role, 'DELETE', `/v1/org-connections/${id}`)).status).toBe(403);
+      }
+      expect((await call(users.adminB, 'DELETE', `/v1/org-connections/${id}`)).status).toBe(404);
+      expect((await call(users.admin, 'DELETE', '/v1/org-connections/not-a-uuid')).status).toBe(
+        400,
+      );
+    });
   });
 
   it('keeps each workspace’s orgs to itself', async () => {

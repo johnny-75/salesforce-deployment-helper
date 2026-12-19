@@ -32,7 +32,7 @@ const orgSummarySchema = z.object({
   orgId: z.string(),
   orgName: z.string().nullable(),
   orgType: z.enum(["production", "sandbox"]),
-  status: z.enum(["checking", "connected", "error"]),
+  status: z.enum(["checking", "connected", "error", "disconnected"]),
   maxApiVersion: z.string().nullable(),
 });
 const sharedOrgSchema = z.object({

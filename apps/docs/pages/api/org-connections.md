@@ -1,8 +1,8 @@
 # Org connections endpoints
 
-Connect Salesforce orgs with OAuth, list them and check them again. **Module:** [Salesforce org connections](/modules/salesforce-orgs)
+Connect Salesforce orgs with OAuth, list them, check their health again and disconnect them. **Module:** [Salesforce org connections](/modules/salesforce-orgs)
 
-**Permissions:** listing and reading need any signed-in user. Starting a connection and checking again need `connections.manage` (admins). The callback is called by the browser on its way back from Salesforce and needs no session.
+**Permissions:** listing and reading need any signed-in user. Starting a connection, checking again and disconnecting need `connections.manage` (admins). The callback is called by the browser on its way back from Salesforce and needs no session.
 
 ## Org connection object
 
@@ -37,6 +37,8 @@ Every endpoint returns orgs in this shape. The refresh token is never returned. 
   "lastError": null,
   "lastCheckedAt": "2026-12-13T15:35:29.306Z",
   "maxApiVersion": "64.0",
+  "apiRequests": { "max": 100000, "remaining": 98734 },
+  "disconnectedAt": null,
   "connectedById": "1094a9ee-9329-4cdd-bc4f-d88df6a1f262",
   "connectedAt": "2026-12-13T15:35:29.297Z",
   "createdAt": "2026-12-13T15:35:29.297Z",
@@ -44,28 +46,32 @@ Every endpoint returns orgs in this shape. The refresh token is never returned. 
 }
 ```
 
-| Field                           | Type                       | Description                                                                                                                              |
-| ------------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                            | string (UUID)              | Connection ID.                                                                                                                           |
-| `orgId`                         | string                     | 18-character Salesforce org ID (`00D…`).                                                                                                 |
-| `orgType`                       | string                     | `production` or `sandbox`. Chosen when connecting; the first check sets it from Salesforce (`Organization.IsSandbox`).                   |
-| `orgName`                       | string \| null             | The org's name in Salesforce. `null` until the first check.                                                                              |
-| `instanceUrl`                   | string (URL)               | The org's API host.                                                                                                                      |
-| `loginUrl`                      | string (URL)               | The OAuth host it was connected through: `https://login.salesforce.com`, `https://test.salesforce.com` or a My Domain.                   |
-| `username`                      | string \| null             | The connected (integration) user's Salesforce username. `null` until the first check, and after reconnecting as another user.            |
-| `salesforceUserId`              | string                     | 18-character ID of the connected user (`005…`).                                                                                          |
-| `status`                        | string                     | `checking` (the worker hasn't finished checking yet), `connected` (the worker signed in and read the org) or `error` (see `lastError`).  |
-| `missingPermissions`            | array                      | Required permissions the user has on neither their profile nor any permission set. Empty when all are there.                             |
-| `missingPermissions.permission` | string                     | The `PermissionSet` field: `PermissionsModifyMetadata` or `PermissionsViewSetup`.                                                        |
-| `missingPermissions.label`      | string                     | The permission's name in Salesforce Setup.                                                                                               |
-| `warning`                       | object \| null             | Set when the org is `connected` but permissions are missing. `code` is `permissions_missing`; `cause` and `fix` are safe to show.        |
-| `lastError`                     | object \| null             | Set when `status` is `error`: `{ code, cause, fix }`. Codes are listed in [Checking an org](/modules/salesforce-orgs#checking-an-org).   |
-| `lastCheckedAt`                 | string (date-time) \| null | When the worker last finished a check. `null` before the first.                                                                          |
-| `maxApiVersion`                 | string \| null             | Newest API version the org supports, e.g. `64.0`, read by each check. `null` until a check has read it. Projects can't use a higher one. |
-| `connectedById`                 | string (UUID) \| null      | The user who connected (or last reconnected) the org.                                                                                    |
-| `connectedAt`                   | string (date-time)         | When it was connected or last reconnected.                                                                                               |
-| `createdAt`                     | string (date-time)         | When the org was first connected.                                                                                                        |
-| `updatedAt`                     | string (date-time)         | When the row last changed.                                                                                                               |
+| Field                           | Type                       | Description                                                                                                                                                                                                                                                           |
+| ------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                            | string (UUID)              | Connection ID.                                                                                                                                                                                                                                                        |
+| `orgId`                         | string                     | 18-character Salesforce org ID (`00D…`).                                                                                                                                                                                                                              |
+| `orgType`                       | string                     | `production` or `sandbox`. Chosen when connecting; the first check sets it from Salesforce (`Organization.IsSandbox`).                                                                                                                                                |
+| `orgName`                       | string \| null             | The org's name in Salesforce. `null` until the first check.                                                                                                                                                                                                           |
+| `instanceUrl`                   | string (URL)               | The org's API host.                                                                                                                                                                                                                                                   |
+| `loginUrl`                      | string (URL)               | The OAuth host it was connected through: `https://login.salesforce.com`, `https://test.salesforce.com` or a My Domain.                                                                                                                                                |
+| `username`                      | string \| null             | The connected (integration) user's Salesforce username. `null` until the first check, and after reconnecting as another user.                                                                                                                                         |
+| `salesforceUserId`              | string                     | 18-character ID of the connected user (`005…`).                                                                                                                                                                                                                       |
+| `status`                        | string                     | `checking` (the worker hasn't finished checking yet), `connected` (the worker signed in and read the org), `error` (the health check failed, see `lastError`; the web app shows Broken) or `disconnected` (an admin disconnected it while projects use it; no token). |
+| `missingPermissions`            | array                      | Required permissions the user has on neither their profile nor any permission set. Empty when all are there.                                                                                                                                                          |
+| `missingPermissions.permission` | string                     | The `PermissionSet` field: `PermissionsModifyMetadata` or `PermissionsViewSetup`.                                                                                                                                                                                     |
+| `missingPermissions.label`      | string                     | The permission's name in Salesforce Setup.                                                                                                                                                                                                                            |
+| `warning`                       | object \| null             | Set when the org is `connected` but something needs acting on: `permissions_missing`, or else `api_requests_low` (under 10% of the daily API requests left). `cause` and `fix` are safe to show.                                                                      |
+| `lastError`                     | object \| null             | Set when `status` is `error` (codes in [Checking an org](/modules/salesforce-orgs#checking-an-org)) or `disconnected` (code `org_disconnected`): `{ code, cause, fix }`.                                                                                              |
+| `lastCheckedAt`                 | string (date-time) \| null | When the worker last finished a check. `null` before the first.                                                                                                                                                                                                       |
+| `maxApiVersion`                 | string \| null             | Newest API version the org supports, e.g. `64.0`, read by each check. `null` until a check has read it. Projects can't use a higher one.                                                                                                                              |
+| `apiRequests`                   | object \| null             | The org's daily API requests (`DailyApiRequests`, a rolling 24 hours) at the last check. `null` until a check has read them.                                                                                                                                          |
+| `apiRequests.max`               | number                     | The org's 24-hour allowance.                                                                                                                                                                                                                                          |
+| `apiRequests.remaining`         | number                     | How many are left.                                                                                                                                                                                                                                                    |
+| `disconnectedAt`                | string (date-time) \| null | When it was disconnected; set only when `status` is `disconnected`.                                                                                                                                                                                                   |
+| `connectedById`                 | string (UUID) \| null      | The user who connected (or last reconnected) the org.                                                                                                                                                                                                                 |
+| `connectedAt`                   | string (date-time)         | When it was connected or last reconnected.                                                                                                                                                                                                                            |
+| `createdAt`                     | string (date-time)         | When the org was first connected.                                                                                                                                                                                                                                     |
+| `updatedAt`                     | string (date-time)         | When the row last changed.                                                                                                                                                                                                                                            |
 
 ## List connected orgs
 
@@ -221,7 +227,7 @@ Every failure after the approval was found is recorded as `org_connection.connec
 
 `POST /v1/org-connections/{id}/check` · `connections.manage`
 
-Queues a check by the worker: sign in, read the org and the user, and record missing permissions. Use it after fixing the user's permissions or a problem in `lastError`. Asking twice while a check is queued adds one check. Re-read the org until `lastCheckedAt` changes.
+Queues a health check by the worker: sign in, read the org and the user, record missing permissions and the API requests left. The worker also checks every org every 6 hours. Use it after fixing the user's permissions or a problem in `lastError`. Asking twice while a check is queued adds one check. Re-read the org until `lastCheckedAt` changes.
 
 ```bash
 curl -X POST https://staging.felizen.com/api/v1/org-connections/01a2700b-7738-737c-964c-67d4fa5a5736/check \
@@ -246,6 +252,9 @@ curl -X POST https://staging.felizen.com/api/v1/org-connections/01a2700b-7738-73
     "warning": null,
     "lastError": null,
     "lastCheckedAt": null,
+    "maxApiVersion": null,
+    "apiRequests": null,
+    "disconnectedAt": null,
     "connectedById": "1094a9ee-9329-4cdd-bc4f-d88df6a1f262",
     "connectedAt": "2026-12-13T15:35:29.336Z",
     "createdAt": "2026-12-13T15:35:29.336Z",
@@ -260,4 +269,68 @@ curl -X POST https://staging.felizen.com/api/v1/org-connections/01a2700b-7738-73
 | `connection` | object | The [org connection object](#org-connection-object) as it is now. |
 | `check`      | string | Always `queued`.                                                  |
 
-**Errors:** `403 forbidden` without `connections.manage`; `404 not_found`; `503 org_check_unavailable` when the job queue can't be reached (try again in a few minutes).
+**Errors:** `403 forbidden` without `connections.manage`; `404 not_found`; `409 org_disconnected` for a disconnected org (reconnect it instead); `503 org_check_unavailable` when the job queue can't be reached (try again in a few minutes).
+
+## Disconnect an org
+
+`DELETE /v1/org-connections/{id}` · `connections.manage`
+
+The app stops using the org at once: in one transaction its refresh token is moved to the revocation outbox and the `org_connection.disconnected` audit event is written. An org no project uses is removed. An org that projects use stays, with status `disconnected`, so those projects keep their settings; connecting the same org again restores it. Then the worker revokes the token at Salesforce (`/services/oauth2/revoke`), deletes it and writes `org_connection.access_revoked`. See [Disconnecting an org](/modules/salesforce-orgs#disconnecting-an-org).
+
+Disconnecting an org that is already disconnected changes nothing and answers `revocation: "none"`.
+
+```bash
+curl -X DELETE https://staging.felizen.com/api/v1/org-connections/01a2700b-7738-737c-964c-67d4fa5a5736 \
+  -b "sfdh_session=…"
+```
+
+**202**, an org used by one project:
+
+```json
+{
+  "connection": {
+    "id": "01a2700b-7738-737c-964c-67d4fa5a5736",
+    "orgId": "00D5g000004XyZbEAK",
+    "orgType": "production",
+    "orgName": "Acme Corporation",
+    "instanceUrl": "https://acme.my.salesforce.com",
+    "loginUrl": "https://login.salesforce.com",
+    "username": "deploy@acme.com",
+    "salesforceUserId": "0055g00000AbCdFAAV",
+    "status": "disconnected",
+    "missingPermissions": [],
+    "warning": null,
+    "lastError": {
+      "code": "org_disconnected",
+      "cause": "An admin disconnected this org, so the app has no access to it. Projects that use it can’t check or deploy.",
+      "fix": "Click Reconnect to connect it again, or change those projects to another org."
+    },
+    "lastCheckedAt": "2026-12-19T06:40:02.118Z",
+    "maxApiVersion": "64.0",
+    "apiRequests": { "max": 100000, "remaining": 98734 },
+    "disconnectedAt": "2026-12-19T08:12:45.903Z",
+    "connectedById": "1094a9ee-9329-4cdd-bc4f-d88df6a1f262",
+    "connectedAt": "2026-12-13T15:35:29.336Z",
+    "createdAt": "2026-12-13T15:35:29.336Z",
+    "updatedAt": "2026-12-19T08:12:45.903Z"
+  },
+  "removed": false,
+  "projects": [{ "id": "01a2a1c4-5b0e-7f1d-a2c3-6d1e0f9b8a77", "name": "Sales Cloud" }],
+  "revocation": "queued"
+}
+```
+
+**202**, an org no project uses:
+
+```json
+{ "connection": null, "removed": true, "projects": [], "revocation": "queued" }
+```
+
+| Field        | Type           | Description                                                                                                                                                                   |
+| ------------ | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `connection` | object \| null | The [org connection object](#org-connection-object), now `disconnected`, when projects still use it. `null` when it was removed.                                              |
+| `removed`    | boolean        | `true` when no project used the org and its row was deleted.                                                                                                                  |
+| `projects`   | array          | `{ id, name }` of the projects that use the org; they can't check or deploy until it is reconnected.                                                                          |
+| `revocation` | string         | `queued`: the worker is revoking the token at Salesforce. `retrying`: the job queue was unreachable; the 6-hourly sweep revokes it. `none`: the org was already disconnected. |
+
+**Errors:** `400 validation_failed` for an ID that isn't a UUID; `403 forbidden` without `connections.manage`; `404 not_found` if it doesn't exist or belongs to another workspace; `409 conflict` if another disconnect of the same org is running.

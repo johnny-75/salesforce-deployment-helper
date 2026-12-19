@@ -105,6 +105,23 @@ The [token vault](/modules/token-vault) encrypts Salesforce and Git tokens with 
 
 If an approval fails with `connected_app_invalid`, the key or secret doesn't match the app. If customers' orgs block uninstalled connected apps, their Salesforce admin installs or pre-authorizes the app first.
 
+### After deploying connection health
+
+The release that adds org health checks and **Disconnect** needs no new settings. Its migration adds the `disconnected` org status, the API request columns and the `org_token_revocations` table. Then check:
+
+1. `dc logs worker | grep "health sweep"` prints `org connections: listening for checks and revocations, health sweep every 6 hours`.
+2. On the test org: **Disconnect** and confirm. Within a few seconds, `dc logs worker | grep "access revoked"` shows the revocation, and in Salesforce the app is gone from the user's **Connected Apps OAuth Usage**. The audit log shows `Disconnected a Salesforce org` then `Revoked the app’s access at Salesforce`.
+3. Connect it again; it shows **API requests** after its check.
+
+**Revocations that keep failing.** An `org_connection.revoke_failed` event with `final: false` means Salesforce couldn't be reached; the worker retries every 6 hours. To see what is still waiting:
+
+```bash
+dc exec -T postgres psql -U sfdh -d sfdh -c \
+  "SELECT tenant_id, org_label, attempts, last_error->>'code' AS code, created_at FROM org_token_revocations ORDER BY created_at"
+```
+
+If one keeps failing with `revoke_refused`, ask the customer's Salesforce admin to revoke the app's access in **Setup → Connected Apps OAuth Usage**; the next try then finds the token unknown and finishes.
+
 ## One-time step: GitHub App
 
 [Connecting GitHub repositories](/modules/github-repositories) uses one GitHub App for every customer. Without it the release still deploys, but **Install GitHub App** answers `github_not_configured`. Do these steps once, signed in to GitHub as an owner of the organization that will own the app.

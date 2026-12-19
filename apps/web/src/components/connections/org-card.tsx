@@ -3,9 +3,9 @@ import { Fact, Facts } from "@/components/layout/page";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/lib/format";
-import { orgLabel, orgStatus, type OrgConnection } from "@/lib/connections-api";
+import { apiRequestsLabel, orgLabel, orgStatus, type OrgConnection } from "@/lib/connections-api";
 
-/** What an org is and how its last check went; the same facts wherever an org is shown. */
+/** What an org is and how its last health check went; the same facts wherever an org is shown. */
 export function OrgSummary({ org, compact }: { org: OrgConnection; compact?: boolean }) {
   const status = orgStatus(org);
   return (
@@ -28,15 +28,24 @@ export function OrgSummary({ org, compact }: { org: OrgConnection; compact?: boo
           <>
             <Fact label="Address">{org.instanceUrl.replace(/^https:\/\//, "")}</Fact>
             <Fact label="Newest API version">{org.maxApiVersion ?? "Not read yet"}</Fact>
+            <Fact label="API requests">{apiRequestsLabel(org) ?? "Not read yet"}</Fact>
             <Fact label="Last checked">{formatDateTime(org.lastCheckedAt) ?? "Not yet"}</Fact>
-            <Fact label="Connected">{formatDateTime(org.connectedAt)}</Fact>
+            {org.disconnectedAt ? (
+              <Fact label="Disconnected">{formatDateTime(org.disconnectedAt)}</Fact>
+            ) : (
+              <Fact label="Connected">{formatDateTime(org.connectedAt)}</Fact>
+            )}
           </>
         )}
       </Facts>
       {org.warning && (
         <ExplainedNotice
           tone="warning"
-          title="Permissions missing"
+          title={
+            org.warning.code === "api_requests_low"
+              ? "Few API requests left"
+              : "Permissions missing"
+          }
           cause={org.warning.cause}
           fix={org.warning.fix}
         >
@@ -50,7 +59,12 @@ export function OrgSummary({ org, compact }: { org: OrgConnection; compact?: boo
         </ExplainedNotice>
       )}
       {org.lastError && (
-        <ExplainedNotice tone="danger" cause={org.lastError.cause} fix={org.lastError.fix} />
+        <ExplainedNotice
+          tone={org.status === "disconnected" ? "warning" : "danger"}
+          title={org.status === "disconnected" ? "Disconnected" : "Broken"}
+          cause={org.lastError.cause}
+          fix={org.lastError.fix}
+        />
       )}
     </div>
   );

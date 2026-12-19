@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Inject,
@@ -22,11 +23,15 @@ import { parse } from '../errors/validation.js';
 import { redirectBrowser } from '../http/redirect.js';
 import { stringFields } from '../http/request-input.js';
 import { orgConnectionIdSchema, startOrgConnectionSchema } from './org-connections.schemas.js';
-import { type OrgConnectionDto, OrgConnectionsService } from './org-connections.service.js';
+import {
+  type OrgConnectionDto,
+  type OrgDisconnectResult,
+  OrgConnectionsService,
+} from './org-connections.service.js';
 
 /**
  * Salesforce orgs connected to the workspace. Everyone signed in can see them (projects point at
- * them); connecting and re-checking need `connections.manage`.
+ * them); connecting, re-checking and disconnecting need `connections.manage`.
  */
 @Controller('org-connections')
 export class OrgConnectionsController {
@@ -94,5 +99,19 @@ export class OrgConnectionsController {
     @Param('id') id: string,
   ): Promise<{ connection: OrgConnectionDto; check: 'queued' }> {
     return this.orgs.recheck(principal, parse(orgConnectionIdSchema, id));
+  }
+
+  /**
+   * Disconnect: the app stops using the org at once. 202: the worker revokes the token at
+   * Salesforce, then deletes it; an org that projects still use stays, as `disconnected`.
+   */
+  @Delete(':id')
+  @HttpCode(202)
+  @RequirePermission('connections.manage')
+  disconnect(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id') id: string,
+  ): Promise<OrgDisconnectResult> {
+    return this.orgs.disconnect(principal, parse(orgConnectionIdSchema, id));
   }
 }

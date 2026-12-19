@@ -1,6 +1,15 @@
+import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { Cloud, CloudCog, FlaskConical, RefreshCw, TriangleAlert } from "lucide-react";
+import {
+  Cloud,
+  CloudCog,
+  FlaskConical,
+  PlugZap,
+  RefreshCw,
+  TriangleAlert,
+  Unplug,
+} from "lucide-react";
 import { ConnectOrgForm } from "@/components/connections/connect-org-form";
 import { OrgSummary } from "@/components/connections/org-card";
 import { ApiErrorPanel } from "@/components/feedback/api-error-panel";
@@ -9,15 +18,22 @@ import { QueryState } from "@/components/feedback/query-state";
 import { SuccessNotice } from "@/components/feedback/success-notice";
 import { EmptyState, Page, Panel, StatCard, StatGrid } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { usePermission } from "@/hooks/use-permission";
+import { useRedirectMutation } from "@/hooks/use-redirect-mutation";
 import { useTrackedRefresh } from "@/hooks/use-tracked-refresh";
 import {
   callbackError,
   callbackSearchSchema,
   canManageConnections,
   checkOrgAgain,
+  disconnectedMessage,
+  disconnectOrg,
+  needsReconnect,
   orgConnectionsQuery,
   orgLabel,
+  reconnectInput,
+  startOrgConnect,
   type OrgConnection,
 } from "@/lib/connections-api";
 import { pageHead } from "@/lib/page-head";
@@ -42,10 +58,12 @@ function OrgsPage() {
     pollWhile: (data) => data.connections.some((org) => org.status === "checking"),
   });
   const list = orgs.data?.connections ?? [];
+  // Kept here, not in the row: a removed org's row is gone once the list reloads.
+  const [disconnected, setDisconnected] = useState<string | null>(null);
 
   const failure = callbackError(search, "Salesforce");
   const added = list.find((org) => org.id === search.orgConnectionId);
-  const attention = list.filter((org) => org.status === "error" || org.warning).length;
+  const attention = list.filter((org) => needsReconnect(org) || org.warning).length;
   return (
     <Page
       title="Salesforce orgs"
@@ -67,7 +85,7 @@ function OrgsPage() {
           value={attention}
           icon={TriangleAlert}
           tone={attention ? "warning" : "success"}
-          hint={attention ? "Missing permissions or a failed check" : "All checks passed"}
+          hint={attention ? "Broken, disconnected or with a warning" : "All checks passed"}
         />
         <StatCard
           label="Being checked"
@@ -83,6 +101,7 @@ function OrgsPage() {
           fix={failure.nextStep}
         />
       )}
+      {disconnected && <SuccessNotice>{disconnected}</SuccessNotice>}
       {added && (
         <SuccessNotice>
           {orgLabel(added)} is connected.{" "}
@@ -113,6 +132,7 @@ function OrgsPage() {
                     manage={manage}
                     waiting={isWaiting(org.id)}
                     onQueued={() => track(org)}
+                    onDisconnected={setDisconnected}
                   />
                 ))}
               </ul>
@@ -142,13 +162,17 @@ function OrgRow({
   manage,
   waiting,
   onQueued,
+  onDisconnected,
 }: {
   org: OrgConnection;
   manage: boolean;
   waiting: boolean;
   onQueued: () => void;
+  onDisconnected: (message: string) => void;
 }) {
   const client = useQueryClient();
+  const [confirm, setConfirm] = useState(false);
+  const label = orgLabel(org);
   const check = useMutation({
     mutationFn: () => checkOrgAgain(org.id),
     onSuccess: () => {
@@ -156,10 +180,24 @@ function OrgRow({
       void client.invalidateQueries({ queryKey: ["org-connections"] });
     },
   });
+  const reconnect = useRedirectMutation(() =>
+    startOrgConnect(reconnectInput(org)).then((r) => r.authorizeUrl),
+  );
+  const disconnect = useMutation({
+    mutationFn: () => disconnectOrg(org.id),
+    onSuccess: (result) => {
+      setConfirm(false);
+      onDisconnected(disconnectedMessage(label, result));
+      // Projects show their orgs' status too.
+      void client.invalidateQueries({ queryKey: ["org-connections"] });
+      void client.invalidateQueries({ queryKey: ["projects"] });
+    },
+  });
   const busy = check.isPending || waiting || org.status === "checking";
+  const isDisconnected = org.status === "disconnected";
   return (
-    <li className="flex flex-wrap items-start justify-between gap-4 py-4 first:pt-0 last:pb-0">
-      <div className="min-w-0 flex-1 basis-80 space-y-3">
+    <li className="space-y-3 py-4 first:pt-0 last:pb-0">
+      <div className="min-w-0 space-y-3">
         <OrgSummary org={org} />
         {check.isError && (
           <ApiErrorPanel
@@ -168,19 +206,94 @@ function OrgRow({
             retrying={check.isPending}
           />
         )}
+        {reconnect.isError && (
+          <ApiErrorPanel
+            error={reconnect.error}
+            onRetry={() => reconnect.mutate()}
+            retrying={reconnect.isPending}
+          />
+        )}
       </div>
       {manage && (
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={busy}
-          onClick={() => check.mutate()}
-          aria-label={`Check ${orgLabel(org)} again`}
-        >
-          <RefreshCw className={busy ? "animate-spin" : undefined} />
-          {busy ? "Checking…" : "Check again"}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {needsReconnect(org) && (
+            <Button
+              size="sm"
+              disabled={reconnect.leaving}
+              onClick={() => reconnect.mutate()}
+              aria-label={`Reconnect ${label}`}
+            >
+              <PlugZap />
+              {reconnect.leaving ? "Opening Salesforce…" : "Reconnect"}
+            </Button>
+          )}
+          {!isDisconnected && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => check.mutate()}
+              aria-label={`Check ${label} again`}
+            >
+              <RefreshCw className={busy ? "animate-spin" : undefined} />
+              {busy ? "Checking…" : "Check again"}
+            </Button>
+          )}
+          {!isDisconnected && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                disconnect.reset();
+                setConfirm(true);
+              }}
+              aria-label={`Disconnect ${label}`}
+            >
+              <Unplug />
+              Disconnect
+            </Button>
+          )}
+        </div>
       )}
+      <Dialog
+        open={confirm}
+        onOpenChange={(open) => {
+          if (!disconnect.isPending) setConfirm(open);
+        }}
+      >
+        <DialogContent className="max-h-[90dvh] overflow-y-auto">
+          <DialogTitle>Disconnect {label}?</DialogTitle>
+          <DialogDescription>
+            The app stops using this org at once and revokes its access at Salesforce, then deletes
+            its stored token. Projects that use the org can&apos;t check or deploy until you
+            reconnect it. Nothing in the org itself changes.
+          </DialogDescription>
+          {disconnect.isError && (
+            <ApiErrorPanel
+              error={disconnect.error}
+              onRetry={() => disconnect.mutate()}
+              retrying={disconnect.isPending}
+            />
+          )}
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              variant="outline"
+              disabled={disconnect.isPending}
+              onClick={() => setConfirm(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={disconnect.isPending}
+              onClick={() => disconnect.mutate()}
+            >
+              <Unplug />
+              {disconnect.isPending ? "Disconnecting…" : "Disconnect"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </li>
   );
 }

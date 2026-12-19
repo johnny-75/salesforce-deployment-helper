@@ -2,7 +2,14 @@ import { Inject, Module, type OnApplicationShutdown } from '@nestjs/common';
 import { keyProviderFromEnv, TokenVault } from '@sfdh/token-vault';
 import { AUTH_CONFIG, type AuthConfig } from '../auth/auth.config.js';
 import { loadSalesforceOAuthConfig, SALESFORCE_OAUTH_CONFIG } from '../auth/salesforce-oauth.js';
-import { createOrgCheckQueue, ORG_CHECK_QUEUE, type OrgCheckQueue } from './check-queue.js';
+import {
+  createOrgCheckQueue,
+  createOrgRevokeQueue,
+  ORG_CHECK_QUEUE,
+  ORG_REVOKE_QUEUE,
+  type OrgCheckQueue,
+  type OrgRevokeQueue,
+} from './check-queue.js';
 import { OrgConnectionsController } from './org-connections.controller.js';
 import { OrgConnectionsService } from './org-connections.service.js';
 
@@ -11,6 +18,7 @@ import { OrgConnectionsService } from './org-connections.service.js';
   providers: [
     OrgConnectionsService,
     { provide: ORG_CHECK_QUEUE, useFactory: () => createOrgCheckQueue() },
+    { provide: ORG_REVOKE_QUEUE, useFactory: () => createOrgRevokeQueue() },
     // Write side only: the API stores the refresh token it receives but cannot read stored ones.
     { provide: TokenVault, useFactory: () => new TokenVault(keyProviderFromEnv()) },
     {
@@ -21,9 +29,12 @@ import { OrgConnectionsService } from './org-connections.service.js';
   ],
 })
 export class OrgConnectionsModule implements OnApplicationShutdown {
-  constructor(@Inject(ORG_CHECK_QUEUE) private readonly checks: OrgCheckQueue) {}
+  constructor(
+    @Inject(ORG_CHECK_QUEUE) private readonly checks: OrgCheckQueue,
+    @Inject(ORG_REVOKE_QUEUE) private readonly revocations: OrgRevokeQueue,
+  ) {}
 
   async onApplicationShutdown(): Promise<void> {
-    await this.checks.close();
+    await Promise.all([this.checks.close(), this.revocations.close()]);
   }
 }

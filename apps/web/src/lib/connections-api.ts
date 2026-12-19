@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
-import { apiGet, apiPost, ApiError } from "./api-client";
+import { apiDelete, apiGet, apiPost, ApiError } from "./api-client";
 import type { StatusTone } from "@/components/ui/status-indicator";
 
 /** Connecting orgs and installing the GitHub App is for admins; everyone signed in may look. */
@@ -10,10 +10,12 @@ export const canManageConnections = (permissions: readonly string[]) =>
 const explanationSchema = z.object({ code: z.string(), cause: z.string(), fix: z.string() });
 export type Explanation = z.infer<typeof explanationSchema>;
 
-/* ---------- Salesforce orgs (SFDH-202) ---------- */
+/* ---------- Salesforce orgs ---------- */
 
 export const ORG_TYPES = ["production", "sandbox"] as const;
 export type OrgType = (typeof ORG_TYPES)[number];
+
+export const ORG_STATUSES = ["checking", "connected", "error", "disconnected"] as const;
 
 export const orgConnectionSchema = z.object({
   id: z.string(),
@@ -24,12 +26,14 @@ export const orgConnectionSchema = z.object({
   loginUrl: z.string(),
   username: z.string().nullable(),
   salesforceUserId: z.string(),
-  status: z.enum(["checking", "connected", "error"]),
+  status: z.enum(ORG_STATUSES),
   missingPermissions: z.array(z.object({ permission: z.string(), label: z.string() })),
   warning: explanationSchema.nullable(),
   lastError: explanationSchema.nullable(),
   lastCheckedAt: z.string().nullable(),
   maxApiVersion: z.string().nullable().optional(),
+  apiRequests: z.object({ max: z.number(), remaining: z.number() }).nullable().optional(),
+  disconnectedAt: z.string().nullable().optional(),
   connectedById: z.string().nullable(),
   connectedAt: z.string(),
   createdAt: z.string(),
@@ -50,16 +54,54 @@ export const orgConnectionsQuery = queryOptions({
 
 export const orgLabel = (org: Pick<OrgConnection, "orgName" | "orgId">) => org.orgName ?? org.orgId;
 
-/** One status per org: the check's result, with missing permissions shown as a warning. */
+/** One status per org: the health check's result, with problems to act on shown as a warning. */
 export function orgStatus(org: Pick<OrgConnection, "status" | "warning">): {
   tone: StatusTone;
   label: string;
 } {
   if (org.status === "checking") return { tone: "neutral", label: "Checking…" };
-  if (org.status === "error") return { tone: "danger", label: "Needs attention" };
-  return org.warning
-    ? { tone: "warning", label: "Connected, permissions missing" }
-    : { tone: "success", label: "Connected" };
+  if (org.status === "error") return { tone: "danger", label: "Broken" };
+  if (org.status === "disconnected") return { tone: "neutral", label: "Disconnected" };
+  if (!org.warning) return { tone: "success", label: "Connected" };
+  return {
+    tone: "warning",
+    label:
+      org.warning.code === "api_requests_low"
+        ? "Connected, few API requests left"
+        : "Connected, permissions missing",
+  };
+}
+
+/** A broken or disconnected org is fixed by approving it again in Salesforce. */
+export const needsReconnect = (org: Pick<OrgConnection, "status">) =>
+  org.status === "error" || org.status === "disconnected";
+
+/** "64,000 of 100,000 left", or null before a check has read the limit. */
+export function apiRequestsLabel(org: Pick<OrgConnection, "apiRequests">): string | null {
+  if (!org.apiRequests) return null;
+  const fmt = (n: number) => n.toLocaleString("en-US");
+  return `${fmt(org.apiRequests.remaining)} of ${fmt(org.apiRequests.max)} left today`;
+}
+
+const STANDARD_LOGIN_HOSTS = new Set(["login.salesforce.com", "test.salesforce.com"]);
+
+/**
+ * What Reconnect sends: the same org type and login address the org was connected through, so a
+ * My Domain org signs in at its My Domain again.
+ */
+export function reconnectInput(org: Pick<OrgConnection, "orgType" | "loginUrl">) {
+  let host = "";
+  try {
+    host = new URL(org.loginUrl).host.toLowerCase();
+  } catch {
+    // Unknown address: the default login host for the org type.
+  }
+  return {
+    orgType: org.orgType,
+    ...(host && !STANDARD_LOGIN_HOSTS.has(host) && myDomainHost.test(host)
+      ? { myDomain: host }
+      : {}),
+  };
 }
 
 const myDomainHost = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.sandbox)?\.my\.salesforce\.com$/;
@@ -114,7 +156,30 @@ export const checkOrgAgain = (id: string) =>
     z.object({ connection: orgConnectionSchema, check: z.literal("queued") }),
   );
 
-/* ---------- GitHub App and repositories (SFDH-203) ---------- */
+export const disconnectResultSchema = z.object({
+  connection: orgConnectionSchema.nullable(),
+  removed: z.boolean(),
+  projects: z.array(z.object({ id: z.string(), name: z.string() })),
+  revocation: z.enum(["queued", "retrying", "none"]),
+});
+export type DisconnectResult = z.infer<typeof disconnectResultSchema>;
+
+/** The app stops using the org at once; the worker revokes the token at Salesforce. */
+export const disconnectOrg = (id: string) =>
+  apiDelete(`/api/v1/org-connections/${encodeURIComponent(id)}`, disconnectResultSchema);
+
+/** The line shown after a disconnect. */
+export function disconnectedMessage(label: string, result: DisconnectResult): string {
+  const revoking =
+    result.revocation === "retrying"
+      ? "The app will revoke its access at Salesforce within 6 hours."
+      : "The app is revoking its access at Salesforce now.";
+  if (result.removed) return `${label} is disconnected and removed. ${revoking}`;
+  const names = result.projects.map((p) => p.name).join(", ");
+  return `${label} is disconnected. ${revoking} ${names ? `${names} can't check or deploy until you reconnect it.` : ""}`.trim();
+}
+
+/* ---------- GitHub App and repositories ---------- */
 
 export const installationSchema = z.object({
   id: z.string(),

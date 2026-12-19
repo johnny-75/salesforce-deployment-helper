@@ -10,7 +10,9 @@ export {
   type SalesforceAppCredentials,
 } from './session.js';
 export {
+  type ApiRequestLimit,
   checkOrgAccess,
+  dailyApiRequests,
   latestApiVersion,
   missingPermissions,
   newestVersion,
@@ -18,4 +20,10 @@ export {
   type RestClient,
   type SoqlClient,
 } from './org-check.js';
+export {
+  type FetchLike,
+  REVOKE_TIMEOUT_MS,
+  type RevokeOutcome,
+  revokeRefreshToken,
+} from './revoke.js';
 export { describeSalesforceError, SalesforceError, type SalesforceProblem } from './errors.js';

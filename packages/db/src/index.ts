@@ -55,6 +55,7 @@ export type {
   OperatorSession,
   OrgConnection,
   OrgConnectionStatus,
+  OrgTokenRevocation,
   OrgOAuthFlow,
   OrgType,
   Project,
@@ -337,6 +338,20 @@ export class Database {
     const rows = await this.#client.$queryRaw<{ tenant_id: string; created_at: Date }[]>`
       SELECT tenant_id, created_at FROM jobs_list_tenants()`;
     return rows.map((row) => ({ tenantId: row.tenant_id, createdAt: row.created_at }));
+  }
+
+  /** Cross-tenant list used only by the 6-hourly org health sweep: orgs with a token, least recently checked first. */
+  async listOrgConnectionsForJobs(): Promise<{ id: string; tenantId: string }[]> {
+    const rows = await this.#client.$queryRaw<{ id: string; tenant_id: string }[]>`
+      SELECT id, tenant_id FROM jobs_list_org_connections()`;
+    return rows.map((row) => ({ id: row.id, tenantId: row.tenant_id }));
+  }
+
+  /** Cross-tenant list used only by the 6-hourly sweep: refresh tokens still to revoke, oldest first. */
+  async listOrgTokenRevocationsForJobs(): Promise<{ id: string; tenantId: string }[]> {
+    const rows = await this.#client.$queryRaw<{ id: string; tenant_id: string }[]>`
+      SELECT id, tenant_id FROM jobs_list_org_token_revocations()`;
+    return rows.map((row) => ({ id: row.id, tenantId: row.tenant_id }));
   }
 
   async ping(): Promise<void> {
