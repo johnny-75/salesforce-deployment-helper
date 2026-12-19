@@ -34,15 +34,15 @@ describe("SFDH-204 projects", () => {
     expect(canManageProjects(["projects.manage"])).toBe(true);
     expect(canManageProjects(["releases.create", "reports.view"])).toBe(false);
   });
-  it("refuses a sandbox as the production org and a production org as a validation sandbox", () => {
+  it("refuses a sandbox as the production org and a production org as one of its sandboxes", () => {
     expect(orgUnsuitable({ orgType: "production" }, "production")).toBeNull();
     expect(orgUnsuitable({ orgType: "sandbox" }, "sandbox")).toBeNull();
     expect(orgUnsuitable({ orgType: "sandbox" }, "production")).toContain(
       "must be a production org",
     );
-    expect(orgUnsuitable({ orgType: "production" }, "sandbox")).toContain("sandboxes only");
+    expect(orgUnsuitable({ orgType: "production" }, "sandbox")).toContain("Only sandboxes");
   });
-  it("keeps validation sandboxes in the order picked, first is the default, ten at most", () => {
+  it("keeps sandboxes in the order picked, first is the default, ten at most", () => {
     expect(toggleValidationOrg(["s1"], "s2")).toEqual(["s1", "s2"]);
     expect(toggleValidationOrg(["s1", "s2"], "s1")).toEqual(["s2"]);
     expect(makeDefaultValidationOrg(["s1", "s2", "s3"], "s3")).toEqual(["s3", "s1", "s2"]);
@@ -94,13 +94,15 @@ describe("SFDH-204 projects", () => {
     expect(stepOfProblem("apiVersion")).toBe("settings");
     const problem = (field: string, code: string) => ({ field, code, cause: "c", fix: "f" });
     const problems = [
+      problem("name", "name_required"),
       problem("repoConnectionId", "repository_required"),
-      problem("validationOrgConnectionIds", "validation_org_required"),
+      problem("prodOrgConnectionId", "production_org_required"),
       problem("prodOrgConnectionId", "org_checking"),
     ];
-    expect(problemsToShow({ step: "production_org", problems }).map((shown) => shown.code)).toEqual(
-      ["repository_required", "org_checking"],
-    );
+    expect(problemsToShow({ step: "repository", problems }).map((shown) => shown.code)).toEqual([
+      "name_required",
+      "org_checking",
+    ]);
   });
   it("re-reads the wizard only while GitHub's repositories are still being listed", () => {
     expect(draftIsWaiting({ awaitingInstallation: null })).toBe(false);
@@ -129,7 +131,7 @@ describe("SFDH-204 projects", () => {
       reason: "Acme UAT is a sandbox.",
       nextStep: "Pick a production org.",
     });
-    refuse("validation_org_required", "No validation sandbox is chosen.", "Pick at least one.");
-    await expect(finishDraft("d1")).rejects.toMatchObject({ code: "validation_org_required" });
+    refuse("org_checking", "Acme UAT is still being checked.", "Wait a few seconds.");
+    await expect(finishDraft("d1")).rejects.toMatchObject({ code: "org_checking" });
   });
 });

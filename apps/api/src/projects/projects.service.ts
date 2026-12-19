@@ -639,7 +639,7 @@ export class ProjectsService {
     const want = (field: Field) =>
       !only ||
       only.has(field) ||
-      // The production org decides the API version limit and can't also be a validation sandbox.
+      // The production org decides the API version limit and can't also be one of the sandboxes.
       (prodChanged && (field === 'apiVersion' || field === 'validationOrgConnectionIds'));
     const required = (field: Field, code: string, cause: string, fix: string) => {
       if (complete) problems.push({ field, code, cause, fix });
@@ -725,15 +725,8 @@ export class ProjectsService {
       }
     }
 
+    // Sandboxes are optional: releases are validated against production itself.
     if (want('validationOrgConnectionIds')) {
-      if (s.validationOrgConnectionIds.length === 0) {
-        required(
-          'validationOrgConnectionIds',
-          'validation_org_required',
-          'No validation sandbox is chosen.',
-          'Pick at least one sandbox to validate releases in.',
-        );
-      }
       for (const id of s.validationOrgConnectionIds) {
         const org = orgs.get(id);
         if (!org) {
@@ -742,8 +735,8 @@ export class ProjectsService {
           problems.push({
             field: 'validationOrgConnectionIds',
             code: 'org_used_twice',
-            cause: `${orgLabel(org)} is the project's production org, so it can't also be a validation sandbox.`,
-            fix: 'Remove it from the validation sandboxes.',
+            cause: `${orgLabel(org)} is the project's production org, so it can't also be one of its sandboxes.`,
+            fix: 'Remove it from the sandboxes.',
           });
         } else {
           problems.push(...orgProblems(org, 'sandbox', 'validationOrgConnectionIds', complete));
@@ -1014,7 +1007,7 @@ function orgNotFound(field: Field): ProjectProblem {
   };
 }
 
-/** Whether an org can serve as the production org or as a validation sandbox. */
+/** Whether an org can serve as the production org or as one of the project's sandboxes. */
 function orgProblems(
   org: OrgConnection,
   expected: OrgType,
@@ -1047,8 +1040,8 @@ function orgProblems(
         : {
             field,
             code: 'org_not_sandbox',
-            cause: `${label} is a production org. Validation sandboxes must be sandboxes.`,
-            fix: 'Remove it from the validation sandboxes and pick a sandbox, or connect one with org type Sandbox.',
+            cause: `${label} is a production org. A project's sandboxes must be sandboxes.`,
+            fix: 'Remove it from the sandboxes and pick a sandbox, or connect one with org type Sandbox.',
           },
     ];
   }

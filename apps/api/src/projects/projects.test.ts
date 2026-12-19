@@ -395,7 +395,7 @@ describe.skipIf(!appUrl || !ownerUrl)('Projects and the New project wizard', () 
     );
   });
 
-  it('refuses a sandbox as the production org, and a production org as a validation sandbox (acceptance)', async () => {
+  it('refuses a sandbox as the production org, and a production org as one of its sandboxes (acceptance)', async () => {
     const sandbox = await org({ type: 'sandbox', name: 'Acme Dev' });
     const prod = await org({ name: 'Acme Prod 2' });
     const d = await draft();
@@ -639,6 +639,24 @@ describe.skipIf(!appUrl || !ownerUrl)('Projects and the New project wizard', () 
     // Saving the same values again changes nothing and writes nothing.
     await call(users.admin, 'PATCH', `/v1/projects/${p.id}`, { mode: 'ci_gate' });
     expect(await audit(String(p.id))).toHaveLength(2);
+  });
+
+  it('creates a project without sandboxes, and lets every sandbox be removed later', async () => {
+    const prod = await org();
+    const uat = await org({ type: 'sandbox' });
+    // Releases are validated against production, so sandboxes are optional.
+    const p = await project({ prodOrgConnectionId: prod, validationOrgConnectionIds: [] });
+    expect(p).toMatchObject({ prodOrg: { id: prod }, validationOrgs: [] });
+
+    const added = await call(users.admin, 'PATCH', `/v1/projects/${p.id}`, {
+      validationOrgConnectionIds: [uat],
+    });
+    expect(added.body).toMatchObject({ validationOrgs: [{ id: uat }] });
+    const removed = await call(users.admin, 'PATCH', `/v1/projects/${p.id}`, {
+      validationOrgConnectionIds: [],
+    });
+    expect(removed.status).toBe(200);
+    expect(removed.body).toMatchObject({ validationOrgs: [] });
   });
 
   it('picks the repository of a GitHub App installed from the wizard once it is synced', async () => {

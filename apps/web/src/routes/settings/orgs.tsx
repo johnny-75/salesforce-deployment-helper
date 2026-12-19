@@ -118,8 +118,8 @@ function OrgsPage() {
             empty={
               <EmptyState title="No org is connected yet.">
                 {manage
-                  ? "Connect your production org and at least one sandbox to set up a project."
-                  : "Ask a workspace admin to connect your production org and a sandbox."}
+                  ? "Connect your production org to set up a project. Sandboxes are optional."
+                  : "Ask a workspace admin to connect your production org."}
               </EmptyState>
             }
           >

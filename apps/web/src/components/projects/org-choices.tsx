@@ -22,7 +22,7 @@ export function OrgChoices({
 }: {
   orgs: OrgConnection[];
   wanted: OrgType;
-  /** One ID for the production org; several, in order, for validation sandboxes. */
+  /** One ID for the production org; several, in order, for the project's sandboxes. */
   selected: string[];
   /** An org already used in the other place of this project. */
   excluded?: string | null;

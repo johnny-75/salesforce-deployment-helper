@@ -92,7 +92,7 @@ Read projects, change their settings, and run the New project wizard. **Module:*
 | `prodOrg.orgType`            | string                | `production` or `sandbox`, as the last check found.                                                                                                                                                                                |
 | `prodOrg.status`             | string                | `checking`, `connected` or `error`.                                                                                                                                                                                                |
 | `prodOrg.maxApiVersion`      | string \| null        | Newest API version the org supports.                                                                                                                                                                                               |
-| `validationOrgs`             | array                 | The validation sandboxes, in order (the first is the default). Same fields as `prodOrg`.                                                                                                                                           |
+| `validationOrgs`             | array                 | The project's sandboxes, in order (the first is the default); may be empty. Same fields as `prodOrg`.                                                                                                                              |
 | `apiVersion`                 | string \| null        | The chosen API version, e.g. `62.0`. `null`: the newest the production org supports.                                                                                                                                               |
 | `effectiveApiVersion`        | string \| null        | What checks and deploys use: `apiVersion`, or else `prodOrg.maxApiVersion`. `null` while the org's versions are unknown.                                                                                                           |
 | `mode`                       | string                | `self_deploy` (Mode A), `ci_gate` (Mode B) or `both`.                                                                                                                                                                              |
@@ -194,7 +194,7 @@ curl -X PATCH https://staging.felizen.com/api/v1/projects/01a27050-0b60-77e9-99c
 | `repoConnectionId`           | string (UUID)  | A selectable repository.                                                                          |
 | `releaseBranchPattern`       | string         | 1–200 characters, e.g. `release/*`.                                                               |
 | `prodOrgConnectionId`        | string (UUID)  | A connected production org.                                                                       |
-| `validationOrgConnectionIds` | array of UUIDs | 1–10 connected sandboxes, no repeats. Replaces the list.                                          |
+| `validationOrgConnectionIds` | array of UUIDs | 0–10 connected sandboxes, no repeats. Replaces the list; `[]` removes them all.                   |
 | `apiVersion`                 | string \| null | `NN.0`, at most the production org's `maxApiVersion`. `null`: always the newest the org supports. |
 | `mode`                       | string         | `self_deploy`, `ci_gate` or `both`.                                                               |
 | `policy`                     | object         | Both fields: `defaultTestLevel` and `overrideRoles` (at least one role).                          |
@@ -324,7 +324,7 @@ One [draft object](#draft-object). Read it when the wizard opens, and again afte
 
 `PATCH /v1/project-drafts/{id}` · `projects.manage`
 
-Send what changed on the current step, and the step to show next. A changed value that can never work is refused at once with its [problem code](#problem-codes); values that are only incomplete (no sandbox yet, an org still being checked) are accepted and listed in `problems`. Every save keeps the draft for another 24 hours and clears `lastError`.
+Send what changed on the current step, and the step to show next. A changed value that can never work is refused at once with its [problem code](#problem-codes); values that are only incomplete (no production org yet, an org still being checked) are accepted and listed in `problems`. Every save keeps the draft for another 24 hours and clears `lastError`.
 
 ```bash
 curl -X PATCH https://staging.felizen.com/api/v1/project-drafts/01a27050-0af5-72ab-8c44-fed4418de83d \
@@ -387,9 +387,9 @@ curl -X POST https://staging.felizen.com/api/v1/project-drafts/01a27050-0af5-72a
 ```json
 {
   "error": {
-    "code": "validation_org_required",
-    "cause": "No validation sandbox is chosen.",
-    "fix": "Pick at least one sandbox to validate releases in.",
+    "code": "production_org_required",
+    "cause": "No production org is chosen.",
+    "fix": "Pick the production org this project deploys to.",
     "requestId": "0fc58377-b41a-4d32-abfd-b64ec9a723b1"
   }
 }
@@ -427,11 +427,10 @@ Returned as `problems` on a draft, and as the error `code` (HTTP 400, `name_take
 | `production_org_required` | `prodOrgConnectionId`        | No production org.                                                                                      | Finish only         |
 | `org_not_found`           | either org field             | Not an org of this workspace.                                                                           | Yes                 |
 | `org_not_production`      | `prodOrgConnectionId`        | The org is a sandbox.                                                                                   | Yes                 |
-| `org_not_sandbox`         | `validationOrgConnectionIds` | A validation org is a production org.                                                                   | Yes                 |
-| `org_used_twice`          | `validationOrgConnectionIds` | The production org is also listed as a validation sandbox.                                              | Yes                 |
+| `org_not_sandbox`         | `validationOrgConnectionIds` | One of the sandboxes is a production org.                                                               | Yes                 |
+| `org_used_twice`          | `validationOrgConnectionIds` | The production org is also listed as a sandbox.                                                         | Yes                 |
 | `org_checking`            | either org field             | The org is still being checked, so its type isn't known yet. Wait a few seconds.                        | Finish only         |
 | `org_connection_error`    | either org field             | The org's last check failed; `cause` and `fix` are the check's.                                         | Finish and settings |
-| `validation_org_required` | `validationOrgConnectionIds` | No validation sandbox.                                                                                  | Finish only         |
 | `api_version_unsupported` | `apiVersion`                 | Above the production org's `maxApiVersion`.                                                             | Yes                 |
 | `api_version_unknown`     | `apiVersion`                 | A version is chosen but the production org's versions aren't known yet (check the org again).           | Finish and settings |
 

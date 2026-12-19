@@ -541,21 +541,21 @@ function OrgStep({
   const shared = draft.sharedOrgs.filter((org) => selected.includes(org.orgConnectionId));
   return (
     <StepCard
-      title={production ? "Choose the production org" : "Choose validation sandboxes"}
+      title={production ? "Choose the production org" : "Add sandboxes (optional)"}
       description={
         production
           ? "Where this project's releases are deployed. It must be a production org."
-          : "Releases are validated here before production. Pick one to ten sandboxes; the first is the default."
+          : "Releases are validated against production itself, so you can skip this. Sandboxes are used for extra checks, such as test-restoring backups. Pick up to ten; the first is the default."
       }
       back={
         <BackButton to={production ? "repository" : "production_org"} goTo={goTo} busy={busy} />
       }
       next={
         <Button
-          disabled={selected.length === 0 || busy}
+          disabled={(production && selected.length === 0) || busy}
           onClick={() => goTo(production ? "validation_orgs" : "settings")}
         >
-          Continue
+          {!production && selected.length === 0 ? "Skip" : "Continue"}
           <ArrowRight />
         </Button>
       }
@@ -581,7 +581,7 @@ function OrgStep({
             >
               {production
                 ? "Connect the org this project deploys to."
-                : "Connect at least one sandbox to validate releases in."}
+                : "That's fine: sandboxes are optional. Connect one now or later if you want the extra checks."}
             </EmptyState>
           )}
           {list.length > 0 && (
@@ -722,7 +722,14 @@ function Summary({ draft }: { draft: ProjectDraft }) {
         <Fact label="Production org" fallback={NOT_CHOSEN}>
           {draft.values.prodOrgConnectionId ? orgName(draft.values.prodOrgConnectionId) : null}
         </Fact>
-        <Fact label="Validation sandboxes" fallback={NOT_CHOSEN}>
+        <Fact
+          label="Sandboxes"
+          fallback={
+            WIZARD_STEPS.indexOf(draft.step) > WIZARD_STEPS.indexOf("validation_orgs")
+              ? "None"
+              : NOT_CHOSEN
+          }
+        >
           {draft.values.validationOrgConnectionIds.length
             ? draft.values.validationOrgConnectionIds.map(orgName).join(", ")
             : null}

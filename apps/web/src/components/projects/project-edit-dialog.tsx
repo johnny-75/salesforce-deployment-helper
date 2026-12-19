@@ -69,11 +69,6 @@ export function ProjectEditDialog({
       };
       if (!next.name)
         throw new ApiError("The project has no name.", "Enter a name of 1 to 100 characters.");
-      if (next.validationOrgConnectionIds.length === 0)
-        throw new ApiError(
-          "No validation sandbox is chosen.",
-          "Pick at least one sandbox to validate releases in.",
-        );
       checkSettings(next, maxApiVersion);
       const changes = changedSettings(settingsOf(project), next);
       if (Object.keys(changes).length === 0) return null;
@@ -180,9 +175,10 @@ export function ProjectEditDialog({
               )}
             </Field>
             <fieldset className="md:col-span-2">
-              <legend className="text-sm font-medium">Validation sandboxes</legend>
+              <legend className="text-sm font-medium">Sandboxes (optional)</legend>
               <p className="text-xs text-muted-foreground">
-                One to ten; the first one ticked is the default.
+                Releases are validated against production. Up to ten sandboxes for extra checks; the
+                first one ticked is the default.
               </p>
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
                 {sandboxes.map((org) => {

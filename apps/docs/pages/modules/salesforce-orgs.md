@@ -135,7 +135,7 @@ The checks then run like any other: at most 4 at a time per worker, with the sam
 An admin clicks **Disconnect** on the org and confirms. [`DELETE /v1/org-connections/{id}`](/api/org-connections#disconnect-an-org) then, in one transaction:
 
 1. Moves the refresh token's vault secret from the connection to `org_token_revocations`, the revocation outbox. From this moment, no job can use the token: nothing points at it from the connection.
-2. If no project uses the org, deletes the connection. If projects use it (as production org or validation sandbox), keeps it with status `disconnected` and no token, so the projects keep their settings. They can't check or deploy (project settings report `org_disconnected`) until the org is reconnected.
+2. If no project uses the org, deletes the connection. If projects use it (as production org or sandbox), keeps it with status `disconnected` and no token, so the projects keep their settings. They can't check or deploy (project settings report `org_disconnected`) until the org is reconnected.
 3. Writes the `org_connection.disconnected` audit event, with the projects that use the org.
 
 After the commit, the API queues a `revoke` job. The worker's `OrgTokenRevoker`:
@@ -259,5 +259,5 @@ Run them with `pnpm --filter @sfdh/api test`, `pnpm --filter @sfdh/sf-client tes
 - **No notifications** when an org turns Broken: admins see it on the orgs page and in project settings. Email alerts can build on the 6-hourly sweep.
 - **Orgs that block uninstalled connected apps** need a Salesforce admin of that org to install (or pre-authorize) the app first, or the approval fails with `salesforce_refused` / `salesforce_access_refused`.
 - **One connected app per deployment.** Customers can't bring their own connected app yet.
-- **Org type** is taken from Salesforce after the first check. [Projects](/modules/projects) refuse a sandbox as their production org, and a production org as a validation sandbox.
+- **Org type** is taken from Salesforce after the first check. [Projects](/modules/projects) refuse a sandbox as their production org, and a production org as one of their sandboxes.
 - **Government Cloud and other Salesforce clouds** (`*.salesforce.mil`, `*.sfcrmproducts.cn`) aren't accepted as hosts yet.

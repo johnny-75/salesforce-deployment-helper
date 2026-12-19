@@ -13,7 +13,7 @@ export function WizardPage({ children }: { children: ReactNode }) {
   return (
     <Page
       title="New project"
-      description="Name → repository → production org → validation sandboxes → settings. Your progress is saved at every step."
+      description="Name → repository → production org → sandboxes (optional) → settings. Your progress is saved at every step."
       back={<BackLink to="/projects">Projects</BackLink>}
     >
       {me.isPending ? (

@@ -210,15 +210,15 @@ export function orgUnsuitable(org: Pick<OrgConnection, "orgType">, wanted: OrgTy
   if (org.orgType === wanted) return null;
   return wanted === "production"
     ? "This is a sandbox. A project's production org must be a production org."
-    : "This is a production org. Releases are validated in sandboxes only.";
+    : "This is a production org. Only sandboxes can be added here.";
 }
 
-/** Tick or untick a validation sandbox; the order picked is kept and the first is the default. */
+/** Tick or untick one of the project's sandboxes; the order picked is kept and the first is the default. */
 export function toggleValidationOrg(ids: readonly string[], id: string): string[] {
   if (ids.includes(id)) return ids.filter((existing) => existing !== id);
   if (ids.length >= MAX_VALIDATION_ORGS)
     throw new ApiError(
-      `A project can have at most ${MAX_VALIDATION_ORGS} validation sandboxes.`,
+      `A project can have at most ${MAX_VALIDATION_ORGS} sandboxes.`,
       "Untick one before adding another.",
     );
   return [...ids, id];
@@ -240,7 +240,7 @@ export const STEP_LABELS: Record<WizardStep, string> = {
   name: "Name",
   repository: "Repository",
   production_org: "Production org",
-  validation_orgs: "Validation sandboxes",
+  validation_orgs: "Sandboxes",
   settings: "Settings",
 };
 const FIELD_STEP: Record<string, WizardStep> = {
