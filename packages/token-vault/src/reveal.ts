@@ -1,5 +1,11 @@
 import type { Database } from '@sfdh/db';
-import { openEnvelope, parseEnvelope, secretAad } from './envelope.js';
+import {
+  objectAad,
+  openEnvelope,
+  parseEnvelope,
+  parseObjectEnvelope,
+  secretAad,
+} from './envelope.js';
 import { VaultError } from './errors.js';
 import type { KeyProvider } from './providers/types.js';
 import { registerSecret } from './redact.js';
@@ -57,6 +63,27 @@ export class SecretReader {
       return await fn(plaintext);
     } finally {
       unregister();
+    }
+  }
+
+  /**
+   * Decrypts a file sealed with `TokenVault.sealObject` under `objectKey`. The caller owns the
+   * returned bytes; nothing is cached.
+   */
+  async openObject(tenantId: string, objectKey: string, envelope: Buffer): Promise<Buffer> {
+    const keyRef = await this.#db.withTenant(tenantId, (tx) =>
+      liveKeyRef(tx, tenantId, this.#provider),
+    );
+    if (!keyRef) throw new VaultError('object_unreadable');
+    let dataKey: Buffer | undefined;
+    try {
+      const parsed = parseObjectEnvelope(envelope);
+      dataKey = await this.#provider.unwrapDataKey(keyRef, tenantId, parsed.wrappedDataKey);
+      return openEnvelope(dataKey, parsed, objectAad(tenantId, objectKey));
+    } catch {
+      throw new VaultError('object_unreadable');
+    } finally {
+      dataKey?.fill(0);
     }
   }
 }

@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../app.factory.js';
 import { DEV_USER_HEADER } from '../auth/authenticator.js';
 import { MANIFEST_QUEUE, type MemoryManifestQueue } from './manifest-queue.js';
+import { type MemoryProdRetrievalQueue, PROD_RETRIEVAL_JOB_QUEUE } from './prod-retrieval-queue.js';
 
 const appUrl = process.env.DATABASE_URL;
 const ownerUrl = process.env.MIGRATE_DATABASE_URL;
@@ -33,6 +34,7 @@ describe.skipIf(!appUrl || !ownerUrl)('Releases and their manifests', () => {
   let owner: pg.Client;
   let app: NestFastifyApplication;
   let queue: MemoryManifestQueue;
+  let retrievals: MemoryProdRetrievalQueue;
   let repoId: string;
   let firstProject: string;
   let deployedProject: string;
@@ -159,12 +161,16 @@ describe.skipIf(!appUrl || !ownerUrl)('Releases and their manifests', () => {
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
     queue = app.get(MANIFEST_QUEUE);
+    retrievals = app.get(PROD_RETRIEVAL_JOB_QUEUE);
   });
 
   afterAll(async () => {
     await app?.close();
     if (owner) {
       for (const table of [
+        'prod_retrieval_components',
+        'prod_retrieval_batches',
+        'prod_retrievals',
         'release_components',
         'releases',
         'project_memberships',
@@ -464,5 +470,197 @@ describe.skipIf(!appUrl || !ownerUrl)('Releases and their manifests', () => {
   it('shows the last deployed commit on the project', async () => {
     const res = await call(users.viewer, 'GET', `/v1/projects/${deployedProject}`);
     expect(res.body).toMatchObject({ lastDeployedCommitSha: lastDeployed, lastDeployedAt: null });
+  });
+
+  describe('retrieving the components from production', () => {
+    async function builtRelease(branch: string, components: [string, string, string][]) {
+      const created = await call(
+        users.developer,
+        'POST',
+        `/v1/projects/${deployedProject}/releases`,
+        {
+          branch,
+        },
+      );
+      const id = String(created.body.id);
+      if (components.length > 0) await built(id, components);
+      else await owner.query("UPDATE releases SET manifest_status = 'ready' WHERE id = $1", [id]);
+      return id;
+    }
+
+    it('queues a retrieval with one batch per 10,000 components, once, and audits it', async () => {
+      const id = await builtRelease('release/prod-1', [
+        ['ApexClass', 'AccountService', 'changed'],
+        ['ApexClass', 'NewService', 'added'],
+        ['CustomField', 'Account.Region__c', 'changed'],
+      ]);
+      const res = await call(users.developer, 'POST', `/v1/releases/${id}/prod-retrievals`);
+      expect(res.status).toBe(202);
+      expect(res.body).toMatchObject({
+        status: 'queued',
+        stale: false,
+        apiVersion: '62.0',
+        componentCount: 3,
+        batchCount: 1,
+        batchesStored: 0,
+        pausedReason: null,
+        error: null,
+        requestedBy: 'Dev Eloper',
+        startedAt: null,
+      });
+      expect(retrievals.jobs.at(-1)).toEqual({ tenantId: tenantA, retrievalId: res.body.id });
+      const batches = await owner.query(
+        'SELECT batch_index, component_count, status FROM prod_retrieval_batches WHERE retrieval_id = $1',
+        [res.body.id],
+      );
+      expect(batches.rows).toEqual([{ batch_index: 0, component_count: 3, status: 'pending' }]);
+      expect((await audit(id)).map((e) => e.action)).toContain('release.prod_retrieval_started');
+
+      // Asking again while it runs returns the same retrieval and queues nothing.
+      const jobs = retrievals.jobs.length;
+      const again = await call(users.admin, 'POST', `/v1/releases/${id}/prod-retrievals`);
+      expect(again.body.id).toBe(res.body.id);
+      expect(retrievals.jobs).toHaveLength(jobs);
+
+      const detail = await call(users.viewer, 'GET', `/v1/releases/${id}`);
+      expect(detail.body.prodRetrieval).toMatchObject({ id: res.body.id, status: 'queued' });
+    });
+
+    it('shows each component in production once the retrieval is ready, for this build only', async () => {
+      const id = await builtRelease('release/prod-2', [
+        ['ApexClass', 'AccountService', 'changed'],
+        ['ApexClass', 'NewService', 'added'],
+      ]);
+      const before = await call(users.viewer, 'GET', `/v1/releases/${id}/components`);
+      expect((before.body.components as Body[]).map((c) => c.prod)).toEqual([null, null]);
+      expect((await call(users.viewer, 'GET', `/v1/releases/${id}`)).body.prodRetrieval).toBeNull();
+
+      const started = await call(users.developer, 'POST', `/v1/releases/${id}/prod-retrievals`);
+      const retrievalId = String(started.body.id);
+      // Stands in for the worker.
+      await owner.query(
+        `UPDATE prod_retrievals SET status = 'ready', batches_stored = 1, in_prod_count = 1,
+           not_in_prod_count = 1, started_at = now(), finished_at = now() WHERE id = $1`,
+        [retrievalId],
+      );
+      await owner.query(
+        `INSERT INTO prod_retrieval_components (tenant_id, retrieval_id, type, full_name, in_prod,
+           last_modified_by_id, last_modified_by_name, last_modified_at)
+         VALUES ($1, $2, 'ApexClass', 'AccountService', true, '005000000000001AAA', 'Hotfix Harry',
+           '2026-12-18T22:15:00Z'),
+           ($1, $2, 'ApexClass', 'NewService', false, NULL, NULL, NULL)`,
+        [tenantA, retrievalId],
+      );
+      const after = await call(users.viewer, 'GET', `/v1/releases/${id}/components`);
+      expect(after.body.components).toMatchObject([
+        {
+          fullName: 'AccountService',
+          prod: {
+            inProd: true,
+            lastModifiedBy: 'Hotfix Harry',
+            lastModifiedAt: '2026-12-18T22:15:00.000Z',
+          },
+        },
+        {
+          fullName: 'NewService',
+          prod: { inProd: false, lastModifiedBy: null, lastModifiedAt: null },
+        },
+      ]);
+      const detail = await call(users.viewer, 'GET', `/v1/releases/${id}`);
+      expect(detail.body.prodRetrieval).toMatchObject({
+        status: 'ready',
+        stale: false,
+        inProdCount: 1,
+        notInProdCount: 1,
+      });
+
+      // Built again: the retrieval is for the old list.
+      await call(users.developer, 'POST', `/v1/releases/${id}/manifest`, {});
+      await owner.query("UPDATE releases SET manifest_status = 'ready' WHERE id = $1", [id]);
+      const rebuilt = await call(users.viewer, 'GET', `/v1/releases/${id}`);
+      expect(rebuilt.body.prodRetrieval).toMatchObject({ id: retrievalId, stale: true });
+      const stale = await call(users.viewer, 'GET', `/v1/releases/${id}/components`);
+      expect((stale.body.components as Body[]).map((c) => c.prod)).toEqual([null, null]);
+    });
+
+    it('explains why a retrieval cannot start', async () => {
+      const id = await builtRelease('release/prod-3', [['ApexClass', 'A', 'changed']]);
+      const viewer = await call(users.viewer, 'POST', `/v1/releases/${id}/prod-retrievals`);
+      expect(viewer.status).toBe(403);
+      expect(viewer.body.error).toMatchObject({
+        cause: expect.any(String),
+        fix: expect.any(String),
+      });
+      expect(
+        (await call(users.limitedViewer, 'POST', `/v1/releases/${id}/prod-retrievals`)).status,
+      ).toBe(403);
+      expect((await call(users.adminB, 'POST', `/v1/releases/${id}/prod-retrievals`)).status).toBe(
+        404,
+      );
+
+      const building = await call(
+        users.developer,
+        'POST',
+        `/v1/projects/${deployedProject}/releases`,
+        {
+          branch: 'release/prod-4',
+        },
+      );
+      const notReady = await call(
+        users.developer,
+        'POST',
+        `/v1/releases/${String(building.body.id)}/prod-retrievals`,
+      );
+      expect(notReady.status).toBe(409);
+      expect(notReady.body.error).toMatchObject({ code: 'manifest_not_ready' });
+
+      const empty = await builtRelease('release/prod-5', []);
+      const nothing = await call(users.developer, 'POST', `/v1/releases/${empty}/prod-retrievals`);
+      expect(nothing.status).toBe(409);
+      expect(nothing.body.error).toMatchObject({ code: 'nothing_to_retrieve' });
+    });
+
+    it('records a queue outage on the retrieval', async () => {
+      const id = await builtRelease('release/prod-6', [['ApexClass', 'A', 'changed']]);
+      retrievals.failing = true;
+      try {
+        const res = await call(users.developer, 'POST', `/v1/releases/${id}/prod-retrievals`);
+        expect(res.status).toBe(202);
+        expect(res.body).toMatchObject({
+          status: 'failed',
+          error: { code: 'prod_retrieval_unavailable' },
+        });
+      } finally {
+        retrievals.failing = false;
+      }
+      // Failed is not active: the next try starts a new one.
+      const retry = await call(users.developer, 'POST', `/v1/releases/${id}/prod-retrievals`);
+      expect(retry.body).toMatchObject({ status: 'queued' });
+    });
+
+    it('refuses when the production org is disconnected', async () => {
+      const id = await builtRelease('release/prod-7', [['ApexClass', 'A', 'changed']]);
+      const { rows } = await owner.query(
+        `SELECT o.id, o.refresh_token_secret_id FROM projects p
+         JOIN org_connections o ON o.id = p.prod_org_connection_id WHERE p.id = $1`,
+        [deployedProject],
+      );
+      const orgId = rows[0].id as string;
+      const secretId = rows[0].refresh_token_secret_id as string;
+      await owner.query(
+        "UPDATE org_connections SET status = 'disconnected', refresh_token_secret_id = NULL, disconnected_at = now() WHERE id = $1",
+        [orgId],
+      );
+      try {
+        const res = await call(users.developer, 'POST', `/v1/releases/${id}/prod-retrievals`);
+        expect(res.status).toBe(409);
+        expect(res.body.error).toMatchObject({ code: 'org_not_connected' });
+      } finally {
+        await owner.query(
+          "UPDATE org_connections SET status = 'connected', refresh_token_secret_id = $2, disconnected_at = NULL WHERE id = $1",
+          [orgId, secretId],
+        );
+      }
+    });
   });
 });

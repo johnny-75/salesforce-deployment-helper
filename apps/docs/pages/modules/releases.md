@@ -110,4 +110,4 @@ Run `pnpm --filter @sfdh/sf-client test`, `pnpm --filter @sfdh/worker test` and 
 - Nothing writes the last deployed commit yet. The app's own deploy and CI deploy reports will set it, so until then every release names its base commit.
 - The base commit is typed as a commit ID; there's no commit picker yet.
 - Only GitHub. GitLab, Bitbucket and Azure DevOps plug in behind the same repository reader.
-- Retrieving the production versions of the components for drift detection comes next and uses this list.
+- The next step, [retrieving the production versions](/modules/production-retrieval) of these components, starts from the release page.

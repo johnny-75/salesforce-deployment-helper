@@ -1,7 +1,7 @@
+import { DEFAULT_API_VERSION } from '@sfdh/types';
 import { Connection, OAuth2 } from 'jsforce';
 
-/** API version used until a project sets its own (project settings choose the org's latest). */
-export const DEFAULT_API_VERSION = '62.0';
+export { DEFAULT_API_VERSION };
 
 /** The app's connected app (or external client app) credentials. */
 export interface SalesforceAppCredentials {

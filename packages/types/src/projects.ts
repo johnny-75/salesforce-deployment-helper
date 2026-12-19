@@ -57,6 +57,20 @@ export interface ProjectProblem {
   fix: string;
 }
 
+/** Metadata API version used when neither the project nor the org check gives one. */
+export const DEFAULT_API_VERSION = '62.0';
+
+/**
+ * The API version a project's jobs use: its own setting, else the newest its production org
+ * supports, else the default.
+ */
+export function projectApiVersion(
+  project: { apiVersion: string | null },
+  org: { maxApiVersion: string | null },
+): string {
+  return project.apiVersion ?? org.maxApiVersion ?? DEFAULT_API_VERSION;
+}
+
 /** "62.0" → 62. */
 export function apiVersionNumber(version: string): number {
   return Number.parseFloat(version);

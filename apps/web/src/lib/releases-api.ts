@@ -34,6 +34,50 @@ export function manifestStatus(status: ManifestStatus): {
   return { tone: "success", label: "Components known" };
 }
 
+/**
+ * Retrieving the components from production (the first step of the drift check): admins,
+ * release managers and developers. Pass the release's `permissions`.
+ */
+export const canRunChecks = (permissions: readonly string[]) => permissions.includes("checks.run");
+
+export const PROD_RETRIEVAL_STATUSES = [
+  "queued",
+  "retrieving",
+  "paused",
+  "ready",
+  "failed",
+] as const;
+export type ProdRetrievalStatus = (typeof PROD_RETRIEVAL_STATUSES)[number];
+
+export const isRetrievalActive = (status: ProdRetrievalStatus) =>
+  status === "queued" || status === "retrieving" || status === "paused";
+
+/** How a production retrieval is shown: a status dot tone and a label. */
+export function prodRetrievalStatus(
+  retrieval: Pick<ProdRetrieval, "status" | "stale" | "batchCount" | "batchesStored">,
+): { tone: "success" | "warning" | "danger" | "neutral"; label: string } {
+  switch (retrieval.status) {
+    case "queued":
+      return { tone: "neutral", label: "Waiting to retrieve…" };
+    case "retrieving":
+      return {
+        tone: "warning",
+        label:
+          retrieval.batchCount > 1
+            ? `Retrieving from production… (batch ${Math.min(retrieval.batchesStored + 1, retrieval.batchCount)} of ${retrieval.batchCount})`
+            : "Retrieving from production…",
+      };
+    case "paused":
+      return { tone: "warning", label: "Paused: production API requests are low" };
+    case "failed":
+      return { tone: "danger", label: "Could not retrieve from production" };
+    default:
+      return retrieval.stale
+        ? { tone: "neutral", label: "Retrieved for an older list of components" }
+        : { tone: "success", label: "Retrieved from production" };
+  }
+}
+
 /** A Git commit ID as the API accepts it: 7 to 40 hex characters. */
 export const COMMIT_SHA_PATTERN = /^[0-9a-f]{7,40}$/i;
 
@@ -102,6 +146,27 @@ const releaseSummarySchema = z.object({
 });
 export type Release = z.infer<typeof releaseSummarySchema>;
 
+const prodRetrievalSchema = z.object({
+  id: z.string(),
+  status: z.enum(PROD_RETRIEVAL_STATUSES),
+  stale: z.boolean(),
+  apiVersion: z.string(),
+  componentCount: z.number(),
+  batchCount: z.number(),
+  batchesStored: z.number(),
+  inProdCount: z.number(),
+  notInProdCount: z.number(),
+  unknownCount: z.number(),
+  pausedReason: problemSchema.nullable(),
+  resumeAt: z.string().nullable(),
+  error: problemSchema.nullable(),
+  requestedBy: z.string(),
+  createdAt: z.string(),
+  startedAt: z.string().nullable(),
+  finishedAt: z.string().nullable(),
+});
+export type ProdRetrieval = z.infer<typeof prodRetrievalSchema>;
+
 const releaseDetailSchema = releaseSummarySchema.extend({
   baseSha: z.string(),
   baseSource: z.enum(["last_deployed", "picked"]),
@@ -114,6 +179,8 @@ const releaseDetailSchema = releaseSummarySchema.extend({
     unresolvedCount: z.number(),
     sourceApiVersion: z.string().nullable(),
   }),
+  /** The latest retrieval of the components from production; null before the first. */
+  prodRetrieval: prodRetrievalSchema.nullable(),
   /** The signed-in user's permissions in the release's project. */
   permissions: z.array(z.string()),
 });
@@ -124,6 +191,14 @@ const componentSchema = z.object({
   fullName: z.string(),
   change: z.enum(COMPONENT_CHANGES),
   paths: z.array(z.string()),
+  /** The component in production, from the latest finished retrieval of this build. */
+  prod: z
+    .object({
+      inProd: z.boolean().nullable(),
+      lastModifiedBy: z.string().nullable(),
+      lastModifiedAt: z.string().nullable(),
+    })
+    .nullable(),
 });
 export type ReleaseComponent = z.infer<typeof componentSchema>;
 
@@ -142,6 +217,11 @@ const PAGE = 25;
 /** True while a worker is still changing the release: a manifest build or a check/deploy job. */
 export const isReleaseBusy = (release: Pick<Release, "state" | "manifest">) =>
   release.manifest.status === "building" || isInProgress(release.state);
+
+/** The release page also follows a retrieval from production until it finishes. */
+const isDetailBusy = (release: ReleaseDetail) =>
+  isReleaseBusy(release) ||
+  (release.prodRetrieval !== null && isRetrievalActive(release.prodRetrieval.status));
 
 export const releasesQuery = (filter: { projectId?: string } = {}) =>
   infiniteQueryOptions({
@@ -167,17 +247,21 @@ export const releaseQuery = (releaseId: string) =>
       apiGet(`/api/v1/releases/${encodeURIComponent(releaseId)}`, releaseDetailSchema, signal),
     retry: false,
     refetchInterval: (query) =>
-      query.state.data && isReleaseBusy(query.state.data) ? POLL_MS : false,
+      query.state.data && isDetailBusy(query.state.data) ? POLL_MS : false,
   });
 
-/** One build's components; the build time is in the key so a new build reads its own list. */
+/**
+ * One build's components. The build time and the finished retrieval are in the key, so a new
+ * build reads its own list and a finished retrieval adds the production details.
+ */
 export const releaseComponentsQuery = (
   releaseId: string,
   builtAt: string | null,
+  retrievedAt: string | null,
   change: ComponentChange | null,
 ) =>
   infiniteQueryOptions({
-    queryKey: ["releases", releaseId, "components", builtAt, change],
+    queryKey: ["releases", releaseId, "components", builtAt, retrievedAt, change],
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) => {
       const params = new URLSearchParams({ limit: "100" });
@@ -225,5 +309,14 @@ export function rebuildManifest(releaseId: string, baseSha = ""): Promise<Releas
     `/api/v1/releases/${encodeURIComponent(releaseId)}/manifest`,
     releaseDetailSchema,
     { baseSha: cleanBase(baseSha) },
+  );
+}
+
+/** Starts retrieving the components from production, or returns the retrieval already running. */
+export function retrieveFromProd(releaseId: string): Promise<ProdRetrieval> {
+  return apiPost(
+    `/api/v1/releases/${encodeURIComponent(releaseId)}/prod-retrievals`,
+    prodRetrievalSchema,
+    {},
   );
 }

@@ -36,3 +36,22 @@ export {
   readSfdxProject,
   type RepoFile,
 } from './manifest.js';
+export {
+  batchCount,
+  componentKey,
+  type FilePropertiesLike,
+  type LastModified,
+  listLastModified,
+  type MetadataClient,
+  type PollOptions,
+  type ProdComponentInfo,
+  pollRetrieve,
+  prodComponentInfo,
+  type RetrievedBatch,
+  type RetrieveMember,
+  type RetrieveRequest,
+  type RetrieveStatus,
+  retrieveBatches,
+  retrieveRequest,
+  startRetrieve,
+} from './retrieve.js';

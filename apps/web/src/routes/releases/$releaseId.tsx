@@ -1,7 +1,16 @@
 import { type FormEvent, useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowLeft, Check, CircleAlert, CircleCheck, Loader, RefreshCw, X } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  CircleAlert,
+  CircleCheck,
+  CloudDownload,
+  Loader,
+  RefreshCw,
+  X,
+} from "lucide-react";
 import { ApiErrorPanel } from "@/components/feedback/api-error-panel";
 import { ExplainedNotice } from "@/components/feedback/explained-notice";
 import { QueryState } from "@/components/feedback/query-state";
@@ -37,14 +46,20 @@ import {
 import {
   baseCommitProblem,
   canCreateReleases,
+  canRunChecks,
   CHANGE_LABELS,
   COMPONENT_CHANGES,
   type ComponentChange,
+  isRetrievalActive,
   manifestStatus,
+  type ProdRetrieval,
+  prodRetrievalStatus,
   rebuildManifest,
+  type ReleaseComponent,
   type ReleaseDetail,
   releaseComponentsQuery,
   releaseQuery,
+  retrieveFromProd,
 } from "@/lib/releases-api";
 import type { CheckRun, Finding, ReleaseState } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -226,7 +241,13 @@ function ManifestSection({ release }: { release: ReleaseDetail }) {
 function ManifestReady({ release }: { release: ReleaseDetail }) {
   const { manifest } = release;
   const [change, setChange] = useState<ComponentChange | null>(null);
-  const components = useInfiniteQuery(releaseComponentsQuery(release.id, manifest.builtAt, change));
+  const retrieval = release.prodRetrieval;
+  // Production details exist for this build once a retrieval of it has finished.
+  const retrievedAt =
+    retrieval?.status === "ready" && !retrieval.stale ? retrieval.finishedAt : null;
+  const components = useInfiniteQuery(
+    releaseComponentsQuery(release.id, manifest.builtAt, retrievedAt, change),
+  );
   const rows = components.data?.pages.flatMap((page) => page.components) ?? [];
   if (manifest.componentCount === 0 && manifest.unresolvedCount === 0) {
     return (
@@ -269,6 +290,7 @@ function ManifestReady({ release }: { release: ReleaseDetail }) {
       )}
       {manifest.componentCount > 0 && (
         <>
+          <ProdRetrievalPanel release={release} />
           <ul aria-label="Components by type" className="flex flex-wrap gap-2">
             {manifest.types.map((type) => (
               <li key={type.type} className="rounded-full border bg-card px-3 py-1 text-xs">
@@ -321,6 +343,7 @@ function ManifestReady({ release }: { release: ReleaseDetail }) {
                       <TableHead>Type</TableHead>
                       <TableHead>Change</TableHead>
                       <TableHead>Files</TableHead>
+                      {retrievedAt && <TableHead>In production</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -344,6 +367,11 @@ function ManifestReady({ release }: { release: ReleaseDetail }) {
                             ))}
                           </ul>
                         </StackedCell>
+                        {retrievedAt && (
+                          <StackedCell label="In production" className="text-xs">
+                            <ProdCell prod={component.prod} />
+                          </StackedCell>
+                        )}
                       </TableRow>
                     ))}
                   </TableBody>
@@ -366,6 +394,157 @@ function ManifestReady({ release }: { release: ReleaseDetail }) {
         </>
       )}
     </>
+  );
+}
+
+/** Who last changed the component in production and when, or why that is not known. */
+function ProdCell({ prod }: { prod: ReleaseComponent["prod"] }) {
+  if (!prod || prod.inProd === null) {
+    return <span className="text-muted-foreground">Unknown</span>;
+  }
+  if (!prod.inProd) return <span className="text-muted-foreground">Not in production</span>;
+  return (
+    <span className="block min-w-0">
+      <span className="block break-words">{prod.lastModifiedBy ?? "Someone"}</span>
+      {prod.lastModifiedAt && (
+        <span className="block whitespace-nowrap text-muted-foreground">
+          {formatDateTime(prod.lastModifiedAt)}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
+ * The production versions of the components: the first step of the drift check. Shows the latest
+ * retrieval (progress, a pause and why, a failure with its next step) and starts a new one.
+ */
+function ProdRetrievalPanel({ release }: { release: ReleaseDetail }) {
+  const client = useQueryClient();
+  const retrieval = release.prodRetrieval;
+  const canRun = canRunChecks(release.permissions);
+  const active = retrieval !== null && isRetrievalActive(retrieval.status);
+  const start = useMutation({
+    mutationFn: () => retrieveFromProd(release.id),
+    onSuccess: (started: ProdRetrieval) => {
+      client.setQueryData<ReleaseDetail>(["releases", release.id], (old) =>
+        old ? { ...old, prodRetrieval: started } : old,
+      );
+      void client.invalidateQueries({ queryKey: ["audit-events"] });
+    },
+  });
+  const status = retrieval && prodRetrievalStatus(retrieval);
+  return (
+    <section
+      aria-labelledby="prod-heading"
+      className="space-y-3 rounded-xl border bg-card p-4 shadow-xs"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <h3 id="prod-heading" className="font-medium">
+            Production versions
+          </h3>
+          {retrieval && status ? (
+            <>
+              <div role="status" className="flex items-center gap-2 text-sm">
+                {active && retrieval.status !== "paused" && (
+                  <Loader
+                    size={14}
+                    aria-hidden="true"
+                    className="shrink-0 animate-spin motion-reduce:animate-none"
+                  />
+                )}
+                <StatusIndicator tone={status.tone}>{status.label}</StatusIndicator>
+              </div>
+              <RetrievalSummary retrieval={retrieval} />
+            </>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Not retrieved yet. Retrieving reads what each component looks like in production now,
+              and who last changed it there, so changes made outside Git are not overwritten unseen.
+            </p>
+          )}
+        </div>
+        {canRun && !active && (
+          <Button
+            variant="outline"
+            className="min-h-10"
+            onClick={() => start.mutate()}
+            disabled={start.isPending}
+          >
+            <CloudDownload />
+            {start.isPending
+              ? "Starting…"
+              : retrieval
+                ? "Retrieve again"
+                : "Retrieve from production"}
+          </Button>
+        )}
+      </div>
+
+      {retrieval?.status === "paused" && retrieval.pausedReason && (
+        <ExplainedNotice
+          tone="warning"
+          title="Waiting for the org’s API requests to free up"
+          cause={retrieval.pausedReason.cause}
+          fix={retrieval.pausedReason.fix}
+        >
+          {retrieval.resumeAt && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              Looks again at {formatDateTime(retrieval.resumeAt)}.
+            </p>
+          )}
+        </ExplainedNotice>
+      )}
+      {retrieval?.status === "failed" && retrieval.error && (
+        <ExplainedNotice
+          tone="danger"
+          title="Could not retrieve from production"
+          cause={retrieval.error.cause}
+          fix={
+            canRun
+              ? retrieval.error.fix
+              : "Ask a release manager or developer of the project to retrieve again."
+          }
+        />
+      )}
+      {retrieval?.status === "ready" && retrieval.stale && (
+        <p className="text-sm text-muted-foreground">
+          The components were built again after this retrieval.{" "}
+          {canRun
+            ? "Choose Retrieve again to read production for the new list."
+            : "Ask a release manager or developer of the project to retrieve again."}
+        </p>
+      )}
+      {start.error && (
+        <ApiErrorPanel
+          error={start.error}
+          onRetry={() => start.mutate()}
+          retrying={start.isPending}
+        />
+      )}
+    </section>
+  );
+}
+
+function RetrievalSummary({ retrieval }: { retrieval: ProdRetrieval }) {
+  if (retrieval.status === "ready") {
+    return (
+      <p className="text-sm text-muted-foreground">
+        {plural(retrieval.inProdCount, "component")} in production
+        {retrieval.notInProdCount > 0 ? `, ${retrieval.notInProdCount} not there yet` : ""}
+        {retrieval.unknownCount > 0 ? `, ${retrieval.unknownCount} unknown` : ""}
+        {retrieval.finishedAt ? ` · ${formatDateTime(retrieval.finishedAt)}` : ""} · by{" "}
+        {retrieval.requestedBy}
+      </p>
+    );
+  }
+  return (
+    <p className="text-sm text-muted-foreground">
+      {plural(retrieval.componentCount, "component")} · started by {retrieval.requestedBy}
+      {" · "}
+      <span className="whitespace-nowrap">{formatDateTime(retrieval.createdAt)}</span>
+    </p>
   );
 }
 

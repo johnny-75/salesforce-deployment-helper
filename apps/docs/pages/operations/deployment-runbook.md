@@ -131,6 +131,15 @@ The release that adds releases and the release manifest needs no new settings. I
 
 If builds fail with `github_not_configured`, set `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` on the worker (see the next section).
 
+### After deploying production retrieval
+
+The release that adds retrieving production metadata adds the `prod_retrievals`, `prod_retrieval_batches` and `prod_retrieval_components` tables (the deploy's `migrate` step) and a bucket, `S3_METADATA_BUCKET` (default `sfdh-metadata`, set in the compose file). No other new settings: the worker signs in with the Salesforce connected app it already has.
+
+1. `dc logs worker | grep "prod retrievals"` prints `prod retrievals: listening, storing in bucket "sfdh-metadata"`. A `prod retrievals:` warning means the bucket or its expiry rule couldn't be set up: create the bucket, with a lifecycle rule that expires `tenants/` after `PROD_RETRIEVAL_RETENTION_DAYS` days, by hand.
+2. On a release of a test project, choose **Retrieve from production**. Within a minute or two the **Production versions** panel says **Retrieved from production**, and `dc logs worker | grep "prod retrieval "` shows `batch 1/1 started (09S…)` and then `ready`.
+
+If a retrieval stays **Paused**, the org has less than 10% of its daily API requests left; the panel says how many. It carries on by itself once more are free, and fails after 24 hours.
+
 ## One-time step: GitHub App
 
 [Connecting GitHub repositories](/modules/github-repositories) uses one GitHub App for every customer. Without it the release still deploys, but **Install GitHub App** answers `github_not_configured`. Do these steps once, signed in to GitHub as an owner of the organization that will own the app.

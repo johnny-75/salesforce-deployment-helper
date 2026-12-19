@@ -5,7 +5,7 @@ import {
   type TenantTx,
   uuidv7,
 } from '@sfdh/db';
-import { secretAad, sealSecret } from './envelope.js';
+import { objectAad, sealObjectBytes, secretAad, sealSecret } from './envelope.js';
 import { VaultError } from './errors.js';
 import type { KeyProvider } from './providers/types.js';
 import { ensureKeyRef, liveKeyRef } from './tenant-key.js';
@@ -57,6 +57,31 @@ export class TokenVault {
     if (!secret) throw new VaultError('secret_not_found');
     const ciphertext = await this.#seal(tx, tenantId, secretId, secret.purpose, plaintext);
     await tx.vaultSecret.update({ where: { id: secretId }, data: { ciphertext } });
+  }
+
+  /**
+   * Encrypts a file to store outside the database (production metadata in S3) with a fresh data
+   * key under the tenant's key. `objectKey` is where it will be stored; it is bound into the
+   * ciphertext. Read it back with `SecretReader.openObject` (worker only).
+   */
+  async sealObject(
+    tx: TenantTx,
+    tenantId: string,
+    objectKey: string,
+    plaintext: Buffer,
+  ): Promise<Buffer> {
+    const keyRef = await ensureKeyRef(tx, tenantId, this.#provider);
+    const dataKey = await this.#provider.generateDataKey(keyRef, tenantId);
+    try {
+      return sealObjectBytes(
+        dataKey.plaintext,
+        dataKey.wrapped,
+        plaintext,
+        objectAad(tenantId, objectKey),
+      );
+    } finally {
+      dataKey.plaintext.fill(0);
+    }
   }
 
   /** Deletes a secret. Returns false if it did not exist. */

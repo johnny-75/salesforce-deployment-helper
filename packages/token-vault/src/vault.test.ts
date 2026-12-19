@@ -151,6 +151,30 @@ describe.skipIf(!appUrl || !ownerUrl)('token vault', () => {
     await expect(reveal(tenantB, otherTenant)).rejects.toMatchObject({ code: 'secret_unreadable' });
   });
 
+  it('seals files with the tenant key, bound to their storage key and tenant', async () => {
+    const zip = Buffer.from('PK\u0003\u0004 retrieved metadata <ApexClass/>');
+    const key = `tenants/${tenantA}/retrievals/r1/batch-0.zip.enc`;
+    const sealed = await db.withTenant(tenantA, (tx) => vault.sealObject(tx, tenantA, key, zip));
+    expect(sealed.includes(Buffer.from('retrieved metadata'))).toBe(false);
+    expect((await reader.openObject(tenantA, key, sealed)).equals(zip)).toBe(true);
+    // Moved to another key or tenant, or tampered with: unreadable.
+    await expect(reader.openObject(tenantA, `${key}x`, sealed)).rejects.toMatchObject({
+      code: 'object_unreadable',
+    });
+    await db.withTenant(tenantB, (tx) => vault.sealObject(tx, tenantB, 'b', Buffer.from('b')));
+    await expect(reader.openObject(tenantB, key, sealed)).rejects.toMatchObject({
+      code: 'object_unreadable',
+    });
+    const tampered = Buffer.from(sealed);
+    tampered[tampered.length - 1] = (tampered.at(-1) ?? 0) ^ 1;
+    await expect(reader.openObject(tenantA, key, tampered)).rejects.toMatchObject({
+      code: 'object_unreadable',
+    });
+    await expect(reader.openObject(tenantA, key, Buffer.from('junk'))).rejects.toMatchObject({
+      code: 'object_unreadable',
+    });
+  });
+
   it('rotates a secret with a new data key', async () => {
     const id = await store(tenantA);
     const { rows: before } = await owner.query(

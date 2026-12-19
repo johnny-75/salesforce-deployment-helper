@@ -32,15 +32,16 @@ Modules are grouped by feature area. Each page covers what the module does, its 
 
 ## Drift detection
 
-| Module                                                 | What it does                                                                                  | Status |
-| ------------------------------------------------------ | --------------------------------------------------------------------------------------------- | ------ |
-| [Releases and the release manifest](/modules/releases) | Create a release from a branch; work out the components it adds, changes and deletes from Git | Live   |
+| Module                                                          | What it does                                                                                            | Status |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------ |
+| [Releases and the release manifest](/modules/releases)          | Create a release from a branch; work out the components it adds, changes and deletes from Git           | Live   |
+| [Retrieving production metadata](/modules/production-retrieval) | Read the production version of each release component, and who last changed it, from the production org | Live   |
 
 ## Coming next
 
 | Feature area          | Modules                                            |
 | --------------------- | -------------------------------------------------- |
-| Drift detection       | Prod retrieve, Metadata normaliser, Drift          |
+| Drift detection       | Metadata normaliser, Drift                         |
 | Validation            | Check-only deploy, Error explainer, Coverage       |
 | Pre-flight and backup | Pre-flight org checks, Pre-deploy backup           |
 | Shipping              | Self-deploy (Mode A), CI gate (Mode B), `sfdh` CLI |

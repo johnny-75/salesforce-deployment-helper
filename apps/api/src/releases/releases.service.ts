@@ -15,6 +15,14 @@ import type { Principal } from '../auth/principal.js';
 import { ProjectAccessService, visibleProjectsWhere } from '../auth/project-access.service.js';
 import { AppError } from '../errors/app-error.js';
 import { MANIFEST_QUEUE, type ManifestQueue } from './manifest-queue.js';
+import {
+  type ComponentProdDto,
+  componentProdDetails,
+  componentRef,
+  latestProdRetrieval,
+  type ProdRetrievalDto,
+  toProdRetrievalDto,
+} from './prod-retrievals.service.js';
 import type { CreateReleaseInput, RebuildManifestInput } from './releases.schemas.js';
 
 /** What every list row and the release page show about the manifest. */
@@ -64,6 +72,8 @@ export interface ReleaseDetailDto extends Omit<ReleaseSummaryDto, 'manifest'> {
   /** Null until checks have run. */
   latestCheckRun: null;
   manifest: ReleaseManifestDto;
+  /** The latest retrieval of the components from production; null before the first. */
+  prodRetrieval: ProdRetrievalDto | null;
   /** What the signed-in user may do in the release's project (`releases.create` allows Build again). */
   permissions: Permission[];
 }
@@ -73,6 +83,8 @@ export interface ReleaseComponentDto {
   fullName: string;
   change: ComponentChange;
   paths: string[];
+  /** The component in production, from the latest finished retrieval of this build; null without one. */
+  prod: ComponentProdDto | null;
 }
 
 const SUMMARY_SELECT = {
@@ -100,6 +112,7 @@ const DETAIL_SELECT = {
   unresolvedFiles: true,
   unresolvedCount: true,
   sourceApiVersion: true,
+  manifestGeneration: true,
 } as const satisfies Prisma.ReleaseSelect;
 
 type SummaryRow = Prisma.ReleaseGetPayload<{ select: typeof SUMMARY_SELECT }>;
@@ -130,6 +143,7 @@ export function toReleaseSummaryDto(row: SummaryRow): ReleaseSummaryDto {
 function toReleaseDetailDto(
   row: DetailRow,
   types: { type: string; count: number }[],
+  retrieval: ProdRetrievalDto | null,
   permissions: Permission[],
 ): ReleaseDetailDto {
   const summary = toReleaseSummaryDto(row);
@@ -147,6 +161,7 @@ function toReleaseDetailDto(
       unresolvedCount: row.unresolvedCount,
       sourceApiVersion: row.sourceApiVersion,
     },
+    prodRetrieval: retrieval,
     permissions,
   };
 }
@@ -371,21 +386,26 @@ export class ReleasesService {
   }
 
   async get(principal: Principal, id: string): Promise<ReleaseDetailDto> {
-    const { row, types } = await this.db.withTenant(principal.tenantId, async (tx) => {
+    const { row, types, retrieval } = await this.db.withTenant(principal.tenantId, async (tx) => {
       const found = await tx.release.findFirst({
         where: { id, project: visibleProjectsWhere(principal) },
         select: DETAIL_SELECT,
       });
       if (!found) throw AppError.notFound('The release');
+      const [counts, latest] = await Promise.all([
+        found.manifestStatus === 'ready' ? typeCounts(tx, id) : [],
+        latestProdRetrieval(tx, id),
+      ]);
       return {
         row: found,
-        types: found.manifestStatus === 'ready' ? await typeCounts(tx, id) : [],
+        types: counts,
+        retrieval: latest && toProdRetrievalDto(latest, found.manifestGeneration),
       };
     });
     // No query for users with every project; one indexed lookup for users limited to some.
     const grant = await this.projectAccess.grant(principal, row.projectId);
     if (!grant) throw AppError.notFound('The release');
-    return toReleaseDetailDto(row, types, grant.permissions);
+    return toReleaseDetailDto(row, types, retrieval, grant.permissions);
   }
 
   /** The release's project, or "not found" when the user can't see that project. */
@@ -411,13 +431,13 @@ export class ReleasesService {
     },
   ): Promise<{ components: ReleaseComponentDto[]; nextCursor: string | null }> {
     const after = query.cursor ? decodeComponentCursor(query.cursor) : null;
-    const rows = await this.db.withTenant(principal.tenantId, async (tx) => {
+    const { rows, prod } = await this.db.withTenant(principal.tenantId, async (tx) => {
       const release = await tx.release.findFirst({
         where: { id, project: visibleProjectsWhere(principal) },
-        select: { id: true },
+        select: { id: true, manifestGeneration: true },
       });
       if (!release) throw AppError.notFound('The release');
-      return tx.releaseComponent.findMany({
+      const page = await tx.releaseComponent.findMany({
         where: {
           releaseId: id,
           ...(query.type && { type: query.type }),
@@ -430,12 +450,20 @@ export class ReleasesService {
         take: query.limit + 1,
         select: { type: true, fullName: true, change: true, paths: true },
       });
+      const shown = page.slice(0, query.limit);
+      return {
+        rows: page,
+        prod: await componentProdDetails(tx, id, release.manifestGeneration, shown),
+      };
     });
     const more = rows.length > query.limit;
     const items = more ? rows.slice(0, query.limit) : rows;
     const last = items.at(-1);
     return {
-      components: items,
+      components: items.map((c) => ({
+        ...c,
+        prod: prod.get(componentRef(c.type, c.fullName)) ?? null,
+      })),
       nextCursor: more && last ? encodeComponentCursor(last.type, last.fullName) : null,
     };
   }

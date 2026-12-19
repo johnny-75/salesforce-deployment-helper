@@ -68,6 +68,7 @@ model Tenant {
   projects         Project[]
   projectDrafts    ProjectDraft[]
   releases         Release[]
+  prodRetrievals   ProdRetrieval[]
 
   @@map("tenants")
 }
@@ -117,6 +118,7 @@ model User {
   projectDrafts   ProjectDraft[]
   projectRoles    ProjectMembership[]
   releases        Release[]
+  prodRetrievals  ProdRetrieval[]
 
   @@unique([tenantId, email])
   @@unique([id, tenantId])
@@ -519,6 +521,7 @@ model OrgConnection {
   refreshToken       VaultSecret?           @relation(fields: [refreshTokenSecretId], references: [id], onDelete: Restrict)
   prodForProjects    Project[]
   validationProjects ProjectValidationOrg[]
+  prodRetrievals     ProdRetrieval[]
 
   @@unique([tenantId, sfOrgId])
   @@unique([refreshTokenSecretId])
@@ -914,6 +917,7 @@ model Release {
   project    Project            @relation(fields: [projectId, tenantId], references: [id, tenantId], onDelete: Restrict)
   createdBy  User?              @relation(fields: [createdById], references: [id], onDelete: SetNull)
   components ReleaseComponent[]
+  retrievals ProdRetrieval[]
 
   @@unique([id, tenantId])
   /// Lists newest first (IDs are UUIDv7, so ID order is creation order), for all or one project.
@@ -941,4 +945,119 @@ model ReleaseComponent {
   @@index([releaseId, change])
   @@index([tenantId])
   @@map("release_components")
+}
+
+/// `queued` → `retrieving` → `ready` | `failed`; `paused` while the org's API requests are low.
+enum ProdRetrievalStatus {
+  queued
+  retrieving
+  paused
+  ready
+  failed
+
+  @@map("prod_retrieval_status")
+}
+
+enum RetrieveBatchStatus {
+  /// Not sent to Salesforce yet.
+  pending
+  /// Sent; async_id is Salesforce's ID to poll.
+  retrieving
+  /// The zip is in S3.
+  stored
+
+  @@map("retrieve_batch_status")
+}
+
+/// The production versions of a release's components, retrieved from its project's production org
+/// (Metadata API retrieve, in batches of at most 10,000 components) and stored encrypted in S3.
+/// The drift check compares them; backups reuse the job.
+model ProdRetrieval {
+  id                 String              @id @default(uuid(7)) @db.Uuid
+  tenantId           String              @map("tenant_id") @db.Uuid
+  releaseId          String              @map("release_id") @db.Uuid
+  orgConnectionId    String              @map("org_connection_id") @db.Uuid
+  /// The manifest build retrieved. A newer build makes the retrieval stale.
+  manifestGeneration Int                 @map("manifest_generation")
+  status             ProdRetrievalStatus @default(queued)
+  /// Metadata API version used, e.g. "62.0".
+  apiVersion         String              @map("api_version")
+  componentCount     Int                 @map("component_count")
+  batchCount         Int                 @map("batch_count")
+  batchesStored      Int                 @default(0) @map("batches_stored")
+  /// Components found in production, missing there (new in the release), or not knowable.
+  inProdCount        Int                 @default(0) @map("in_prod_count")
+  notInProdCount     Int                 @default(0) @map("not_in_prod_count")
+  unknownCount       Int                 @default(0) @map("unknown_count")
+  /// Why it is paused: { code, cause, fix }. Null unless paused.
+  pausedReason       Json?               @map("paused_reason")
+  /// When it first paused (a pause longer than 24 hours fails), and when it looks again.
+  pausedAt           DateTime?           @map("paused_at") @db.Timestamptz(3)
+  resumeAt           DateTime?           @map("resume_at") @db.Timestamptz(3)
+  /// Why it failed: { code, cause, fix }. Null otherwise.
+  error              Json?
+  requestedById      String?             @map("requested_by_id") @db.Uuid
+  startedAt          DateTime?           @map("started_at") @db.Timestamptz(3)
+  finishedAt         DateTime?           @map("finished_at") @db.Timestamptz(3)
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant      Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  release     Release                  @relation(fields: [releaseId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  org         OrgConnection            @relation(fields: [orgConnectionId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  requestedBy User?                    @relation(fields: [requestedById], references: [id], onDelete: SetNull)
+  batches     ProdRetrievalBatch[]
+  components  ProdRetrievalComponent[]
+
+  @@unique([id, tenantId])
+  /// Newest first per release (UUIDv7 IDs). One active retrieval per release: a partial unique
+  /// index in the migration.
+  @@index([releaseId, id(sort: Desc)])
+  @@index([tenantId])
+  @@map("prod_retrievals")
+}
+
+/// One Metadata API retrieve of a retrieval. Batch n holds components n×10,000 to (n+1)×10,000 − 1
+/// of the release's manifest, in (type, full name) order.
+model ProdRetrievalBatch {
+  tenantId       String              @map("tenant_id") @db.Uuid
+  retrievalId    String              @map("retrieval_id") @db.Uuid
+  index          Int                 @map("batch_index")
+  componentCount Int                 @map("component_count")
+  status         RetrieveBatchStatus @default(pending)
+  /// Salesforce's retrieve ID (09S…), stored as soon as Salesforce returns it, so a restarted
+  /// worker polls the same retrieve instead of starting another.
+  asyncId        String?             @map("async_id")
+  startedAt      DateTime?           @map("started_at") @db.Timestamptz(3)
+  storedAt       DateTime?           @map("stored_at") @db.Timestamptz(3)
+  /// S3 key of the encrypted zip, its SHA-256 (hex, of the zip before encryption) and size.
+  objectKey      String?             @map("object_key")
+  sha256         String?
+  sizeBytes      Int?                @map("size_bytes")
+
+  retrieval ProdRetrieval @relation(fields: [retrievalId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@id([retrievalId, index])
+  @@index([tenantId])
+  @@map("prod_retrieval_batches")
+}
+
+/// What a release component looks like in production: there or not, and who last changed it
+/// when (Metadata API listMetadata).
+model ProdRetrievalComponent {
+  tenantId           String    @map("tenant_id") @db.Uuid
+  retrievalId        String    @map("retrieval_id") @db.Uuid
+  type               String
+  fullName           String    @map("full_name")
+  /// Null when the app could not tell (listMetadata does not support the type).
+  inProd             Boolean?  @map("in_prod")
+  lastModifiedById   String?   @map("last_modified_by_id")
+  lastModifiedByName String?   @map("last_modified_by_name")
+  lastModifiedAt     DateTime? @map("last_modified_at") @db.Timestamptz(3)
+
+  retrieval ProdRetrieval @relation(fields: [retrievalId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@id([retrievalId, type, fullName])
+  @@index([tenantId])
+  @@map("prod_retrieval_components")
 }

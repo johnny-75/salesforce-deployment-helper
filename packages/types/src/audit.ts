@@ -48,6 +48,7 @@ export const AUDIT_ACTIONS = {
   'project.updated': 'Changed a project’s settings',
   'release.created': 'Created a release',
   'release.base_changed': 'Changed the commit a release is compared with',
+  'release.prod_retrieval_started': 'Retrieved a release’s components from production',
   'audit_log.exported': 'Exported the audit log',
   'workspace.created': 'Created the workspace',
   'workspace.admin_recovery': 'Recovered admin access (emergency, by an operator)',

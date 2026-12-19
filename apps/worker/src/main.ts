@@ -8,11 +8,12 @@ import type {
   GitInstallationSyncJob,
   OrgConnectionCheckJob,
   OrgTokenRevokeJob,
+  ProdRetrievalJob,
   ReleaseManifestJob,
   SsoDomainVerifyJob,
 } from '@sfdh/types';
 import { ORG_HEALTH_SCHEDULE } from '@sfdh/types';
-import { Queue, Worker } from 'bullmq';
+import { DelayedError, Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { AuditExporter } from './audit-export/export.js';
 import { S3AuditStore, s3AuditStoreOptions } from './audit-export/store.js';
@@ -23,7 +24,10 @@ import { EmailSender } from './email/sender.js';
 import { OrgConnectionChecker } from './org-connections/checker.js';
 import { salesforceAppFromEnv } from './org-connections/config.js';
 import { OrgTokenRevoker } from './org-connections/revoker.js';
+import { OrgSessions } from './org-connections/org-sessions.js';
 import { OrgHealthSweep } from './org-connections/sweep.js';
+import { ProdRetriever } from './prod-retrievals/retriever.js';
+import { S3MetadataStore, s3MetadataStoreOptions } from './prod-retrievals/store.js';
 import { QUEUES } from './queues.js';
 import { dnsOptionsFromEnv, dnsTxtResolver } from './sso-domains/dns.js';
 import { SsoDomainVerifier } from './sso-domains/verifier.js';
@@ -168,6 +172,61 @@ if (db) {
   console.log('org connections: listening for checks and revocations, health sweep every 6 hours');
 } else {
   console.warn('org checks are off: set DATABASE_URL.');
+}
+
+// Production retrievals: the production versions of a release's components (Metadata API
+// retrieve in batches of 10,000, polled with backoff; listMetadata for who changed what), stored
+// encrypted in S3. A retrieve's async ID is saved the moment Salesforce returns it, so a worker
+// restarted mid-retrieve polls the same one. Low API requests park the job (delayed) until later.
+if (db) {
+  const keys = keyProviderFromEnv();
+  const vault = new TokenVault(keys);
+  const log = (m: string) => console.log(m);
+  const sessions = new OrgSessions(db, new SecretReader(db, keys), vault, log);
+  const storeOptions = s3MetadataStoreOptions();
+  const store = storeOptions ? new S3MetadataStore(storeOptions) : null;
+  if (store) {
+    for (const problem of await store.ensureBucket()) console.warn(`prod retrievals: ${problem}`);
+  } else {
+    console.warn('prod retrievals: S3_METADATA_BUCKET is not set; retrievals will report it.');
+  }
+  const retriever = new ProdRetriever(db, sessions, vault, salesforceAppFromEnv(), store, { log });
+  const retrievalWorker = new Worker(
+    QUEUES.prodRetrievals,
+    async (job, token) => {
+      const data = job.data as ProdRetrievalJob;
+      const final = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
+      const result = await retriever.run(data.tenantId, data.retrievalId, { final });
+      if (result.outcome === 'paused') {
+        // Not a failed attempt: the job waits, then runs again from the top.
+        await job.moveToDelayed(result.resumeAt.getTime(), token);
+        throw new DelayedError();
+      }
+      return result;
+    },
+    // A worker that dies mid-retrieve leaves the job stalled; another worker picks it up and
+    // resumes polling. Allow a few of those before BullMQ gives the job up.
+    { connection, concurrency: 4, maxStalledCount: 3 },
+  );
+  retrievalWorker.on('failed', (job, err) => {
+    if (!job) return;
+    console.error(`prod retrieval ${job.id ?? ''} failed: ${err.message}`);
+    // Out of tries (or lost to stalls): the retrieval must not stay "Retrieving" for ever.
+    if (job.attemptsMade >= (job.opts.attempts ?? 1) || err.name !== 'RetryableRetrievalError') {
+      const data = job.data as ProdRetrievalJob;
+      void retriever
+        .fail(data.tenantId, data.retrievalId, {
+          code: 'prod_retrieval_error',
+          cause: 'The retrieval stopped before it finished, after several tries.',
+          fix: 'Choose Retrieve again. If it keeps happening, contact support with the release ID.',
+        })
+        .catch(() => {});
+    }
+  });
+  workers.push(retrievalWorker);
+  console.log(`prod retrievals: listening${store ? `, storing in bucket "${store.bucket}"` : ''}`);
+} else {
+  console.warn('prod retrievals are off: set DATABASE_URL.');
 }
 
 // GitHub App installations: after an install, a webhook or "Sync", list the repositories the
