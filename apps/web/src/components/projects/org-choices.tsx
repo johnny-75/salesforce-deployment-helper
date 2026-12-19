@@ -1,9 +1,11 @@
 import { ArrowUp } from "lucide-react";
 import { OrgSummary } from "@/components/connections/org-card";
+import { ChoiceCard } from "@/components/forms/choice-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { orgLabel, type OrgConnection, type OrgType } from "@/lib/connections-api";
 import { orgUnsuitable } from "@/lib/projects-api";
+import { cn } from "@/lib/utils";
 
 /**
  * Orgs to pick for one place in a project. Orgs of the wrong kind are listed too, but can't be
@@ -39,26 +41,21 @@ export function OrgChoices({
           const taken = org.id === excluded;
           return (
             <li key={org.id}>
-              <label
-                className={`flex items-start gap-3 rounded-lg border p-4 has-checked:border-primary has-checked:bg-accent/40 ${
-                  taken ? "opacity-60" : "cursor-pointer"
-                }`}
+              <ChoiceCard
+                type={many ? "checkbox" : "radio"}
+                name={many ? undefined : "production-org"}
+                label={orgLabel(org)}
+                className={cn("p-4 text-base", taken && "opacity-60")}
+                checked={position >= 0}
+                disabled={disabled || taken}
+                onChange={() => onToggle(org.id)}
               >
-                <input
-                  type={many ? "checkbox" : "radio"}
-                  name={many ? undefined : "production-org"}
-                  className="mt-1.5 accent-primary"
-                  aria-label={orgLabel(org)}
-                  checked={position >= 0}
-                  disabled={disabled || taken}
-                  onChange={() => onToggle(org.id)}
-                />
-                <div className="min-w-0 flex-1 space-y-2">
+                <span className="block space-y-2">
                   <OrgSummary org={org} compact />
                   {taken && (
-                    <p className="text-sm text-muted-foreground">
+                    <span className="block text-sm text-muted-foreground">
                       Already chosen as this project's production org.
-                    </p>
+                    </span>
                   )}
                   {many && position === 0 && <Badge>Default sandbox</Badge>}
                   {many && position > 0 && onMakeDefault && (
@@ -76,8 +73,8 @@ export function OrgChoices({
                       Make default
                     </Button>
                   )}
-                </div>
-              </label>
+                </span>
+              </ChoiceCard>
             </li>
           );
         })}

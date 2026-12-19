@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
-import { EmptyState, Page } from "@/components/layout/page";
-import { ApiErrorPanel } from "@/components/api-error-panel";
+import { EmptyState, LoadingRows, Page } from "@/components/layout/page";
+import { ApiErrorPanel } from "@/components/feedback/api-error-panel";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { ConnectionForm } from "@/components/sso/connection-form";
@@ -12,9 +12,11 @@ import { ApiError } from "@/lib/api-client";
 import { meQuery } from "@/lib/password-reset-api";
 import { canManageUsers } from "@/lib/users-api";
 import { ssoQuery, type SsoConnection } from "@/lib/sso-api";
+import { pageHead } from "@/lib/page-head";
+import { SuccessNotice } from "@/components/feedback/success-notice";
 
 export const Route = createFileRoute("/settings/sso")({
-  head: () => ({ meta: [{ title: "Single sign-on · Salesforce Prod Deployment Helper" }] }),
+  head: pageHead("Single sign-on"),
   component: SsoPage,
 });
 function SsoPage() {
@@ -64,7 +66,7 @@ function SsoPage() {
           retrying={me.isFetching || connections.isFetching}
         />
       ) : me.isPending ? (
-        <p role="status">Loading…</p>
+        <LoadingRows label="Loading single sign-on" />
       ) : !manage ? (
         <div>
           <ApiErrorPanel
@@ -79,14 +81,10 @@ function SsoPage() {
           />
         </div>
       ) : connections.isPending ? (
-        <p role="status">Loading connections…</p>
+        <LoadingRows label="Loading connections" />
       ) : (
         <>
-          {message && (
-            <p role="status" className="text-sm text-success">
-              {message}
-            </p>
-          )}
+          {message && <SuccessNotice>{message}</SuccessNotice>}
           {connections.data?.connections.map((connection) => (
             <ConnectionPanel
               key={connection.id}

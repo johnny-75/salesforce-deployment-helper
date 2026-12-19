@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ApiErrorPanel } from "@/components/api-error-panel";
+import { ApiErrorPanel } from "@/components/feedback/api-error-panel";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { CodeField } from "@/components/auth/code-field";
 import { Button } from "@/components/ui/button";
@@ -9,14 +9,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError } from "@/lib/api-client";
 import { checkResetLink, completeReset, type ResetInfo } from "@/lib/password-reset-api";
+import { pageHead } from "@/lib/page-head";
 
 export const Route = createFileRoute("/reset-password/$token")({
-  head: () => ({
-    meta: [
-      { title: "Reset password · Salesforce Prod Deployment Helper" },
-      { name: "referrer", content: "no-referrer" },
-    ],
-  }),
+  head: pageHead("Reset password", { noReferrer: true }),
   component: ResetPasswordPage,
 });
 

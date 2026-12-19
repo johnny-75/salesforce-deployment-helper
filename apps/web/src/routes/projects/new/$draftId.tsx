@@ -1,18 +1,20 @@
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { ApiErrorPanel } from "@/components/api-error-panel";
-import { ExplainedNotice } from "@/components/connections/explained-notice";
+import { ApiErrorPanel } from "@/components/feedback/api-error-panel";
+import { ExplainedNotice } from "@/components/feedback/explained-notice";
 import { BackToProjects, ProjectWizard } from "@/components/projects/wizard";
 import { WizardPage } from "@/components/projects/wizard-page";
 import { Skeleton } from "@/components/ui/skeleton";
 import { callbackError, callbackSearchSchema } from "@/lib/connections-api";
 import { meQuery } from "@/lib/password-reset-api";
 import { canManageProjects, draftIsWaiting, draftQuery } from "@/lib/projects-api";
+import { pageHead } from "@/lib/page-head";
+import { SuccessNotice } from "@/components/feedback/success-notice";
 
 export const Route = createFileRoute("/projects/new/$draftId")({
   validateSearch: (search) => callbackSearchSchema.parse(search),
-  head: () => ({ meta: [{ title: "New project · Salesforce Prod Deployment Helper" }] }),
+  head: pageHead("New project"),
   component: DraftPage,
 });
 
@@ -77,9 +79,9 @@ function DraftPage() {
             />
           )}
           {search.orgConnectionId && !search.error && (
-            <p role="status" className="text-sm text-success">
+            <SuccessNotice>
               The org is connected and selected. We are checking it; this takes a few seconds.
-            </p>
+            </SuccessNotice>
           )}
           <ProjectWizard
             key={`${draft.data.id}-${draft.data.step}`}

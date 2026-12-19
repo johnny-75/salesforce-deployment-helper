@@ -2,18 +2,20 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { MailPlus, ShieldAlert, UserCheck, Users, X } from "lucide-react";
-import { Page, Panel, StatCard, StatGrid } from "@/components/layout/page";
-import { ApiErrorPanel } from "@/components/api-error-panel";
+import { LoadingRows, Page, Panel, StatCard, StatGrid } from "@/components/layout/page";
+import { ApiErrorPanel } from "@/components/feedback/api-error-panel";
 import { CopyField } from "@/components/auth/copy-field";
 import { Button } from "@/components/ui/button";
+import { StackedTable } from "@/components/layout/stacked-table";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { InviteForm } from "@/components/users/invite-form";
 import { UserRow, type UserLink } from "@/components/users/user-row";
 import { meQuery, usersQuery } from "@/lib/password-reset-api";
 import { canManageUsers } from "@/lib/users-api";
+import { pageHead } from "@/lib/page-head";
 
 export const Route = createFileRoute("/users")({
-  head: () => ({ meta: [{ title: "Users · Salesforce Prod Deployment Helper" }] }),
+  head: pageHead("Users"),
   component: UsersPage,
 });
 function UsersPage() {
@@ -44,7 +46,7 @@ function UsersPage() {
           onRetry={() => void (me.isError ? me.refetch() : users.refetch())}
         />
       ) : me.isPending || users.isPending ? (
-        <p role="status">Loading users…</p>
+        <LoadingRows label="Loading users" />
       ) : (
         <>
           <StatGrid>
@@ -108,7 +110,7 @@ function UsersPage() {
             </section>
           )}
           <Panel flush aria-label="All users">
-            <Table>
+            <StackedTable>
               <TableHeader>
                 <TableRow>
                   <TableHead>User</TableHead>
@@ -124,7 +126,7 @@ function UsersPage() {
                   <UserRow key={user.id} user={user} permissions={permissions} onLink={setLink} />
                 ))}
               </TableBody>
-            </Table>
+            </StackedTable>
             {list.length === 0 && <p className="p-5 text-muted-foreground">No users found.</p>}
           </Panel>
         </>

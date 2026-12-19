@@ -23,16 +23,3 @@ export const SEVERITY_LABELS: Record<Severity, string> = {
   warning: "Warning",
   blocker: "Blocker",
 };
-
-export function shortSha(sha: string): string {
-  return sha.slice(0, 7);
-}
-
-export function formatDateTime(value: string | null | undefined): string | null {
-  if (!value) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(
-    date,
-  );
-}

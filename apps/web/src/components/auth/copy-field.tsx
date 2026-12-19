@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { Copy, Check } from "lucide-react";
 import { ApiError } from "@/lib/api-client";
-import { ApiErrorPanel } from "@/components/api-error-panel";
+import { ApiErrorPanel } from "@/components/feedback/api-error-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";

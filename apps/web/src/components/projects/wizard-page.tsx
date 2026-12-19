@@ -1,9 +1,7 @@
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { ArrowLeft } from "lucide-react";
-import { ApiErrorPanel } from "@/components/api-error-panel";
-import { Page } from "@/components/layout/page";
+import { ApiErrorPanel } from "@/components/feedback/api-error-panel";
+import { BackLink, LoadingRows, Page } from "@/components/layout/page";
 import { ApiError } from "@/lib/api-client";
 import { meQuery } from "@/lib/password-reset-api";
 import { canManageProjects } from "@/lib/projects-api";
@@ -16,18 +14,10 @@ export function WizardPage({ children }: { children: ReactNode }) {
     <Page
       title="New project"
       description="Name → repository → production org → validation sandboxes → settings. Your progress is saved at every step."
-      back={
-        <Link
-          to="/projects"
-          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft size={14} aria-hidden="true" />
-          Projects
-        </Link>
-      }
+      back={<BackLink to="/projects">Projects</BackLink>}
     >
       {me.isPending ? (
-        <p role="status">Loading…</p>
+        <LoadingRows label="Loading the wizard" />
       ) : me.isError || !manage ? (
         <ApiErrorPanel
           error={

@@ -11,7 +11,7 @@ import {
   UserRoundX,
   X,
 } from "lucide-react";
-import { ApiErrorPanel } from "@/components/api-error-panel";
+import { ApiErrorPanel } from "@/components/feedback/api-error-panel";
 import { Button } from "@/components/ui/button";
 import { StatusIndicator } from "@/components/ui/status-indicator";
 import {
@@ -38,6 +38,8 @@ import {
   type WorkspaceUser,
 } from "@/lib/users-api";
 import { canIssuePasswordReset, issueResetLink } from "@/lib/password-reset-api";
+import { SuccessNotice } from "@/components/feedback/success-notice";
+import { StackedCell, StackedTable } from "@/components/layout/stacked-table";
 
 export type UserLink = {
   kind: "invitation" | "reset";
@@ -166,12 +168,14 @@ export function UserRow({
   return (
     <>
       <TableRow>
-        <TableCell className="min-w-48">
+        <StackedCell className="min-w-48">
           <p className="font-medium">{user.name ?? user.email}</p>
           {user.name && <p className="text-xs text-muted-foreground">{user.email}</p>}
-        </TableCell>
-        <TableCell className="whitespace-nowrap">{user.role.replaceAll("_", " ")}</TableCell>
-        <TableCell>
+        </StackedCell>
+        <StackedCell label="Role" className="whitespace-nowrap">
+          {user.role.replaceAll("_", " ")}
+        </StackedCell>
+        <StackedCell label="Status">
           <StatusIndicator
             className="capitalize"
             tone={
@@ -189,19 +193,19 @@ export function UserRow({
               Expires {user.inviteExpiresAt ? new Date(user.inviteExpiresAt).toLocaleString() : "—"}
             </p>
           )}
-        </TableCell>
-        <TableCell className="whitespace-nowrap">
+        </StackedCell>
+        <StackedCell label="MFA" className="whitespace-nowrap">
           <StatusIndicator
             tone={user.mfaEnabled ? "success" : user.hasPassword ? "warning" : "neutral"}
           >
             {user.mfaEnabled ? "Set up" : "Not set up"}
           </StatusIndicator>
-        </TableCell>
-        <TableCell className="whitespace-nowrap">
+        </StackedCell>
+        <StackedCell label="Last sign-in" className="whitespace-nowrap">
           {user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString() : "Never"}
-        </TableCell>
+        </StackedCell>
         {manage && (
-          <TableCell className="w-16 text-right">
+          <StackedCell actions className="w-16 text-right">
             <DropdownMenu>
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -304,7 +308,7 @@ export function UserRow({
                 )}
               </DropdownMenuContent>
             </DropdownMenu>
-          </TableCell>
+          </StackedCell>
         )}
       </TableRow>
       {((error != null && !confirm) || message) && (
@@ -313,9 +317,7 @@ export function UserRow({
             {error != null && !confirm ? (
               <ApiErrorPanel error={error} onRetry={() => setError(undefined)} retrying={false} />
             ) : (
-              <p role="status" className="text-sm text-success">
-                {message}
-              </p>
+              <SuccessNotice>{message}</SuccessNotice>
             )}
           </TableCell>
         </TableRow>

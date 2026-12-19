@@ -1,14 +1,16 @@
-import { useEffect, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Cloud, CloudCog, FlaskConical, RefreshCw, TriangleAlert } from "lucide-react";
-import { ApiErrorPanel } from "@/components/api-error-panel";
 import { ConnectOrgForm } from "@/components/connections/connect-org-form";
-import { ExplainedNotice } from "@/components/connections/explained-notice";
 import { OrgSummary } from "@/components/connections/org-card";
+import { ApiErrorPanel } from "@/components/feedback/api-error-panel";
+import { ExplainedNotice } from "@/components/feedback/explained-notice";
+import { QueryState } from "@/components/feedback/query-state";
+import { SuccessNotice } from "@/components/feedback/success-notice";
 import { EmptyState, Page, Panel, StatCard, StatGrid } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { usePermission } from "@/hooks/use-permission";
+import { useTrackedRefresh } from "@/hooks/use-tracked-refresh";
 import {
   callbackError,
   callbackSearchSchema,
@@ -16,43 +18,30 @@ import {
   checkOrgAgain,
   orgConnectionsQuery,
   orgLabel,
-  stillWaiting,
   type OrgConnection,
-  type PendingRefresh,
 } from "@/lib/connections-api";
-import { meQuery } from "@/lib/password-reset-api";
+import { pageHead } from "@/lib/page-head";
 
 export const Route = createFileRoute("/settings/orgs")({
   validateSearch: (search) => callbackSearchSchema.parse(search),
-  head: () => ({ meta: [{ title: "Salesforce orgs · Salesforce Prod Deployment Helper" }] }),
+  head: pageHead("Salesforce orgs"),
   component: OrgsPage,
 });
 
 function OrgsPage() {
   const search = Route.useSearch();
-  const me = useQuery(meQuery);
-  const manage = canManageConnections(me.data?.permissions ?? []);
-  const [pending, setPending] = useState<PendingRefresh[]>([]);
-  const orgs = useQuery({
-    ...orgConnectionsQuery,
-    refetchInterval: (query) =>
-      pending.length ||
-      query.state.data?.connections.some((connection) => connection.status === "checking")
-        ? 2000
-        : false,
+  const manage = usePermission(canManageConnections);
+  const {
+    query: orgs,
+    track,
+    isWaiting,
+  } = useTrackedRefresh({
+    query: orgConnectionsQuery,
+    items: (data) => data.connections,
+    stamp: (org) => org.lastCheckedAt,
+    pollWhile: (data) => data.connections.some((org) => org.status === "checking"),
   });
   const list = orgs.data?.connections ?? [];
-  useEffect(() => {
-    if (!pending.length || !orgs.data) return;
-    const remaining = pending.filter((check) =>
-      stillWaiting(
-        check,
-        orgs.data.connections.find((org) => org.id === check.id)?.lastCheckedAt,
-        Date.now(),
-      ),
-    );
-    if (remaining.length !== pending.length) setPending(remaining);
-  }, [orgs.data, orgs.dataUpdatedAt, pending]);
 
   const failure = callbackError(search, "Salesforce");
   const added = list.find((org) => org.id === search.orgConnectionId);
@@ -95,48 +84,40 @@ function OrgsPage() {
         />
       )}
       {added && (
-        <p role="status" className="text-sm text-success">
+        <SuccessNotice>
           {orgLabel(added)} is connected.{" "}
           {added.status === "checking" ? "We are checking it now; this takes a few seconds." : ""}
-        </p>
+        </SuccessNotice>
       )}
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_24rem]">
         <Panel title="Connected orgs" description="Production orgs first, then sandboxes.">
-          {orgs.isPending ? (
-            <div className="space-y-3" role="status" aria-label="Loading orgs">
-              <Skeleton className="h-20 w-full" />
-              <Skeleton className="h-20 w-full" />
-            </div>
-          ) : orgs.isError ? (
-            <ApiErrorPanel
-              error={orgs.error}
-              onRetry={() => void orgs.refetch()}
-              retrying={orgs.isFetching}
-            />
-          ) : list.length === 0 ? (
-            <EmptyState title="No org is connected yet.">
-              {manage
-                ? "Connect your production org and at least one sandbox to set up a project."
-                : "Ask a workspace admin to connect your production org and a sandbox."}
-            </EmptyState>
-          ) : (
-            <ul className="divide-y">
-              {list.map((org) => (
-                <OrgRow
-                  key={org.id}
-                  org={org}
-                  manage={manage}
-                  waiting={pending.some((check) => check.id === org.id)}
-                  onQueued={(check) =>
-                    setPending((current) => [
-                      ...current.filter((existing) => existing.id !== check.id),
-                      check,
-                    ])
-                  }
-                />
-              ))}
-            </ul>
-          )}
+          <QueryState
+            query={orgs}
+            loading="Loading orgs"
+            rowHeight="h-20"
+            isEmpty={(data) => data.connections.length === 0}
+            empty={
+              <EmptyState title="No org is connected yet.">
+                {manage
+                  ? "Connect your production org and at least one sandbox to set up a project."
+                  : "Ask a workspace admin to connect your production org and a sandbox."}
+              </EmptyState>
+            }
+          >
+            {(data) => (
+              <ul className="divide-y">
+                {data.connections.map((org) => (
+                  <OrgRow
+                    key={org.id}
+                    org={org}
+                    manage={manage}
+                    waiting={isWaiting(org.id)}
+                    onQueued={() => track(org)}
+                  />
+                ))}
+              </ul>
+            )}
+          </QueryState>
         </Panel>
         <Panel
           title="Connect an org"
@@ -165,13 +146,13 @@ function OrgRow({
   org: OrgConnection;
   manage: boolean;
   waiting: boolean;
-  onQueued: (check: PendingRefresh) => void;
+  onQueued: () => void;
 }) {
   const client = useQueryClient();
   const check = useMutation({
     mutationFn: () => checkOrgAgain(org.id),
     onSuccess: () => {
-      onQueued({ id: org.id, previous: org.lastCheckedAt, until: Date.now() + 60000 });
+      onQueued();
       void client.invalidateQueries({ queryKey: ["org-connections"] });
     },
   });

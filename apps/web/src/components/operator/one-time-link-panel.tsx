@@ -1,7 +1,7 @@
 import { X } from "lucide-react";
 import { CopyField } from "@/components/auth/copy-field";
 import { Button } from "@/components/ui/button";
-import { formatDateTime } from "@/components/releases/labels";
+import { formatDateTime } from "@/lib/format";
 import type { OneTimeLink } from "@/lib/operator-api";
 
 /** A link the API returned once. It lives in page state only: leaving or dismissing loses it. */

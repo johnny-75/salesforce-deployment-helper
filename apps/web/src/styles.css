@@ -176,3 +176,53 @@
     animation: none;
   }
 }
+
+/*
+ * Stacked tables (components/layout/stacked-table.tsx): below 768px every row of a table marked
+ * data-stack becomes a card. Each cell shows its column label beside the value, and the actions
+ * cell sits in the card's top-right corner, so nothing is hidden behind sideways scrolling.
+ */
+@media (max-width: 767px) {
+  table[data-stack] thead {
+    display: none;
+  }
+  table[data-stack],
+  table[data-stack] tbody,
+  table[data-stack] tr,
+  table[data-stack] td {
+    display: block;
+    width: 100%;
+  }
+  table[data-stack] tr {
+    position: relative;
+    padding: 0.875rem 1.25rem;
+  }
+  table[data-stack] td {
+    min-width: 0;
+    padding: 0.25rem 0 !important;
+    white-space: normal;
+  }
+  table[data-stack] td[data-label] {
+    display: grid;
+    grid-template-columns: minmax(5.5rem, 35%) minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+  table[data-stack] td[data-label]::before {
+    content: attr(data-label);
+    padding-top: 0.125rem;
+    font-family: var(--font-sans);
+    font-weight: 400;
+    font-size: 0.75rem;
+    color: var(--color-muted-foreground);
+  }
+  table[data-stack] td[data-actions] {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.75rem;
+    width: auto;
+    padding: 0 !important;
+  }
+  table[data-stack] tr:has(td[data-actions]) td:first-child {
+    padding-right: 3rem !important;
+  }
+}

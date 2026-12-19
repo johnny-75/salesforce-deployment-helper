@@ -22,8 +22,6 @@ import { meQuery } from "../lib/password-reset-api";
 import { isPublicPath, signedOutReason } from "../lib/session";
 import { sendToSignIn } from "../router";
 
-import { reportLovableError } from "../lib/lovable-error-reporting";
-
 function NotFoundComponent() {
   return (
     <div className="flex min-h-[70vh] flex-1 items-center justify-center px-4">
@@ -49,9 +47,6 @@ function NotFoundComponent() {
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
-  useEffect(() => {
-    reportLovableError(error, { boundary: "tanstack_root_error_component" });
-  }, [error]);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">

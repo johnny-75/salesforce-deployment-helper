@@ -1,10 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ApiErrorPanel } from "@/components/api-error-panel";
+import { ApiErrorPanel } from "@/components/feedback/api-error-panel";
 import { SignInCodeSteps } from "@/components/auth/sign-in-code-steps";
 import { OperatorAuthShell } from "@/components/operator/operator-auth-shell";
-import { formatDateTime } from "@/components/releases/labels";
+import { formatDateTime } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,15 +17,10 @@ import {
   type OperatorMfaStep,
   type OperatorSetupLink,
 } from "@/lib/operator-api";
+import { pageHead } from "@/lib/page-head";
 
 export const Route = createFileRoute("/operator/setup/$token")({
-  head: () => ({
-    meta: [
-      { title: "Set up your operator account · Operator console" },
-      { name: "referrer", content: "no-referrer" },
-      { name: "robots", content: "noindex" },
-    ],
-  }),
+  head: pageHead("Set up your operator account", { noReferrer: true, operator: true }),
   component: OperatorSetupPage,
 });
 

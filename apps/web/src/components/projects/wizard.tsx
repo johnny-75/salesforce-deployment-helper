@@ -2,11 +2,13 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, Check, Github, Loader, Lock, TriangleAlert, X } from "lucide-react";
-import { ApiErrorPanel } from "@/components/api-error-panel";
+import { ApiErrorPanel } from "@/components/feedback/api-error-panel";
 import { ConnectOrgForm } from "@/components/connections/connect-org-form";
-import { ExplainedNotice } from "@/components/connections/explained-notice";
-import { EmptyState, Panel } from "@/components/layout/page";
-import { formatDateTime } from "@/components/releases/labels";
+import { ExplainedNotice } from "@/components/feedback/explained-notice";
+import { ChoiceCard } from "@/components/forms/choice-card";
+import { Field } from "@/components/forms/field";
+import { EmptyState, Fact, Facts, LoadingRows, Panel } from "@/components/layout/page";
+import { formatDateTime } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -16,9 +18,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { useRedirectMutation } from "@/hooks/use-redirect-mutation";
 import { ApiError } from "@/lib/api-client";
 import {
   orgConnectionsQuery,
@@ -135,7 +136,9 @@ export function ProjectWizard({
                     position + 1
                   )}
                 </span>
-                <span className="min-w-0 truncate font-medium">{STEP_LABELS[name]}</span>
+                <span className="min-w-0 break-words font-medium leading-tight">
+                  {STEP_LABELS[name]}
+                </span>
               </button>
             </li>
           );
@@ -318,17 +321,18 @@ function NameStep({
           </Button>
         }
       >
-        <div className="max-w-xl space-y-1.5">
-          <Label htmlFor="project-name">Project name</Label>
-          <Input
-            id="project-name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            maxLength={100}
-            placeholder="Sales Cloud"
-            autoFocus
-          />
-        </div>
+        <Field label="Project name" id="project-name" className="max-w-xl">
+          {(props) => (
+            <Input
+              {...props}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              maxLength={100}
+              placeholder="Sales Cloud"
+              autoFocus
+            />
+          )}
+        </Field>
       </StepCard>
     </form>
   );
@@ -383,12 +387,10 @@ function RepositoryStep({
   useEffect(() => {
     if (synced) void refetch();
   }, [synced, refetch]);
-  const install = useMutation({
-    mutationFn: () => startGithubInstall({ projectDraftId: draft.id }),
-    gcTime: 0,
-    onSuccess: ({ installUrl }) => window.location.assign(installUrl),
-  });
-  const leaving = install.isPending || install.isSuccess;
+  const install = useRedirectMutation(() =>
+    startGithubInstall({ projectDraftId: draft.id }).then(({ installUrl }) => installUrl),
+  );
+  const leaving = install.leaving;
   const newest = draft.awaitingInstallation?.id;
   const list = [...(repositories.data?.repositories ?? [])].sort(
     (a, b) => Number(b.gitInstallationId === newest) - Number(a.gitInstallationId === newest),
@@ -425,7 +427,7 @@ function RepositoryStep({
         </p>
       )}
       {repositories.isPending ? (
-        <Skeleton className="h-16 w-full" />
+        <LoadingRows label="Loading repositories" rows={1} rowHeight="h-16" />
       ) : repositories.isError ? (
         <ApiErrorPanel
           error={repositories.error}
@@ -440,28 +442,23 @@ function RepositoryStep({
         <ul className="grid gap-2 lg:grid-cols-2">
           {list.map((repository) => (
             <li key={repository.id}>
-              <label className="flex h-full cursor-pointer items-start gap-3 rounded-lg border p-4 text-sm has-checked:border-primary has-checked:bg-accent/40">
-                <input
-                  type="radio"
-                  name="repository"
-                  className="mt-1 accent-primary"
-                  aria-label={repository.fullName}
-                  checked={chosen === repository.id}
-                  disabled={busy}
-                  onChange={() => pick(repository.id)}
-                />
-                <span className="min-w-0">
-                  <span className="flex items-center gap-1.5 font-medium">
+              <ChoiceCard
+                name="repository"
+                label={repository.fullName}
+                className="p-4"
+                checked={chosen === repository.id}
+                disabled={busy}
+                onChange={() => pick(repository.id)}
+                title={
+                  <span className="flex items-center gap-1.5">
                     {repository.private && (
                       <Lock size={14} aria-label="Private" className="text-muted-foreground" />
                     )}
                     <span className="break-all">{repository.fullName}</span>
                   </span>
-                  <span className="block text-muted-foreground">
-                    Default branch {repository.defaultBranch ?? "not read yet"}
-                  </span>
-                </span>
-              </label>
+                }
+                detail={`Default branch ${repository.defaultBranch ?? "not read yet"}`}
+              />
             </li>
           ))}
         </ul>
@@ -567,7 +564,7 @@ function OrgStep({
         <ApiErrorPanel error={refused} onRetry={() => setRefused(undefined)} retrying={false} />
       )}
       {orgs.isPending ? (
-        <Skeleton className="h-20 w-full" />
+        <LoadingRows label="Loading orgs" rows={1} rowHeight="h-20" />
       ) : orgs.isError ? (
         <ApiErrorPanel
           error={orgs.error}
@@ -715,20 +712,22 @@ function Summary({ draft }: { draft: ProjectDraft }) {
   const problems = problemsToShow(draft);
   return (
     <div className="space-y-4">
-      <dl className="space-y-3 text-sm">
-        <Row label="Name">{draft.values.name}</Row>
-        <Row label="Repository">
+      <Facts>
+        <Fact label="Name" fallback={NOT_CHOSEN}>
+          {draft.values.name}
+        </Fact>
+        <Fact label="Repository" fallback={NOT_CHOSEN}>
           {draft.values.repoConnectionId ? (repository?.fullName ?? "Chosen") : null}
-        </Row>
-        <Row label="Production org">
+        </Fact>
+        <Fact label="Production org" fallback={NOT_CHOSEN}>
           {draft.values.prodOrgConnectionId ? orgName(draft.values.prodOrgConnectionId) : null}
-        </Row>
-        <Row label="Validation sandboxes">
+        </Fact>
+        <Fact label="Validation sandboxes" fallback={NOT_CHOSEN}>
           {draft.values.validationOrgConnectionIds.length
             ? draft.values.validationOrgConnectionIds.map(orgName).join(", ")
             : null}
-        </Row>
-      </dl>
+        </Fact>
+      </Facts>
       {draft.sharedOrgs.map((org) => (
         <ExplainedNotice key={org.orgConnectionId} tone="warning" cause={org.message} />
       ))}
@@ -750,18 +749,7 @@ function Summary({ draft }: { draft: ProjectDraft }) {
   );
 }
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div>
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd
-        className={cn("break-words font-medium", !children && "font-normal text-muted-foreground")}
-      >
-        {children || "Not chosen yet"}
-      </dd>
-    </div>
-  );
-}
+const NOT_CHOSEN = "Not chosen yet";
 
 /** For pages that open a wizard that is gone: the link back to where a new one starts. */
 export function BackToProjects() {

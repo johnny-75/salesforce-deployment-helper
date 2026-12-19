@@ -1,10 +1,9 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { ApiErrorPanel } from "@/components/api-error-panel";
+import { QueryState } from "@/components/feedback/query-state";
 import { EmptyState, Page, Panel } from "@/components/layout/page";
-import { formatDateTime } from "@/components/releases/labels";
+import { formatDateTime } from "@/lib/format";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -14,14 +13,11 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { operatorAuditQuery, type OperatorAuditEvent } from "@/lib/operator-api";
+import { pageHead } from "@/lib/page-head";
+import { StackedCell, StackedTable } from "@/components/layout/stacked-table";
 
 export const Route = createFileRoute("/operator/audit")({
-  head: () => ({
-    meta: [
-      { title: "Operator audit log · Operator console" },
-      { name: "robots", content: "noindex" },
-    ],
-  }),
+  head: pageHead("Operator audit log", { operator: true }),
   component: OperatorAuditPage,
 });
 
@@ -33,53 +29,51 @@ function OperatorAuditPage() {
       title="Operator audit log"
       description="What operators did across all workspaces: sign-ins, workspaces created, invitations sent again and emergency recoveries. Entries can't be edited or deleted."
     >
-      {events.isPending ? (
-        <div className="space-y-3" role="status" aria-label="Loading the operator audit log">
-          <Skeleton className="h-12 w-full" />
-          <Skeleton className="h-12 w-full" />
-          <Skeleton className="h-12 w-full" />
-        </div>
-      ) : events.isError ? (
-        <ApiErrorPanel
-          error={events.error}
-          onRetry={() => void events.refetch()}
-          retrying={events.isFetching}
-        />
-      ) : rows.length === 0 ? (
-        <EmptyState title="No events yet">Operator actions appear here as they happen.</EmptyState>
-      ) : (
-        <>
-          <Panel flush aria-label="Events">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>When</TableHead>
-                  <TableHead>Operator</TableHead>
-                  <TableHead>What</TableHead>
-                  <TableHead>Details</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((event) => (
-                  <EventRow key={event.id} event={event} />
-                ))}
-              </TableBody>
-            </Table>
-          </Panel>
-          {events.hasNextPage && (
-            <div className="flex justify-center">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => void events.fetchNextPage()}
-                disabled={events.isFetchingNextPage}
-              >
-                {events.isFetchingNextPage ? "Loading…" : "Load older events"}
-              </Button>
-            </div>
-          )}
-        </>
-      )}
+      <QueryState
+        query={events}
+        loading="Loading the operator audit log"
+        rows={3}
+        isEmpty={() => rows.length === 0}
+        empty={
+          <EmptyState title="No events yet">
+            Operator actions appear here as they happen.
+          </EmptyState>
+        }
+      >
+        {() => (
+          <>
+            <Panel flush aria-label="Events">
+              <StackedTable>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>When</TableHead>
+                    <TableHead>Operator</TableHead>
+                    <TableHead>What</TableHead>
+                    <TableHead>Details</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((event) => (
+                    <EventRow key={event.id} event={event} />
+                  ))}
+                </TableBody>
+              </StackedTable>
+            </Panel>
+            {events.hasNextPage && (
+              <div className="flex justify-center">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void events.fetchNextPage()}
+                  disabled={events.isFetchingNextPage}
+                >
+                  {events.isFetchingNextPage ? "Loading…" : "Load older events"}
+                </Button>
+              </div>
+            )}
+          </>
+        )}
+      </QueryState>
     </Page>
   );
 }

@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { z } from "zod";
-import { ApiErrorPanel } from "@/components/api-error-panel";
+import { ApiErrorPanel } from "@/components/feedback/api-error-panel";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { SignInCodeSteps } from "@/components/auth/sign-in-code-steps";
 import { WorkspaceSso } from "@/components/auth/workspace-sso";
@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { ApiError } from "@/lib/api-client";
 import { discoverSso, login, type LoginResult, type SsoDiscovery } from "@/lib/mfa-api";
 import { safeReturnTo, ssoUrlWithReturn } from "@/lib/session";
+import { pageHead } from "@/lib/page-head";
 
 const text = z.string().optional().catch(undefined);
 const searchSchema = z.object({
@@ -30,12 +31,7 @@ const searchSchema = z.object({
 
 export const Route = createFileRoute("/login")({
   validateSearch: (search) => searchSchema.parse(search),
-  head: () => ({
-    meta: [
-      { title: "Sign in · Salesforce Prod Deployment Helper" },
-      { name: "referrer", content: "no-referrer" },
-    ],
-  }),
+  head: pageHead("Sign in", { noReferrer: true }),
   component: LoginPage,
 });
 

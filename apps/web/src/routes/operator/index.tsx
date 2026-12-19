@@ -2,12 +2,13 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Building2, Clock, LifeBuoy, MailWarning, Send, Users } from "lucide-react";
-import { ApiErrorPanel } from "@/components/api-error-panel";
+import { ApiErrorPanel } from "@/components/feedback/api-error-panel";
+import { QueryState } from "@/components/feedback/query-state";
 import { EmptyState, Page, Panel, StatCard, StatGrid } from "@/components/layout/page";
 import { CreateWorkspaceForm } from "@/components/operator/create-workspace-form";
 import { OneTimeLinkPanel } from "@/components/operator/one-time-link-panel";
 import { RecoveryDialog } from "@/components/operator/recovery-dialog";
-import { formatDateTime } from "@/components/releases/labels";
+import { formatDateTime } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { StatusIndicator } from "@/components/ui/status-indicator";
@@ -28,11 +29,11 @@ import {
   type OneTimeLink,
   type OperatorWorkspace,
 } from "@/lib/operator-api";
+import { pageHead } from "@/lib/page-head";
+import { StackedCell, StackedTable } from "@/components/layout/stacked-table";
 
 export const Route = createFileRoute("/operator/")({
-  head: () => ({
-    meta: [{ title: "Workspaces · Operator console" }, { name: "robots", content: "noindex" }],
-  }),
+  head: pageHead("Workspaces", { operator: true }),
   component: OperatorWorkspacesPage,
 });
 
@@ -81,43 +82,42 @@ function OperatorWorkspacesPage() {
       {link && <OneTimeLinkPanel link={link} onDismiss={() => setLink(undefined)} />}
       <div className="grid items-start gap-6 min-[1700px]:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="order-last min-w-0 min-[1700px]:order-none">
-          {workspaces.isPending ? (
-            <p role="status">Loading workspaces…</p>
-          ) : workspaces.isError ? (
-            <ApiErrorPanel
-              error={workspaces.error}
-              onRetry={() => void workspaces.refetch()}
-              retrying={workspaces.isFetching}
-            />
-          ) : list.length === 0 ? (
-            <EmptyState title="No workspaces yet">
-              Create the first one with the form on this page.
-            </EmptyState>
-          ) : (
-            <Panel flush aria-label="All workspaces">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Workspace</TableHead>
-                    <TableHead>Created</TableHead>
-                    <TableHead>Users</TableHead>
-                    <TableHead>First admin</TableHead>
-                    <TableHead>Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {list.map((workspace) => (
-                    <WorkspaceRow
-                      key={workspace.id}
-                      workspace={workspace}
-                      onLink={setLink}
-                      onRecover={() => setRecovering(workspace)}
-                    />
-                  ))}
-                </TableBody>
-              </Table>
-            </Panel>
-          )}
+          <QueryState
+            query={workspaces}
+            loading="Loading workspaces"
+            isEmpty={() => list.length === 0}
+            empty={
+              <EmptyState title="No workspaces yet">
+                Create the first one with the form on this page.
+              </EmptyState>
+            }
+          >
+            {() => (
+              <Panel flush aria-label="All workspaces">
+                <StackedTable>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Workspace</TableHead>
+                      <TableHead>Created</TableHead>
+                      <TableHead>Users</TableHead>
+                      <TableHead>First admin</TableHead>
+                      <TableHead>Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {list.map((workspace) => (
+                      <WorkspaceRow
+                        key={workspace.id}
+                        workspace={workspace}
+                        onLink={setLink}
+                        onRecover={() => setRecovering(workspace)}
+                      />
+                    ))}
+                  </TableBody>
+                </StackedTable>
+              </Panel>
+            )}
+          </QueryState>
         </div>
         <Panel
           title="Create workspace"

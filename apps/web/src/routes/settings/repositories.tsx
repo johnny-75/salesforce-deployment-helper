@@ -1,14 +1,19 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { ExternalLink, FolderGit2, Github, Lock, RefreshCw, TriangleAlert } from "lucide-react";
-import { ApiErrorPanel } from "@/components/api-error-panel";
-import { ExplainedNotice } from "@/components/connections/explained-notice";
+import { ApiErrorPanel } from "@/components/feedback/api-error-panel";
+import { ExplainedNotice } from "@/components/feedback/explained-notice";
+import { QueryState } from "@/components/feedback/query-state";
+import { combineQueries } from "@/lib/queries";
+import { SuccessNotice } from "@/components/feedback/success-notice";
 import { EmptyState, Page, Panel, StatCard, StatGrid } from "@/components/layout/page";
-import { formatDateTime } from "@/components/releases/labels";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { StatusIndicator } from "@/components/ui/status-indicator";
+import { usePermission } from "@/hooks/use-permission";
+import { useRedirectMutation } from "@/hooks/use-redirect-mutation";
+import { useTrackedRefresh } from "@/hooks/use-tracked-refresh";
+import { formatDateTime, plural } from "@/lib/format";
 import {
   Table,
   TableBody,
@@ -25,35 +30,36 @@ import {
   installationsQuery,
   repositoriesQuery,
   startGithubInstall,
-  stillWaiting,
   syncInstallation,
   type GitInstallation,
-  type PendingRefresh,
 } from "@/lib/connections-api";
-import { meQuery } from "@/lib/password-reset-api";
+import { pageHead } from "@/lib/page-head";
+import { StackedCell, StackedTable } from "@/components/layout/stacked-table";
 
 export const Route = createFileRoute("/settings/repositories")({
   validateSearch: (search) => callbackSearchSchema.parse(search),
-  head: () => ({ meta: [{ title: "Repositories · Salesforce Prod Deployment Helper" }] }),
+  head: pageHead("Repositories"),
   component: RepositoriesPage,
 });
 
 function RepositoriesPage() {
   const search = Route.useSearch();
-  const me = useQuery(meQuery);
-  const manage = canManageConnections(me.data?.permissions ?? []);
+  const manage = usePermission(canManageConnections);
   const client = useQueryClient();
-  const [pending, setPending] = useState<PendingRefresh[]>([]);
-  const installations = useQuery({
-    ...installationsQuery,
-    refetchInterval: (query) =>
-      pending.length ||
-      query.state.data?.installations.some(
+  const {
+    query: installations,
+    track,
+    isWaiting,
+  } = useTrackedRefresh({
+    query: installationsQuery,
+    items: (data) => data.installations,
+    stamp: (installation) => installation.lastSyncedAt,
+    // Just installed: keep polling until its first sync has listed the repositories.
+    pollWhile: (data) =>
+      data.installations.some(
         (installation) =>
           installation.id === search.gitInstallationId && !installation.lastSyncedAt,
-      )
-        ? 2000
-        : false,
+      ),
   });
   const repositories = useQuery(repositoriesQuery);
   const installs = installations.data?.installations ?? [];
@@ -63,29 +69,14 @@ function RepositoriesPage() {
     // A finished sync may have added, renamed or disabled repositories.
     void client.invalidateQueries({ queryKey: ["repo-connections"] });
   }, [client, syncedAt]);
-  useEffect(() => {
-    if (!pending.length || !installations.data) return;
-    const remaining = pending.filter((sync) =>
-      stillWaiting(
-        sync,
-        installations.data.installations.find((installation) => installation.id === sync.id)
-          ?.lastSyncedAt,
-        Date.now(),
-      ),
-    );
-    if (remaining.length !== pending.length) setPending(remaining);
-  }, [installations.data, installations.dataUpdatedAt, pending]);
 
-  const install = useMutation({
-    mutationFn: () => startGithubInstall(),
-    gcTime: 0,
-    onSuccess: ({ installUrl }) => window.location.assign(installUrl),
-  });
-  const leaving = install.isPending || install.isSuccess;
+  const install = useRedirectMutation(() =>
+    startGithubInstall().then(({ installUrl }) => installUrl),
+  );
+  const leaving = install.leaving;
   const failure = callbackError(search, "GitHub");
   const added = installs.find((installation) => installation.id === search.gitInstallationId);
   const selectable = repos.filter((repository) => repository.selectable).length;
-  const error = installations.error ?? repositories.error;
   return (
     <Page
       title="Repositories"
@@ -137,109 +128,101 @@ function RepositoriesPage() {
         />
       )}
       {added && (
-        <p role="status" className="text-sm text-success">
+        <SuccessNotice>
           The GitHub App is installed on {added.accountLogin}.{" "}
           {added.lastSyncedAt ? "" : "We are listing its repositories now."}
-        </p>
+        </SuccessNotice>
       )}
       {search.updated === "github" && (
-        <p role="status" className="text-sm text-success">
+        <SuccessNotice>
           The repository selection was changed on GitHub and is up to date here.
-        </p>
+        </SuccessNotice>
       )}
-      {error ? (
-        <ApiErrorPanel
-          error={error}
-          onRetry={() => void (installations.isError ? installations : repositories).refetch()}
-          retrying={installations.isFetching || repositories.isFetching}
-        />
-      ) : installations.isPending || repositories.isPending ? (
-        <div className="space-y-3" role="status" aria-label="Loading repositories">
-          <Skeleton className="h-20 w-full" />
-          <Skeleton className="h-20 w-full" />
-        </div>
-      ) : installs.length === 0 ? (
-        <EmptyState title="The GitHub App is not installed yet.">
-          {manage
-            ? 'Install it and choose "Only select repositories" on GitHub, so the app can read just the repositories you pick.'
-            : "Ask a workspace admin to install the GitHub App on the repositories your projects need."}
-        </EmptyState>
-      ) : (
-        <div className="grid items-start gap-6 xl:grid-cols-[24rem_minmax(0,1fr)]">
-          <div className="space-y-6">
-            {installs.map((installation) => (
-              <InstallationPanel
-                key={installation.id}
-                installation={installation}
-                manage={manage}
-                waiting={pending.some((sync) => sync.id === installation.id)}
-                onQueued={(sync) =>
-                  setPending((current) => [
-                    ...current.filter((existing) => existing.id !== sync.id),
-                    sync,
-                  ])
-                }
-              />
-            ))}
-          </div>
-          <Panel
-            title="Repositories"
-            description="Only selectable repositories can be picked for a project."
-            flush
-          >
-            {repos.length === 0 ? (
-              <p className="p-5 text-sm text-muted-foreground">
-                No repository has been listed yet. If you just installed the app, this takes a few
-                seconds.
-              </p>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Repository</TableHead>
-                    <TableHead>Default branch</TableHead>
-                    <TableHead>Status</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {repos.map((repository) => (
-                    <TableRow key={repository.id}>
-                      <TableCell>
-                        <a
-                          href={repository.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 font-medium underline-offset-4 hover:underline"
-                        >
-                          {repository.private && (
-                            <Lock
-                              size={14}
-                              aria-label="Private"
-                              className="text-muted-foreground"
-                            />
-                          )}
-                          <span className="break-all">{repository.fullName}</span>
-                        </a>
-                      </TableCell>
-                      <TableCell className="font-mono text-xs">
-                        {repository.defaultBranch ?? "Known after the next sync"}
-                      </TableCell>
-                      <TableCell>
-                        <StatusIndicator tone={repository.selectable ? "success" : "danger"}>
-                          {repository.selectable
-                            ? "Selectable"
-                            : (repository.disabledReasonText ??
-                              "Not selectable: its installation is not active.")}
-                        </StatusIndicator>
-                      </TableCell>
+      <QueryState
+        query={combineQueries(installations, repositories)}
+        loading="Loading repositories"
+        rowHeight="h-20"
+        isEmpty={([data]) => data.installations.length === 0}
+        empty={
+          <EmptyState title="The GitHub App is not installed yet.">
+            {manage
+              ? 'Install it and choose "Only select repositories" on GitHub, so the app can read just the repositories you pick.'
+              : "Ask a workspace admin to install the GitHub App on the repositories your projects need."}
+          </EmptyState>
+        }
+      >
+        {() => (
+          <div className="grid items-start gap-6 xl:grid-cols-[24rem_minmax(0,1fr)]">
+            <div className="space-y-6">
+              {installs.map((installation) => (
+                <InstallationPanel
+                  key={installation.id}
+                  installation={installation}
+                  manage={manage}
+                  waiting={isWaiting(installation.id)}
+                  onQueued={() => track(installation)}
+                />
+              ))}
+            </div>
+            <Panel
+              title="Repositories"
+              description="Only selectable repositories can be picked for a project."
+              flush
+            >
+              {repos.length === 0 ? (
+                <p className="p-5 text-sm text-muted-foreground">
+                  No repository has been listed yet. If you just installed the app, this takes a few
+                  seconds.
+                </p>
+              ) : (
+                <StackedTable>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Repository</TableHead>
+                      <TableHead>Default branch</TableHead>
+                      <TableHead>Status</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-          </Panel>
-        </div>
-      )}
+                  </TableHeader>
+                  <TableBody>
+                    {repos.map((repository) => (
+                      <TableRow key={repository.id}>
+                        <StackedCell>
+                          <a
+                            href={repository.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 font-medium underline-offset-4 hover:underline"
+                          >
+                            {repository.private && (
+                              <Lock
+                                size={14}
+                                aria-label="Private"
+                                className="text-muted-foreground"
+                              />
+                            )}
+                            <span className="break-all">{repository.fullName}</span>
+                          </a>
+                        </StackedCell>
+                        <StackedCell label="Default branch" className="font-mono text-xs">
+                          {repository.defaultBranch ?? "Known after the next sync"}
+                        </StackedCell>
+                        <StackedCell label="Status">
+                          <StatusIndicator tone={repository.selectable ? "success" : "danger"}>
+                            {repository.selectable
+                              ? "Selectable"
+                              : (repository.disabledReasonText ??
+                                "Not selectable: its installation is not active.")}
+                          </StatusIndicator>
+                        </StackedCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </StackedTable>
+              )}
+            </Panel>
+          </div>
+        )}
+      </QueryState>
     </Page>
   );
 }
@@ -253,18 +236,14 @@ function InstallationPanel({
   installation: GitInstallation;
   manage: boolean;
   waiting: boolean;
-  onQueued: (sync: PendingRefresh) => void;
+  onQueued: () => void;
 }) {
   const client = useQueryClient();
   const status = installationStatus(installation);
   const sync = useMutation({
     mutationFn: () => syncInstallation(installation.id),
     onSuccess: () => {
-      onQueued({
-        id: installation.id,
-        previous: installation.lastSyncedAt,
-        until: Date.now() + 60000,
-      });
+      onQueued();
       void client.invalidateQueries({ queryKey: ["git-installations"] });
     },
   });
@@ -279,9 +258,8 @@ function InstallationPanel({
       <div className="space-y-3 text-sm">
         <StatusIndicator tone={status.tone}>{status.label}</StatusIndicator>
         <p className="text-muted-foreground">
-          {installation.activeRepositoryCount} active{" "}
-          {installation.activeRepositoryCount === 1 ? "repository" : "repositories"} · Last synced{" "}
-          {formatDateTime(installation.lastSyncedAt) ?? "not yet"}
+          {plural(installation.activeRepositoryCount, "active repository", "active repositories")} ·
+          Last synced {formatDateTime(installation.lastSyncedAt) ?? "not yet"}
         </p>
         {installation.warning && (
           <ExplainedNotice

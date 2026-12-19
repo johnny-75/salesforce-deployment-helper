@@ -2,8 +2,8 @@ import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { TriangleAlert } from "lucide-react";
-import { Page, Panel } from "@/components/layout/page";
-import { ApiErrorPanel } from "@/components/api-error-panel";
+import { LoadingRows, Page, Panel } from "@/components/layout/page";
+import { ApiErrorPanel } from "@/components/feedback/api-error-panel";
 import { CodeField } from "@/components/auth/code-field";
 import { RecoveryCodesPanel } from "@/components/auth/recovery-codes-panel";
 import { Button } from "@/components/ui/button";
@@ -13,9 +13,10 @@ import { Label } from "@/components/ui/label";
 import { ApiError } from "@/lib/api-client";
 import { generateRecoveryCodes, recoveryCodesAreLow } from "@/lib/mfa-api";
 import { meQuery } from "@/lib/password-reset-api";
+import { pageHead } from "@/lib/page-head";
 
 export const Route = createFileRoute("/security")({
-  head: () => ({ meta: [{ title: "Security · Salesforce Prod Deployment Helper" }] }),
+  head: pageHead("Security"),
   component: SecurityPage,
 });
 
@@ -66,7 +67,7 @@ function SecurityPage() {
           )}
         </div>
       ) : me.isPending ? (
-        <p role="status">Loading your account…</p>
+        <LoadingRows label="Loading your account" />
       ) : (
         <div className="grid items-start gap-6 lg:grid-cols-2 2xl:grid-cols-3">
           <Panel title="Your sign-in">

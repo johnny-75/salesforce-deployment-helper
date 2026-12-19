@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { KeyRound, MailPlus, TriangleAlert } from "lucide-react";
-import { ApiErrorPanel } from "@/components/api-error-panel";
-import { formatDateTime } from "@/components/releases/labels";
+import { ApiErrorPanel } from "@/components/feedback/api-error-panel";
+import { formatDateTime } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -18,6 +18,7 @@ import {
   type OneTimeLink,
   type OperatorWorkspace,
 } from "@/lib/operator-api";
+import { Field } from "@/components/forms/field";
 
 type Command = { type: "reset"; userId: string } | { type: "invite"; email: string };
 
@@ -83,23 +84,28 @@ export function RecoveryDialog({
           workspace's audit log and the operator audit log with your note, and every active admin of
           the workspace is emailed about it.
         </DialogDescription>
-        <div className="space-y-1.5">
-          <Label htmlFor="recovery-confirmation">How did you confirm this request?</Label>
-          <Textarea
-            id="recovery-confirmation"
-            required
-            rows={3}
-            maxLength={1000}
-            placeholder="Support ticket SUP-1042; called back the CTO on the number in the contract"
-            aria-describedby="recovery-confirmation-help"
-            value={confirmation}
-            onChange={(e) => setConfirmation(e.target.value)}
-          />
-          <p id="recovery-confirmation-help" className="text-xs text-muted-foreground">
-            Required, at least {CONFIRMATION_MIN} characters. The workspace's admins will see this
-            note.
-          </p>
-        </div>
+        <Field
+          label="How did you confirm this request?"
+          id="recovery-confirmation"
+          hint={
+            <>
+              Required, at least {CONFIRMATION_MIN} characters. The workspace's admins will see this
+              note.
+            </>
+          }
+        >
+          {(props) => (
+            <Textarea
+              {...props}
+              required
+              rows={3}
+              maxLength={1000}
+              placeholder="Support ticket SUP-1042; called back the CTO on the number in the contract"
+              value={confirmation}
+              onChange={(e) => setConfirmation(e.target.value)}
+            />
+          )}
+        </Field>
         {error != null && (
           <ApiErrorPanel error={error} onRetry={() => setError(undefined)} retrying={false} />
         )}

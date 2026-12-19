@@ -8,8 +8,8 @@ import {
   orgStatus,
   startGithubInstall,
   startOrgConnect,
-  stillWaiting,
 } from "./connections-api";
+import { stillWaiting } from "@/hooks/use-tracked-refresh";
 
 afterEach(() => vi.unstubAllGlobals());
 const answer = (body: unknown, status = 200) =>

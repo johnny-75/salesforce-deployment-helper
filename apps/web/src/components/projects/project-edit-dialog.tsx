@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiErrorPanel } from "@/components/api-error-panel";
+import { ApiErrorPanel } from "@/components/feedback/api-error-panel";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -10,7 +10,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -31,6 +30,7 @@ import {
   type ProjectSettings,
 } from "@/lib/projects-api";
 import { SettingsFields } from "./settings-fields";
+import { Field } from "@/components/forms/field";
 
 /** Changes a project's settings; only what differs is sent, and the API checks each change. */
 export function ProjectEditDialog({
@@ -113,69 +113,72 @@ export function ProjectEditDialog({
           }}
         >
           <div className="grid gap-x-6 gap-y-5 md:grid-cols-2">
-            <div className="space-y-1.5 md:col-span-2">
-              <Label htmlFor="edit-name">Project name</Label>
-              <Input
-                id="edit-name"
-                value={value.name}
-                maxLength={100}
-                onChange={(event) => setValue({ ...value, name: event.target.value })}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-repository">Repository</Label>
-              <Select
-                value={value.repoConnectionId ?? ""}
-                onValueChange={(repoConnectionId) => setValue({ ...value, repoConnectionId })}
-              >
-                <SelectTrigger id="edit-repository">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {!repos.some((repository) => repository.id === project.repository.id) && (
-                    <SelectItem value={project.repository.id}>
-                      {project.repository.fullName}
-                    </SelectItem>
-                  )}
-                  {repos.map((repository) => (
-                    <SelectItem key={repository.id} value={repository.id}>
-                      {repository.fullName}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-production">Production org</Label>
-              <Select
-                value={value.prodOrgConnectionId ?? ""}
-                onValueChange={(prodOrgConnectionId) =>
-                  setValue({
-                    ...value,
-                    prodOrgConnectionId,
-                    validationOrgConnectionIds: value.validationOrgConnectionIds.filter(
-                      (id) => id !== prodOrgConnectionId,
-                    ),
-                  })
-                }
-              >
-                <SelectTrigger id="edit-production">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {!production.some((org) => org.id === project.prodOrg.id) && (
-                    <SelectItem value={project.prodOrg.id}>
-                      {project.prodOrg.orgName ?? project.prodOrg.orgId}
-                    </SelectItem>
-                  )}
-                  {production.map((org) => (
-                    <SelectItem key={org.id} value={org.id}>
-                      {orgLabel(org)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <Field label="Project name" id="edit-name" className="md:col-span-2">
+              {(props) => (
+                <Input
+                  {...props}
+                  value={value.name}
+                  maxLength={100}
+                  onChange={(event) => setValue({ ...value, name: event.target.value })}
+                />
+              )}
+            </Field>
+            <Field label="Repository" id="edit-repository">
+              {(props) => (
+                <Select
+                  value={value.repoConnectionId ?? ""}
+                  onValueChange={(repoConnectionId) => setValue({ ...value, repoConnectionId })}
+                >
+                  <SelectTrigger {...props}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {!repos.some((repository) => repository.id === project.repository.id) && (
+                      <SelectItem value={project.repository.id}>
+                        {project.repository.fullName}
+                      </SelectItem>
+                    )}
+                    {repos.map((repository) => (
+                      <SelectItem key={repository.id} value={repository.id}>
+                        {repository.fullName}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </Field>
+            <Field label="Production org" id="edit-production">
+              {(props) => (
+                <Select
+                  value={value.prodOrgConnectionId ?? ""}
+                  onValueChange={(prodOrgConnectionId) =>
+                    setValue({
+                      ...value,
+                      prodOrgConnectionId,
+                      validationOrgConnectionIds: value.validationOrgConnectionIds.filter(
+                        (id) => id !== prodOrgConnectionId,
+                      ),
+                    })
+                  }
+                >
+                  <SelectTrigger {...props}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {!production.some((org) => org.id === project.prodOrg.id) && (
+                      <SelectItem value={project.prodOrg.id}>
+                        {project.prodOrg.orgName ?? project.prodOrg.orgId}
+                      </SelectItem>
+                    )}
+                    {production.map((org) => (
+                      <SelectItem key={org.id} value={org.id}>
+                        {orgLabel(org)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </Field>
             <fieldset className="md:col-span-2">
               <legend className="text-sm font-medium">Validation sandboxes</legend>
               <p className="text-xs text-muted-foreground">

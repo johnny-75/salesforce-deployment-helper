@@ -2,13 +2,14 @@ import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
-import { ApiErrorPanel } from "@/components/api-error-panel";
+import { ApiErrorPanel } from "@/components/feedback/api-error-panel";
 import { SignInCodeSteps } from "@/components/auth/sign-in-code-steps";
 import { OperatorAuthShell } from "@/components/operator/operator-auth-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { operatorLogin, operatorVerify, type OperatorMfaStep } from "@/lib/operator-api";
+import { pageHead } from "@/lib/page-head";
 
 const text = z.string().optional().catch(undefined);
 const searchSchema = z.object({
@@ -21,13 +22,7 @@ const searchSchema = z.object({
 
 export const Route = createFileRoute("/operator/login")({
   validateSearch: (search) => searchSchema.parse(search),
-  head: () => ({
-    meta: [
-      { title: "Sign in · Operator console" },
-      { name: "referrer", content: "no-referrer" },
-      { name: "robots", content: "noindex" },
-    ],
-  }),
+  head: pageHead("Sign in", { noReferrer: true, operator: true }),
   component: OperatorLoginPage,
 });
 

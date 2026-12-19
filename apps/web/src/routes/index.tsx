@@ -11,19 +11,19 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { z } from "zod";
-import { ApiErrorPanel } from "@/components/api-error-panel";
+import { QueryState } from "@/components/feedback/query-state";
 import { EmptyState, Page, Panel, StatCard, StatGrid } from "@/components/layout/page";
 import { StateBadge } from "@/components/releases/badges";
-import { formatDateTime, shortSha } from "@/components/releases/labels";
+import { formatDateTime, shortSha } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { StatusIndicator } from "@/components/ui/status-indicator";
-import { Skeleton } from "@/components/ui/skeleton";
 import { apiGet } from "@/lib/api-client";
 import { recoveryCodesAreLow } from "@/lib/mfa-api";
 import { meQuery } from "@/lib/password-reset-api";
 import { isInProgress } from "@/lib/release-report";
 import { releasesQuery } from "@/lib/releases-api";
 import { canManageUsers } from "@/lib/users-api";
+import { pageHead } from "@/lib/page-head";
 
 const healthOptions = queryOptions({
   queryKey: ["health"],
@@ -33,19 +33,7 @@ const healthOptions = queryOptions({
 });
 
 export const Route = createFileRoute("/")({
-  head: () => ({
-    meta: [
-      { title: "Salesforce Prod Deployment Helper" },
-      { name: "description", content: "Salesforce Prod Deployment Helper application status." },
-      { property: "og:title", content: "Salesforce Prod Deployment Helper" },
-      {
-        property: "og:description",
-        content: "Salesforce Prod Deployment Helper application status.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
+  head: pageHead("Overview"),
   component: Index,
 });
 
@@ -159,45 +147,41 @@ function Index() {
             </Button>
           }
         >
-          {releases.isPending ? (
-            <div className="space-y-3" role="status" aria-label="Loading releases">
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
-            </div>
-          ) : releases.isError ? (
-            <ApiErrorPanel
-              error={releases.error}
-              onRetry={() => void releases.refetch()}
-              retrying={releases.isFetching}
-            />
-          ) : recent.length === 0 ? (
-            <EmptyState title="No releases yet">
-              Create a release from a branch to run its checks; it will show up here.
-            </EmptyState>
-          ) : (
-            <ul className="divide-y">
-              {recent.map((release) => (
-                <li key={release.id}>
-                  <Link
-                    to="/releases/$releaseId"
-                    params={{ releaseId: release.id }}
-                    className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5 transition-colors hover:bg-muted/60"
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium">{release.branch}</span>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {release.projectName ? `${release.projectName} · ` : ""}
-                        <span className="font-mono">{shortSha(release.commitSha)}</span>
-                        {release.updatedAt ? ` · ${formatDateTime(release.updatedAt)}` : ""}
+          <QueryState
+            query={releases}
+            loading="Loading releases"
+            rows={3}
+            isEmpty={() => recent.length === 0}
+            empty={
+              <EmptyState title="No releases yet">
+                Create a release from a branch to run its checks; it will show up here.
+              </EmptyState>
+            }
+          >
+            {() => (
+              <ul className="divide-y">
+                {recent.map((release) => (
+                  <li key={release.id}>
+                    <Link
+                      to="/releases/$releaseId"
+                      params={{ releaseId: release.id }}
+                      className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5 transition-colors hover:bg-muted/60"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium">{release.branch}</span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {release.projectName ? `${release.projectName} · ` : ""}
+                          <span className="font-mono">{shortSha(release.commitSha)}</span>
+                          {release.updatedAt ? ` · ${formatDateTime(release.updatedAt)}` : ""}
+                        </span>
                       </span>
-                    </span>
-                    <StateBadge state={release.state} />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
+                      <StateBadge state={release.state} />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </QueryState>
         </Panel>
 
         <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-1">

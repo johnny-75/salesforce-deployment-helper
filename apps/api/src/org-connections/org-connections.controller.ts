@@ -19,18 +19,10 @@ import {
   requestContext,
 } from '../auth/principal.js';
 import { parse } from '../errors/validation.js';
+import { redirectBrowser } from '../http/redirect.js';
+import { stringFields } from '../http/request-input.js';
 import { orgConnectionIdSchema, startOrgConnectionSchema } from './org-connections.schemas.js';
 import { type OrgConnectionDto, OrgConnectionsService } from './org-connections.service.js';
-
-function strings(input: unknown): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (input && typeof input === 'object') {
-    for (const [key, value] of Object.entries(input)) {
-      if (typeof value === 'string') out[key] = value;
-    }
-  }
-  return out;
-}
 
 /**
  * Salesforce orgs connected to the workspace. Everyone signed in can see them (projects point at
@@ -77,14 +69,12 @@ export class OrgConnectionsController {
     @Res() reply: AuthReply,
   ): Promise<void> {
     const binding = parseCookies(request.headers.cookie)[ORG_CONNECT_FLOW_COOKIE];
-    const location = await this.orgs.callback(strings(query), binding, requestContext(request));
-    reply
-      .status(302)
-      .header('set-cookie', this.orgs.cookieCleared())
-      .header('location', location)
-      .header('cache-control', 'no-store')
-      .header('referrer-policy', 'no-referrer')
-      .send();
+    const location = await this.orgs.callback(
+      stringFields(query),
+      binding,
+      requestContext(request),
+    );
+    redirectBrowser(reply, location, { cookie: this.orgs.cookieCleared() });
   }
 
   @Get(':id')
