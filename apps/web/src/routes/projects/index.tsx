@@ -144,7 +144,7 @@ function ProjectsPage() {
         empty={
           <EmptyState title="No projects yet.">
             {manage
-              ? "Start with New project: name it, pick its repository, its production org and the sandboxes to validate in."
+              ? "Start with New project: name it, pick its repository and its production org, and optionally sandboxes."
               : limited
                 ? "You have access to selected projects only, and none are chosen yet. Ask a workspace admin to give you a role in your team’s projects."
                 : "An admin or release manager can create the first project."}

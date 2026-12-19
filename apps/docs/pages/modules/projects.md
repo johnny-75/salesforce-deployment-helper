@@ -1,6 +1,6 @@
 # Projects
 
-A project ties one Git repository to one Salesforce production org, plus the sandboxes its releases are validated in and the settings every release follows: the release branch pattern, the API version, the shipping mode and the policy. Every release, check run and deploy belongs to a project, so it always knows where its code comes from and where it goes. Orgs and repositories stay workspace-wide [connections](/modules/salesforce-orgs) that several projects can share.
+A project ties one Git repository to one Salesforce production org, optional sandboxes for extra checks, and the settings every release follows: the release branch pattern, the API version, the shipping mode and the policy. Every release, check run and deploy belongs to a project, so it always knows where its code comes from and where it goes. Orgs and repositories stay workspace-wide [connections](/modules/salesforce-orgs) that several projects can share.
 
 Projects are created in the **New project** wizard. The wizard can connect a missing org or install the GitHub App without losing what was entered, because its progress is kept on the server.
 
@@ -9,35 +9,39 @@ Projects are created in the **New project** wizard. The wizard can connect a mis
 ## Prerequisites
 
 - [Sign-in and RBAC](/modules/auth-rbac): creating projects and changing their settings need `projects.manage` (admins and release managers). Everyone in the workspace can read projects, except that a user an admin [limited to selected projects](#who-has-access) sees only those.
-- At least one production org and one sandbox [connected](/modules/salesforce-orgs) and checked, and a [repository](/modules/github-repositories) the GitHub App can read. The wizard can connect them on the way (admins only).
+- A production org [connected](/modules/salesforce-orgs) and checked (sandboxes are optional), and a [repository](/modules/github-repositories) the GitHub App can read. The wizard can connect them on the way (admins only).
+
+## Why sandboxes are optional
+
+Releases are validated against the production org itself, with a check-only deploy. Only a validation in production can be reused for a quick deploy to production, and a sandbox that has drifted from production can pass a release that production would refuse. Sandboxes are therefore optional. Checks that need one, such as test-restoring a backup into a sandbox or comparing installed packages with a sandbox, are skipped for a project without sandboxes. The API fields keep their names (`validationOrgConnectionIds`, `validationOrgs`).
 
 ## How it works
 
 ### Settings
 
-| Setting                | Default                            | Rules                                                                                                                         |
-| ---------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Name                   | —                                  | 1–100 characters, unique in the workspace, ignoring case.                                                                     |
-| Repository             | —                                  | A repository the GitHub App can read now (`selectable`).                                                                      |
-| Release branch pattern | `release/*`                        | A Git branch name; `*` matches any characters except `/`. No `..`, `//`, leading or trailing `/`, or parts ending in `.lock`. |
-| Production org         | —                                  | A connected org that Salesforce says is a production org (`Organization.IsSandbox = false`).                                  |
-| Validation sandboxes   | —                                  | 1–10 connected sandboxes, in order (the first is the default). The production org can't be one.                               |
-| API version            | Empty: the newest the org supports | `NN.0`, never above what the production org supports.                                                                         |
-| Mode                   | `both`                             | `self_deploy` (Mode A), `ci_gate` (Mode B) or `both`.                                                                         |
-| Default test level     | `RunLocalTests`                    | `RunLocalTests` or `RunSpecifiedTests`.                                                                                       |
-| Who may override       | Admins and release managers        | At least one of `admin`, `release_manager` (the roles that hold `blockers.override`).                                         |
+| Setting                | Default                            | Rules                                                                                                                                             |
+| ---------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Name                   | —                                  | 1–100 characters, unique in the workspace, ignoring case.                                                                                         |
+| Repository             | —                                  | A repository the GitHub App can read now (`selectable`).                                                                                          |
+| Release branch pattern | `release/*`                        | A Git branch name; `*` matches any characters except `/`. No `..`, `//`, leading or trailing `/`, or parts ending in `.lock`.                     |
+| Production org         | —                                  | A connected org that Salesforce says is a production org (`Organization.IsSandbox = false`).                                                      |
+| Sandboxes              | None                               | Optional: 0–10 connected sandboxes, in order (the first is the default). The production org can't be one. See [why](#why-sandboxes-are-optional). |
+| API version            | Empty: the newest the org supports | `NN.0`, never above what the production org supports.                                                                                             |
+| Mode                   | `both`                             | `self_deploy` (Mode A), `ci_gate` (Mode B) or `both`.                                                                                             |
+| Default test level     | `RunLocalTests`                    | `RunLocalTests` or `RunSpecifiedTests`.                                                                                                           |
+| Who may override       | Admins and release managers        | At least one of `admin`, `release_manager` (the roles that hold `blockers.override`).                                                             |
 
 The default test level and who may override are the project's **policy**, stored as typed JSON with a schema version (`{ "version": 1, "defaultTestLevel": …, "overrideRoles": […] }`), so later policy fields can be added and old rows migrated.
 
 ### The New project wizard
 
-The steps are **name → repository → production org → validation sandboxes → settings**. Each step saves to a **draft** on the server:
+The steps are **name → repository → production org → sandboxes (optional, with **Skip**) → settings**. Each step saves to a **draft** on the server:
 
 - A draft belongs to the user who started it. Nobody else can see it, not even admins, and other workspaces can't reach it.
 - It expires **24 hours after its last change**. Coming back within that time (from **Projects → Unfinished**, `GET /v1/project-drafts`) resumes it at the same step with everything entered.
 - Nothing is a project until **Finish**. Finishing checks everything again, creates the project, deletes the draft and writes the `project.created` audit event, all in one transaction. A cancelled or expired wizard leaves nothing behind.
 
-Each save checks the values it changes and refuses those that can never work, with a cause and a fix: a sandbox as the production org, a production org as a validation sandbox, a name in use, an API version above the org's, a repository the app can't read. Reading a draft also lists `problems` for everything chosen so far, because an org's real type is only known once the worker has checked it.
+Each save checks the values it changes and refuses those that can never work, with a cause and a fix: a sandbox as the production org, a production org as one of its sandboxes, a name in use, an API version above the org's, a repository the app can't read. Reading a draft also lists `problems` for everything chosen so far, because an org's real type is only known once the worker has checked it.
 
 ### Connecting an org or installing the app from the wizard
 
@@ -46,7 +50,7 @@ wizard ──POST /v1/org-connections/oauth/start { orgType, projectDraftId }─
             (flow row: PKCE verifier, browser binding, projectDraftId)
 browser ──── Salesforce login (state = flow ID) ────▶ approve
 Salesforce ──redirect──▶ api callback: save org, queue check,
-            select it in the draft (production → production org, sandbox → validation sandboxes)
+            select it in the draft (production → production org, sandbox → sandboxes)
 api ──redirect──▶ web app /projects/new/{draftId}?orgConnectionId=…
 ```
 
@@ -75,7 +79,7 @@ The worker's [org check](/modules/salesforce-orgs#checking-an-org) also reads `G
 | Table                                  | What it holds                                                                                                                                                                           |
 | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `projects`                             | One row per project. `policy` is JSONB. Name unique per workspace on `lower(name)`. Foreign keys to the repository and production org include `tenant_id`.                              |
-| `project_validation_orgs`              | The project's validation sandboxes with their `position`. Replaced as a whole when settings are saved.                                                                                  |
+| `project_validation_orgs`              | The project's sandboxes with their `position` (none is fine). Replaced as a whole when settings are saved.                                                                              |
 | `project_drafts`                       | Wizard progress: `step`, `data` (JSONB), `awaiting_installation_id`, `last_error`, `expires_at`. Deleted when finished or cancelled; expired ones are removed when a new wizard starts. |
 | `org_oauth_flows`, `git_install_flows` | Gain `project_draft_id`, set when the connect or install started in the wizard.                                                                                                         |
 | `org_connections`                      | Gains `max_api_version`, written by the worker's check.                                                                                                                                 |

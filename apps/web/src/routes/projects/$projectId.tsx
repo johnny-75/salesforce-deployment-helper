@@ -125,15 +125,25 @@ function ProjectPage() {
               <Panel title="Production org" description="Where releases go">
                 <OrgFacts org={data.prodOrg} />
               </Panel>
-              <Panel title="Validation sandboxes" description="In order; the first is the default">
-                <ol className="space-y-4">
-                  {data.validationOrgs.map((org, position) => (
-                    <li key={org.id} className="space-y-2">
-                      {position === 0 && <Badge>Default</Badge>}
-                      <OrgFacts org={org} />
-                    </li>
-                  ))}
-                </ol>
+              <Panel
+                title="Sandboxes"
+                description="Optional, for extra checks; the first is the default"
+              >
+                {data.validationOrgs.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    None. Releases are validated against production; checks that need a sandbox,
+                    such as test-restoring a backup, are skipped.
+                  </p>
+                ) : (
+                  <ol className="space-y-4">
+                    {data.validationOrgs.map((org, position) => (
+                      <li key={org.id} className="space-y-2">
+                        {position === 0 && <Badge>Default</Badge>}
+                        <OrgFacts org={org} />
+                      </li>
+                    ))}
+                  </ol>
+                )}
               </Panel>
               <Panel title="Settings" description="What every release follows">
                 <Facts>
